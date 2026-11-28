@@ -1,4 +1,4 @@
-name: Build C001APK Unsigned IPA
+name: Build S001 Unsigned IPA
 
 on:
   push:
@@ -139,8 +139,7 @@ jobs:
             - **直接下载（指定版本）**：[`${{ env.IPA_NAME }}`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/${{ env.IPA_NAME }})
             - **直接下载（固定文件名）**：[`Swift-C001APK-unsigned.ipa`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Swift-C001APK-unsigned.ipa)
             - **🚀 GitHub 代理加速下载（ghproxy）**：
-              - `https://mirror.ghproxy.com/https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/${{ env.IPA_NAME }}`
-              - `https://gh-proxy.com/https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Swift-C001APK-unsigned.ipa`
+              - `https://gh-proxy.org/https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Swift-C001APK-unsigned.ipa`
 
             ### 🔧 安装方式
             - **TrollStore（巨魔商店）**：下载 `.ipa` 后直接分享至 TrollStore 永久安装。

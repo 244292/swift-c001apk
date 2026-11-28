@@ -93,8 +93,7 @@
 | 下载通道 | 下载链接 | 说明 | 
 | ----- | ----- | ----- | 
 | **GitHub 官方源（Latest）** | [点击下载最新版 Swift-C001APK-unsigned.ipa](https://github.com/AsrielXuwu/swift-c001apk/releases/latest/download/Swift-C001APK-unsigned.ipa) | GitHub 官方直链 | 
-| **🚀 国内加速镜像 1（ghproxy）** | [mirror.ghproxy.com 高速下载](https://mirror.ghproxy.com/https://github.com/AsrielXuwu/swift-c001apk/releases/latest/download/Swift-C001APK-unsigned.ipa) | 推荐国内网络使用 | 
-| **🚀 国内加速镜像 2（gh-proxy）** | [gh-proxy.com 高速下载](https://gh-proxy.com/https://github.com/AsrielXuwu/swift-c001apk/releases/latest/download/Swift-C001APK-unsigned.ipa) | 备用国内加速节点 | 
+| **🚀 国内加速镜像 1（gh-proxy）** | [gh-proxy.com 高速下载](https://gh-proxy.org/https://github.com/AsrielXuwu/swift-c001apk/releases/latest/download/Swift-C001APK-unsigned.ipa) | 推荐国内网络使用 | 
 | **历史版本与 SHA256 校验** | [前往 Releases 页面查看全部版本](https://github.com/AsrielXuwu/swift-c001apk/releases) | 含各版本更新日志与校验文件 | 
 | **GitHub Actions 每日构建** | [前往 Actions 下载最新 Commit 产物](https://github.com/AsrielXuwu/swift-c001apk/actions/workflows/build.yml) | 需登录 GitHub 账号下载 Artifact | 
 
