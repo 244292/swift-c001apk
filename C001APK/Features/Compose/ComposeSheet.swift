@@ -69,6 +69,8 @@ public struct ComposeSheet: View {
     @State private var lastKnownKeyboardHeight: CGFloat = 290
     @State private var isHoldingSlotForKeyboard = false
     @State private var isClosingSheet = false
+    @State private var hostBottomInGlobal: CGFloat = 0
+    @State private var lastKeyboardTopInWindow: CGFloat?
     @FocusState private var isInputFocused: Bool
     @FocusState private var isPickerSearchFocused: Bool
 
@@ -185,7 +187,21 @@ public struct ComposeSheet: View {
             composeMainGlassCard
             composeBottomEmojiSlot(slotHeight: slotHeight)
         }
-        .padding(.bottom, slotHeight > 0 ? 0 : 10)
+        .padding(.bottom, slotHeight > 0 ? 0 : max(10, currentBottomSafeAreaInset()))
+        .background {
+            GeometryReader { proxy in
+                let maxY = proxy.frame(in: .global).maxY
+                Color.clear
+                    .onAppear {
+                        hostBottomInGlobal = maxY
+                        recalculateKeyboardHeight(animate: false)
+                    }
+                    .onChange(of: maxY) { _, newValue in
+                        hostBottomInGlobal = newValue
+                        recalculateKeyboardHeight(animate: false)
+                    }
+            }
+        }
     }
 
     private var composeMainGlassCard: some View {
@@ -214,7 +230,10 @@ public struct ComposeSheet: View {
     @ViewBuilder
     private func composeBottomEmojiSlot(slotHeight: CGFloat) -> some View {
         let strokeColor = Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.06)
-        let pickerHeight: CGFloat = (showEmojiPanel && keyboardHeight > 40) ? 204 : max(252, slotHeight - 8)
+        let bottomInset = max(8, currentBottomSafeAreaInset())
+        let pickerHeight: CGFloat = (showEmojiPanel && keyboardHeight > 40)
+            ? 204
+            : max(252, slotHeight - bottomInset)
         VStack(spacing: 0) {
             if showEmojiPanel || isHoldingSlotForKeyboard {
                 EmojiPickerView(height: pickerHeight) { name in
@@ -226,7 +245,7 @@ public struct ComposeSheet: View {
                         .strokeBorder(strokeColor, lineWidth: 0.5)
                 }
                 .padding(.horizontal, 12)
-                .padding(.bottom, 6)
+                .padding(.bottom, bottomInset)
 
                 if showEmojiPanel && keyboardHeight > 40 {
                     Color.clear
@@ -253,25 +272,22 @@ public struct ComposeSheet: View {
         }
     }
 
-    private func currentBottomSafeAreaInset() -> CGFloat {
+    private func currentKeyWindow() -> UIWindow? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        for scene in scenes {
-            if let keyWindow = scene.windows.first(where: { $0.isKeyWindow }) {
-                return keyWindow.safeAreaInsets.bottom
-            }
-        }
-        return scenes.first?.windows.first?.safeAreaInsets.bottom ?? 0
+        return scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? scenes.flatMap(\.windows).first
     }
 
-    private func handleKeyboardFrameNotification(_ note: Notification, isHiding: Bool) {
+    private func currentBottomSafeAreaInset() -> CGFloat {
+        currentKeyWindow()?.safeAreaInsets.bottom ?? 0
+    }
+
+    private func recalculateKeyboardHeight(animate: Bool) {
         guard !isClosingSheet else { return }
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let keyWindow = scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? scenes.flatMap(\.windows).first
-        let screenHeight = keyWindow?.bounds.height ?? scenes.first?.screen.bounds.height ?? 852
-        let endFrame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .zero
-        let bottomSafe = keyWindow?.safeAreaInsets.bottom ?? currentBottomSafeAreaInset()
-        let isHidden = isHiding || endFrame.height <= 0 || endFrame.minY >= screenHeight - 20
-        let rawOverlap = isHidden ? 0 : max(0, screenHeight - endFrame.minY - bottomSafe)
+        let fallbackHeight = currentKeyWindow()?.bounds.height ?? 852
+        let referenceBottom = hostBottomInGlobal > 0 ? hostBottomInGlobal : fallbackHeight
+
+        guard let keyboardTop = lastKeyboardTopInWindow else { return }
+        let rawOverlap = max(0, referenceBottom - keyboardTop)
         let nextHeight = rawOverlap > 40 ? rawOverlap : 0
 
         if nextHeight > 180 {
@@ -279,7 +295,7 @@ public struct ComposeSheet: View {
         }
 
         if nextHeight > 40 {
-            if isHoldingSlotForKeyboard && abs(nextHeight - lastKnownKeyboardHeight) < 6 {
+            if !animate || (isHoldingSlotForKeyboard && abs(nextHeight - lastKnownKeyboardHeight) < 6) {
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
                 withTransaction(transaction) {
@@ -292,7 +308,22 @@ public struct ComposeSheet: View {
                     isHoldingSlotForKeyboard = false
                 }
             }
+        }
+    }
+
+    private func handleKeyboardFrameNotification(_ note: Notification, isHiding: Bool) {
+        guard !isClosingSheet else { return }
+        let keyWindow = currentKeyWindow()
+        let screenHeight = keyWindow?.bounds.height ?? 852
+        let rawEndFrame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .zero
+        let endFrame = keyWindow?.convert(rawEndFrame, from: nil) ?? rawEndFrame
+        let isHidden = isHiding || endFrame.height <= 0 || endFrame.minY >= screenHeight - 20
+
+        if !isHidden {
+            lastKeyboardTopInWindow = endFrame.minY
+            recalculateKeyboardHeight(animate: true)
         } else {
+            lastKeyboardTopInWindow = nil
             // If the entire compose overlay is already being dismissed (e.g. tapping blank space),
             // keep keyboardHeight intact so the card slides down smoothly as one unit with the keyboard.
             guard appState.composeMode != nil else { return }
