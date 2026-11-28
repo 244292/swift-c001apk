@@ -3475,79 +3475,6 @@ public struct ProductCompareSheet: View {
 
 // MARK: - Card-Style Partition & Discovery Hub (分区与发现广场)
 
-public struct FloatingSearchBar: View {
-    @Binding public var text: String
-    public let prompt: String
-    @FocusState private var isFocused: Bool
-
-    public init(text: Binding<String>, prompt: String) {
-        self._text = text
-        self.prompt = prompt
-    }
-
-    public var body: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 18, height: 18)
-
-                TextField(prompt, text: $text)
-                    .font(.subheadline)
-                    .textInputAutocapitalization(.never)
-                    .disableAutocorrection(true)
-                    .focused($isFocused)
-                    .frame(maxWidth: .infinity, minHeight: 22, maxHeight: 22)
-
-                if !text.isEmpty {
-                    Button {
-                        withAnimation(.snappy(duration: 0.18)) {
-                            text = ""
-                        }
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .frame(width: 22, height: 22)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 14)
-            .frame(height: 38)
-            .contentShape(Capsule())
-            .glassEffect(.regular.interactive(), in: .capsule)
-
-            if isFocused || !text.isEmpty {
-                Button {
-                    withAnimation(.snappy(duration: 0.20)) {
-                        text = ""
-                        isFocused = false
-                    }
-                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                } label: {
-                    Text("取消")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
-                        .padding(.horizontal, 12)
-                        .frame(height: 38)
-                        .contentShape(Capsule())
-                        .glassEffect(.regular.interactive(), in: .capsule)
-                }
-                .buttonStyle(.plain)
-                .transition(.move(edge: .trailing).combined(with: .opacity))
-            }
-        }
-        .frame(height: 38)
-        .padding(.horizontal, 14)
-        .padding(.top, 4)
-        .padding(.bottom, 2)
-        .animation(.snappy(duration: 0.20), value: isFocused || !text.isEmpty)
-    }
-}
-
 public struct PartitionItem: Identifiable, Hashable, Sendable {
     public let id: String
     public let title: String
@@ -3682,10 +3609,6 @@ public struct PartitionHubView: View {
             .c001PageBackground()
             .safeAreaBar(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
-                    if selectedMode.id == 0 {
-                        FloatingSearchBar(text: $searchText, prompt: "搜索分区、板块、榜单或功能")
-                    }
-
                     FloatingTabStrip(
                         items: modeOptions,
                         selection: selectedMode,
@@ -3727,6 +3650,18 @@ public struct PartitionHubView: View {
             }
             .navigationTitle("分区与发现")
             .navigationBarTitleDisplayMode(.inline)
+            .searchable(
+                text: $searchText,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: "搜索分区、板块、榜单或功能"
+            )
+            .onChange(of: searchText) { _, newValue in
+                if !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && selectedMode.id != 0 {
+                    withAnimation(.snappy(duration: 0.22)) {
+                        selectedMode = modeOptions[0]
+                    }
+                }
+            }
             .task {
                 if discoverChannels.isEmpty {
                     let loaded = (try? await API.discoverChannels()) ?? []
@@ -4171,29 +4106,31 @@ public struct ProductCategoryBrowserView: View {
             .ignoresSafeArea(.container, edges: .bottom)
             .c001PageBackground()
             .safeAreaBar(edge: .top, spacing: 0) {
-                VStack(spacing: 0) {
-                    FloatingSearchBar(text: $searchText, prompt: "搜索品牌或数码品类")
-                    if !isSearching && !groups.isEmpty {
-                        FloatingTabStrip(
-                            items: groups,
-                            selection: activeGroup,
-                            titleProvider: \.title,
-                            onSelect: { grp in
-                                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                                selectedGroupID = grp.id
-                            },
-                            onReselect: { grp in
-                                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                                withAnimation(.snappy) {
-                                    proxy.scrollTo("pcat-top-\(grp.id)", anchor: .top)
-                                }
+                if !isSearching && !groups.isEmpty {
+                    FloatingTabStrip(
+                        items: groups,
+                        selection: activeGroup,
+                        titleProvider: \.title,
+                        onSelect: { grp in
+                            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                            selectedGroupID = grp.id
+                        },
+                        onReselect: { grp in
+                            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                            withAnimation(.snappy) {
+                                proxy.scrollTo("pcat-top-\(grp.id)", anchor: .top)
                             }
-                        )
-                    }
+                        }
+                    )
                 }
             }
             .navigationTitle("数码品牌分类库")
             .navigationBarTitleDisplayMode(.inline)
+            .searchable(
+                text: $searchText,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: "搜索品牌或数码品类"
+            )
             .onChange(of: scrolledGroupID) { _, next in
                 if let next, next != selectedGroupID {
                     selectedGroupID = next

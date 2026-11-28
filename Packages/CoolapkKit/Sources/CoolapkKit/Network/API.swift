@@ -557,9 +557,9 @@ public enum API: Sendable {
     ]
 
     private static let iconCardTemplates: Set<String> = [
-        "iconLinkGridCard", "iconMiniScrollCard", "iconListCard", "iconGridCard",
+        "iconLinkGridCard", "iconMiniScrollCard", "iconScrollCard", "iconListCard", "iconGridCard",
         "iconMiniGridCard", "iconMiniLinkGridCard", "iconLongTitleGridCard",
-        "iconButtonGridCard", "iconLargeScrollCard",
+        "iconButtonGridCard", "iconLargeScrollCard", "recentHistoryCard", "historyCard",
     ]
 
     private static let linkBarTemplates: Set<String> = [
@@ -617,10 +617,12 @@ public enum API: Sendable {
                  "rating", "ratingFeed", "feed_rating", "nodeRating", "apkRating", "productRating":
                 let payload = Self.mergedFeedPayload(from: item)
                 rows.append(.feed(FeedItem(json: payload)))
-            case "history", "recentHistory":
-                rows.append(.browse(BrowseItem(json: item)))
-            case "recentHistoryEntity", "visited", "recentVisit":
-                rows.append(.browse(BrowseItem(json: item)))
+            case "history", "recentHistory", "recentHistoryEntity", "visited", "recentVisit":
+                if !item.entities.array.isEmpty {
+                    rows.append(contentsOf: cardRows(item, template: template.isEmpty ? "iconMiniScrollCard" : template, index: index))
+                } else {
+                    rows.append(.browse(BrowseItem(json: item)))
+                }
             case "collection":
                 rows.append(.collection(CollectionItem(json: item)))
             case "event", "activity":
@@ -808,7 +810,14 @@ public enum API: Sendable {
             }
         }
 
-        if template == "listCard" || template == "productTimelineListCard" {
+        let isRecentVisitedCard = title.contains("最近")
+            || title.contains("常去")
+            || moreURL.lowercased().contains("recenthistory")
+            || entities.contains(where: {
+                let et = $0.entityType.string.lowercased()
+                return et.contains("history") || et.contains("visit")
+            })
+        if (template == "listCard" || template == "productTimelineListCard") && !isRecentVisitedCard {
             let feedEntities = entities.filter { Self.looksLikeFeedOrRatingJSON($0) }
             if !feedEntities.isEmpty && feedEntities.count == entities.count {
                 return titled(feedEntities.map { .feed(FeedItem(json: Self.mergedFeedPayload(from: $0))) })

@@ -445,17 +445,6 @@ public struct IconLinksScrollView: View {
         return false
     }
 
-    private var isRankedGrid: Bool {
-        links.contains(where: { $0.rank > 0 || !$0.hotText.isEmpty }) && links.count >= 3
-    }
-
-    private var isMultiRowCategoryGrid: Bool {
-        !isRankedGrid
-            && links.count >= 5
-            && links.count <= 15
-            && links.allSatisfy { $0.subtitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !Self.isWideIconURL($0.image) }
-    }
-
     public var body: some View {
         if links.count == 1, let single = links.first, !single.image.isEmpty {
             SingleImageLinkCardView(
@@ -464,22 +453,15 @@ public struct IconLinksScrollView: View {
                 subtitle: single.subtitle,
                 targetURL: single.url
             )
-        } else if isRankedGrid {
-            rankedGridBody
-                .c001CardStyle(cornerRadius: 20)
-                .padding(.horizontal, 12)
-        } else if isMultiRowCategoryGrid {
-            categoryGridBody
-                .c001CardStyle(cornerRadius: 20)
-                .padding(.horizontal, 12)
-        } else {
+        } else if !links.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 14) {
                     ForEach(links) { link in
                         let ratio = aspectRatio(for: link)
-                        let iconHeight: CGFloat = 44
-                        let iconWidth: CGFloat = round(iconHeight * ratio)
-                        let labelWidth: CGFloat = max(58, iconWidth)
+                        let isWide = ratio >= 1.35 || Self.isWideIconURL(link.image)
+                        let iconHeight: CGFloat = 46
+                        let iconWidth: CGFloat = isWide ? round(iconHeight * ratio) : 46
+                        let labelWidth: CGFloat = max(62, iconWidth)
                         let sourceID = "iconlink-\(transitionSeed)-\(link.id)"
                         Button {
                             if !link.url.isEmpty {
@@ -487,121 +469,63 @@ public struct IconLinksScrollView: View {
                             }
                         } label: {
                             VStack(spacing: 6) {
-                                RemoteImageView(url: link.image, maxPixelSize: 260, contentMode: .fit) { size in
-                                    guard size.width > 0, size.height > 0 else { return }
-                                    let r = size.width / size.height
-                                    if let existing = detectedRatios[link.id], abs(existing - r) < 0.02 { return }
-                                    detectedRatios[link.id] = r
+                                ZStack(alignment: .topLeading) {
+                                    if !link.image.isEmpty {
+                                        RemoteImageView(
+                                            url: link.image,
+                                            maxPixelSize: 260,
+                                            contentMode: isWide ? .fit : .fill
+                                        ) { size in
+                                            guard size.width > 0, size.height > 0 else { return }
+                                            let r = size.width / size.height
+                                            if let existing = detectedRatios[link.id], abs(existing - r) < 0.02 { return }
+                                            detectedRatios[link.id] = r
+                                        }
+                                        .frame(width: iconWidth, height: iconHeight)
+                                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    } else {
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .fill(Color.accentColor.opacity(0.14))
+                                            .frame(width: iconWidth, height: iconHeight)
+                                            .overlay {
+                                                Image(systemName: link.url.hasPrefix("/u/") ? "person.fill" : "number")
+                                                    .font(.subheadline.weight(.semibold))
+                                                    .foregroundStyle(Color.accentColor)
+                                            }
+                                    }
+
+                                    if link.rank > 0 && link.rank <= 4 {
+                                        Text("TOP \(link.rank)")
+                                            .font(.system(size: 8, weight: .heavy, design: .rounded))
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1.5)
+                                            .background(rankBadgeColor(link.rank), in: Capsule())
+                                            .offset(x: -2, y: -3)
+                                    }
                                 }
-                                .frame(width: iconWidth, height: iconHeight)
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                                 if !link.title.isEmpty {
                                     Text(link.title)
                                         .font(.caption)
                                         .foregroundStyle(.primary)
                                         .lineLimit(1)
+                                        .truncationMode(.tail)
                                         .frame(width: labelWidth)
                                 }
                             }
-                            .applyZoomSource(id: sourceID, in: zoomNamespace, cornerRadius: 10)
+                            .padding(.vertical, 2)
+                            .applyZoomSource(id: sourceID, in: zoomNamespace, cornerRadius: 12)
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 14)
                 .padding(.vertical, 10)
             }
-            .scrollClipDisabled()
+            .c001CardStyle(cornerRadius: 20)
+            .padding(.horizontal, 12)
         }
-    }
-
-    private var rankedGridBody: some View {
-        let cols = Array(repeating: GridItem(.flexible(), spacing: 10), count: min(4, max(2, links.count)))
-        return LazyVGrid(columns: cols, spacing: 14) {
-            ForEach(Array(links.enumerated()), id: \.element.id) { idx, item in
-                let rank = item.rank > 0 ? item.rank : (idx + 1)
-                let sourceID = "iconrank-\(transitionSeed)-\(item.id)"
-                Button {
-                    if !item.url.isEmpty {
-                        appState.openRawLink(item.url, title: item.title, transitionID: sourceID)
-                    }
-                } label: {
-                    VStack(spacing: 6) {
-                        ZStack(alignment: .topLeading) {
-                            RemoteImageView(url: item.image, maxPixelSize: 220, contentMode: .fit)
-                                .frame(width: 56, height: 56)
-                                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                                .padding(.top, 5)
-                                .padding(.horizontal, 6)
-
-                            if rank <= 4 {
-                                Text("TOP \(rank)")
-                                    .font(.system(size: 9, weight: .heavy, design: .rounded))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(rankBadgeColor(rank), in: Capsule())
-                            }
-                        }
-
-                        Text(item.title)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-
-                        if !item.hotText.isEmpty {
-                            HStack(spacing: 2) {
-                                Image(systemName: "flame.fill")
-                                    .font(.system(size: 9))
-                                    .foregroundStyle(.orange)
-                                Text(item.hotText)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                        }
-                    }
-                    .padding(.vertical, 4)
-                    .frame(maxWidth: .infinity)
-                    .applyZoomSource(id: sourceID, in: zoomNamespace)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 12)
-    }
-
-    private var categoryGridBody: some View {
-        let colCount = links.count % 5 == 0 ? 5 : (links.count % 4 == 0 ? 4 : 5)
-        let cols = Array(repeating: GridItem(.flexible(), spacing: 8), count: colCount)
-        return LazyVGrid(columns: cols, spacing: 12) {
-            ForEach(links) { item in
-                let sourceID = "icongrid-\(transitionSeed)-\(item.id)"
-                Button {
-                    if !item.url.isEmpty {
-                        appState.openRawLink(item.url, title: item.title, transitionID: sourceID)
-                    }
-                } label: {
-                    VStack(spacing: 6) {
-                        RemoteImageView(url: item.image, maxPixelSize: 160)
-                            .frame(width: 44, height: 44)
-                            .clipped()
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        Text(item.title)
-                            .font(.caption)
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .applyZoomSource(id: sourceID, in: zoomNamespace, cornerRadius: 12)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 12)
     }
 
     private func rankBadgeColor(_ rank: Int) -> Color {
