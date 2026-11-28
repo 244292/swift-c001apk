@@ -83,7 +83,7 @@ public struct ComposeSheet: View {
     }
 
     private var activeBottomSlotHeight: CGFloat {
-        let keyboardOffset: CGFloat = 0 // 调键盘展开时弹窗高度：负数往下靠近键盘（如 -16），正数往上远离键盘（如 12）
+        let keyboardOffset: CGFloat = -10 // 调键盘展开时弹窗高度：负数往下靠近键盘（如 -16），正数往上远离键盘（如 12）
         let emojiOffset: CGFloat = 0    // 调表情面板时弹窗高度：与 keyboardOffset 设为相同数值时，两种状态下弹窗高度完全一致
 
         let adjustedKeyboard = keyboardHeight > 0 ? max(0, keyboardHeight + keyboardOffset) : 0
