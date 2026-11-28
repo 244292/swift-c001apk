@@ -138,8 +138,7 @@ jobs:
             ### 📦 安装包下载与加速镜像
             - **直接下载（指定版本）**：[`${{ env.IPA_NAME }}`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/${{ env.IPA_NAME }})
             - **直接下载（固定文件名）**：[`Swift-C001APK-unsigned.ipa`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Swift-C001APK-unsigned.ipa)
-            - **🚀 GitHub 代理加速下载（ghproxy）**：
-              - `https://gh-proxy.org/https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Swift-C001APK-unsigned.ipa`
+            - **🚀 GitHub 代理加速下载（ghproxy）**：[`Swift-C001APK-unsigned.ipa`](https://gh-proxy.org/https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Swift-C001APK-unsigned.ipa)
 
             ### 🔧 安装方式
             - **TrollStore（巨魔商店）**：下载 `.ipa` 后直接分享至 TrollStore 永久安装。

@@ -146,9 +146,11 @@ public struct OnboardingView: View {
                         dismiss()
                         Task { @MainActor in
                             await appState.settings.syncProtocolToClient()
-                            if appState.settings.autoAcquireSzlmOnLaunch,
-                               appState.settings.protocolParameters.szlmID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                _ = try? await appState.settings.acquireSzlmID()
+                            if appState.settings.protocolParameters.szlmID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                _ = try? await appState.settings.acquireSzlmID(
+                                    forceBypassCooldown: true,
+                                    randomizeDeviceFirst: false
+                                )
                             }
                             await appState.refreshLoginAndBadge()
                             appState.settings.onboardingCompleted = true
@@ -157,10 +159,31 @@ public struct OnboardingView: View {
                     .fontWeight(.semibold)
                 }
             }
+            .task {
+                await acquireDefaultIdentityIfNeeded()
+            }
+        }
+    }
+
+    private func acquireDefaultIdentityIfNeeded() async {
+        guard appState.settings.protocolParameters.szlmID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !isAcquiringID else { return }
+        isAcquiringID = true
+        szlmStatus = "正在按默认机型参数自动获取数盟设备标识…"
+        defer { isAcquiringID = false }
+        do {
+            let id = try await appState.settings.acquireSzlmID(
+                forceBypassCooldown: true,
+                randomizeDeviceFirst: false
+            )
+            szlmStatus = "已保存设备标识：\(id)"
+        } catch {
+            szlmStatus = "自动获取失败：\(error.localizedDescription)"
         }
     }
 
     private func acquireIdentity() async {
+        guard !isAcquiringID else { return }
         isAcquiringID = true
         defer { isAcquiringID = false }
         do {

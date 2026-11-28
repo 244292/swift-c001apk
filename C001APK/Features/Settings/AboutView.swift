@@ -16,7 +16,7 @@ public struct AboutView: View {
                     Image(systemName: "square.grid.2x2.fill")
                         .font(.system(size: 52))
                         .foregroundStyle(Color.accentColor)
-                    Text("Swift C001APK")
+                    Text("c001apk for iOS")
                         .font(.title2.weight(.bold))
                     Text("版本 \(appVersion) · iOS 27 原生 SwiftUI")
                         .font(.caption)
@@ -40,10 +40,8 @@ public struct AboutView: View {
             Section("项目与致谢") {
                 Link("TG-Twilight/c001apk (功能原仓库)", destination: URL(string: "https://github.com/TG-Twilight/c001apk")!)
                 Link("frisk1127/c001apk-Revived (协议与功能参考)", destination: URL(string: "https://github.com/frisk1127/c001apk-Revived")!)
-                Link("daimiaopeng/coolapk-desktop (协议与功能参考)", destination: URL(string: "https://github.com/daimiaopeng/coolapk-desktop")!)
                 Link("Mora-han/coolapk-for-mac (Swift 协议参考)", destination: URL(string: "https://github.com/Mora-han/coolapk-for-mac")!)
                 Link("bggRGjQaUbCoE/c001apk-flutter (上游项目)", destination: URL(string: "https://github.com/bggRGjQaUbCoE/c001apk-flutter")!)
-                
             }
 
             Section {

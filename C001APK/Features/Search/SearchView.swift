@@ -5,8 +5,14 @@ public struct SearchView: View {
     @Environment(AppState.self) private var appState
     @State private var viewModel = SearchViewModel()
     @State private var scrolledCategory: SearchCategory? = .all
+    @FocusState private var isSearchFieldFocused: Bool
 
     public init() {}
+
+    private var isShowingResults: Bool {
+        let trimmedQuery = appState.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !viewModel.submittedKeyword.isEmpty && viewModel.submittedKeyword == trimmedQuery
+    }
 
     public var body: some View {
         @Bindable var state = appState
@@ -19,6 +25,23 @@ public struct SearchView: View {
                 suggestionsList
             } else {
                 resultsView
+            }
+        }
+        .c001PageBackground()
+        .safeAreaBar(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                topSearchInputBar(query: $state.searchQuery)
+                if isShowingResults {
+                    FloatingTabStrip(
+                        items: SearchCategory.allCases,
+                        selection: viewModel.category,
+                        titleProvider: { $0.label },
+                        onSelect: { cat in
+                            isSearchFieldFocused = false
+                            viewModel.category = cat
+                        }
+                    )
+                }
             }
         }
         .navigationTitle("搜索")
@@ -53,14 +76,6 @@ public struct SearchView: View {
                 .accessibilityLabel("搜索类型与排序")
             }
         }
-        .searchable(
-            text: $state.searchQuery,
-            placement: .navigationBarDrawer(displayMode: .always),
-            prompt: searchPrompt
-        )
-        .onSubmit(of: .search) {
-            Task { await viewModel.submitSearch(appState.searchQuery, category: viewModel.category, appState: appState, force: true) }
-        }
         .onChange(of: appState.searchQuery) { _, newValue in
             if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 viewModel.submittedKeyword = ""
@@ -91,6 +106,80 @@ public struct SearchView: View {
             return "搜索动态、话题、用户、应用"
         }
         return "搜索\(viewModel.category.label)"
+    }
+
+    private func topSearchInputBar(query: Binding<String>) -> some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 18, height: 18)
+
+                TextField(searchPrompt, text: query)
+                    .font(.subheadline)
+                    .textInputAutocapitalization(.never)
+                    .disableAutocorrection(true)
+                    .submitLabel(.search)
+                    .focused($isSearchFieldFocused)
+                    .frame(maxWidth: .infinity, minHeight: 22, maxHeight: 22)
+                    .onSubmit {
+                        isSearchFieldFocused = false
+                        Task { await viewModel.submitSearch(appState.searchQuery, category: viewModel.category, appState: appState, force: true) }
+                    }
+
+                if !query.wrappedValue.isEmpty {
+                    Button {
+                        withAnimation(.snappy(duration: 0.18)) {
+                            query.wrappedValue = ""
+                            viewModel.submittedKeyword = ""
+                        }
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 22, height: 22)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 38)
+            .contentShape(Capsule())
+            .glassEffect(.regular.interactive(), in: .capsule)
+
+            if isSearchFieldFocused || !query.wrappedValue.isEmpty {
+                Button {
+                    withAnimation(.snappy(duration: 0.20)) {
+                        if isSearchFieldFocused && !viewModel.submittedKeyword.isEmpty && query.wrappedValue == viewModel.submittedKeyword {
+                            isSearchFieldFocused = false
+                        } else {
+                            query.wrappedValue = ""
+                            viewModel.submittedKeyword = ""
+                            isSearchFieldFocused = false
+                        }
+                    }
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                } label: {
+                    Text("取消")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.horizontal, 12)
+                        .frame(height: 38)
+                        .contentShape(Capsule())
+                        .glassEffect(.regular.interactive(), in: .capsule)
+                }
+                .buttonStyle(.plain)
+                .contentShape(Capsule())
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+        }
+        .frame(height: 38)
+        .padding(.horizontal, 14)
+        .padding(.top, 4)
+        .padding(.bottom, 4)
+        .animation(.snappy(duration: 0.20), value: isSearchFieldFocused || !query.wrappedValue.isEmpty)
     }
 
     private var discoveryLanding: some View {
@@ -157,6 +246,7 @@ public struct SearchView: View {
                 Section {
                     ForEach(appState.settings.searchHistory, id: \.self) { term in
                         Button {
+                            isSearchFieldFocused = false
                             appState.searchQuery = term
                             Task { await viewModel.submitSearch(term, category: viewModel.category, appState: appState, force: true) }
                         } label: {
@@ -184,6 +274,7 @@ public struct SearchView: View {
                 Section("热门搜索") {
                     ForEach(Array(viewModel.hotWords.enumerated()), id: \.offset) { idx, word in
                         Button {
+                            isSearchFieldFocused = false
                             appState.searchQuery = word
                             Task { await viewModel.submitSearch(word, category: viewModel.category, appState: appState, force: true) }
                         } label: {
@@ -233,6 +324,7 @@ public struct SearchView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .scrollDismissesKeyboard(.immediately)
         .refreshable {
             await viewModel.loadDiscoveryIfNeeded(force: true)
         }
@@ -331,6 +423,7 @@ public struct SearchView: View {
     private var suggestionsList: some View {
         List(viewModel.suggestions, id: \.self) { word in
             Button {
+                isSearchFieldFocused = false
                 appState.searchQuery = word
                 Task { await viewModel.submitSearch(word, category: viewModel.category, appState: appState, force: true) }
             } label: {
@@ -338,6 +431,7 @@ public struct SearchView: View {
             }
         }
         .listStyle(.plain)
+        .scrollDismissesKeyboard(.immediately)
     }
 
     private var resultsView: some View {
@@ -356,17 +450,6 @@ public struct SearchView: View {
         .scrollPosition(id: $scrolledCategory)
         .scrollClipDisabled()
         .ignoresSafeArea(.container, edges: .bottom)
-        .c001PageBackground()
-        .safeAreaBar(edge: .top, spacing: 0) {
-            FloatingTabStrip(
-                items: SearchCategory.allCases,
-                selection: viewModel.category,
-                titleProvider: { $0.label },
-                onSelect: { cat in
-                    viewModel.category = cat
-                }
-            )
-        }
         .onChange(of: scrolledCategory) { _, newCat in
             if let newCat, newCat != viewModel.category {
                 viewModel.category = newCat

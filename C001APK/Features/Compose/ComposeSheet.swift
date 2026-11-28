@@ -171,31 +171,32 @@ public struct ComposeSheet: View {
 
     @ViewBuilder
     private func composeRootContainer(slotHeight: CGFloat) -> some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 2) {
             composeMainGlassCard
             if slotHeight > 0 {
                 composeBottomEmojiSlot(slotHeight: slotHeight)
             }
         }
-        .padding(.bottom, slotHeight > 0 ? 0 : 8)
+        .padding(.bottom, slotHeight > 0 ? 0 : 6)
     }
 
     private var composeMainGlassCard: some View {
         let isComposePanel = (activePanel == .compose)
-        return VStack(spacing: 12) {
+        return VStack(spacing: 10) {
             cardHeader
 
-            ZStack(alignment: .top) {
-                composeBody
-                    .opacity(isComposePanel ? 1 : 0)
-                    .allowsHitTesting(isComposePanel)
-                    .accessibilityHidden(!isComposePanel)
-
-                pickerContainer
-                    .opacity(isComposePanel ? 0 : 1)
-                    .allowsHitTesting(!isComposePanel)
-                    .accessibilityHidden(isComposePanel)
-            }
+            // Overlay pickerContainer directly over composeBody's intrinsic bounds so switching
+            // to @用户 or #话题 never increases the card height or pushes the floating window higher.
+            composeBody
+                .opacity(isComposePanel ? 1 : 0)
+                .allowsHitTesting(isComposePanel)
+                .accessibilityHidden(!isComposePanel)
+                .overlay(alignment: .top) {
+                    pickerContainer
+                        .opacity(isComposePanel ? 0 : 1)
+                        .allowsHitTesting(!isComposePanel)
+                        .accessibilityHidden(isComposePanel)
+                }
         }
         .padding(14)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
@@ -570,9 +571,12 @@ public struct ComposeSheet: View {
                     }
                 }
                 .scrollEdgeEffectHidden(true)
-                .frame(height: isQuickReply ? 116 : 144)
+                .frame(maxHeight: .infinity)
+            } else {
+                Spacer(minLength: 0)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private var pickerSearchBar: some View {

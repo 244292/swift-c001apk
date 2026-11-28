@@ -16,8 +16,7 @@ public struct RootTabView: View {
                 Tab(
                     tab.title,
                     systemImage: tab.systemImage,
-                    value: tab,
-                    role: tab == .search ? .search : nil
+                    value: tab
                 ) {
                     tabNavigationStack(for: tab, state: $state)
                 }
