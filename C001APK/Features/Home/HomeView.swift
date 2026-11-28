@@ -50,6 +50,7 @@ public struct HomeView: View {
                         .padding(.bottom, 12)
                 }
             }
+            .ignoresSafeArea(.keyboard, edges: .bottom)
             .navigationTitle("酷安")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

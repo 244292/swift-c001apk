@@ -24,6 +24,7 @@ public struct RootTabView: View {
         }
         .tabViewStyle(.sidebarAdaptable)
         .tabBarMinimizeBehavior(.onScrollDown)
+        .ignoresSafeArea(state.composeMode != nil ? .keyboard : [], edges: .bottom)
         .environment(\.zoomNamespace, appZoomNamespace)
         .environment(\.oledPureBlack, appState.settings.useOledPureBlackDarkMode)
         .onChange(of: appState.settings.rootTabConfig) { _, newConfig in

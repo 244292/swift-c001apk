@@ -147,7 +147,7 @@ public enum API: Sendable {
         ]
         for query in candidateQueries {
             if let json = try? await client.get("/v6/picture/list", query) {
-                let mapped = rows(from: json.data.array)
+                let mapped = normalizeCoolPicTopCards(rows(from: json.data.array))
                 if !mapped.isEmpty { return mapped }
             }
         }
@@ -167,7 +167,7 @@ public enum API: Sendable {
         ]
         for (urlPath, extra) in dataListCandidates {
             if let items = try? await dataListFollowingFlexList(url: urlPath, page: page, extra: extra) {
-                let mapped = rows(from: items).filter { row in
+                let mapped = normalizeCoolPicTopCards(rows(from: items)).filter { row in
                     switch row {
                     case .linkBar, .columnTabs: return false
                     default: return true
@@ -185,7 +185,42 @@ public enum API: Sendable {
         var extra: [String: String] = [:]
         if let type { extra["type"] = type }
         let items = try await dataListFollowingFlexList(url: pageName, page: page, extra: extra)
-        return rows(from: items)
+        let parsed = rows(from: items)
+        if pageName.uppercased().contains("COOLPIC") {
+            return normalizeCoolPicTopCards(parsed)
+        }
+        return parsed
+    }
+
+    private static func normalizeCoolPicTopCards(_ rows: [HomeFeedRow]) -> [HomeFeedRow] {
+        rows.map { row in
+            switch row {
+            case let .banners(key, banners):
+                let links = banners.map { b in
+                    HomeIconLink(
+                        id: b.id,
+                        title: b.title,
+                        image: coolapkNormalizedURL(b.image),
+                        url: b.url,
+                        subtitle: b.subtitle
+                    )
+                }
+                return .icons("coolpic-ban-\(key)", links)
+            case let .sections(key, sections):
+                let links = sections.map { s in
+                    HomeIconLink(
+                        id: s.id,
+                        title: s.title,
+                        image: coolapkNormalizedURL(s.style),
+                        url: s.url,
+                        subtitle: s.subtitle
+                    )
+                }
+                return .icons("coolpic-sec-\(key)", links)
+            default:
+                return row
+            }
+        }
     }
 
     public static func linkFeed(link: String, page: Int) async throws -> [HomeFeedRow] {

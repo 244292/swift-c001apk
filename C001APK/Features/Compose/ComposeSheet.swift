@@ -171,13 +171,13 @@ public struct ComposeSheet: View {
 
     @ViewBuilder
     private func composeRootContainer(slotHeight: CGFloat) -> some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 10) {
             composeMainGlassCard
             if slotHeight > 0 {
                 composeBottomEmojiSlot(slotHeight: slotHeight)
             }
         }
-        .padding(.bottom, slotHeight > 0 ? 0 : 6)
+        .padding(.bottom, slotHeight > 0 ? 0 : 10)
     }
 
     private var composeMainGlassCard: some View {

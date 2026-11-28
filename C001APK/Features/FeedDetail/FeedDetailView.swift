@@ -171,6 +171,7 @@ public struct FeedDetailView: View {
                 bottomInteractionBar(feed)
             }
         }
+        .ignoresSafeArea(.keyboard, edges: .bottom)
         .sheet(item: $selectedReplyForThread) { reply in
             ReplyThreadSheet(rootReply: reply, feedAuthorUID: viewModel.feed?.uid ?? "") { updatedRoot in
                 if let idx = viewModel.replies.firstIndex(where: { $0.id == updatedRoot.id }) {
