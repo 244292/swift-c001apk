@@ -11,51 +11,52 @@ public struct RootTabView: View {
         @Bindable var state = appState
         let visibleTabs = appState.settings.rootTabConfig.visibleTabs
 
-        TabView(selection: tabSelectionBinding) {
-            ForEach(visibleTabs, id: \.rawValue) { tab in
-                Tab(
-                    tab.title,
-                    systemImage: tab.systemImage,
-                    value: tab
-                ) {
-                    tabNavigationStack(for: tab, state: $state)
+        ZStack {
+            TabView(selection: tabSelectionBinding) {
+                ForEach(visibleTabs, id: \.rawValue) { tab in
+                    Tab(
+                        tab.title,
+                        systemImage: tab.systemImage,
+                        value: tab
+                    ) {
+                        tabNavigationStack(for: tab, state: $state)
+                    }
                 }
             }
-        }
-        .tabViewStyle(.sidebarAdaptable)
-        .tabBarMinimizeBehavior(.onScrollDown)
-        .ignoresSafeArea(state.composeMode != nil ? .keyboard : [], edges: .bottom)
-        .environment(\.zoomNamespace, appZoomNamespace)
-        .environment(\.oledPureBlack, appState.settings.useOledPureBlackDarkMode)
-        .onChange(of: appState.settings.rootTabConfig) { _, newConfig in
-            let newTabs = newConfig.visibleTabs
-            if !newTabs.contains(appState.selectedTab) {
-                appState.selectedTab = newTabs.first ?? .home
+            .tabViewStyle(.sidebarAdaptable)
+            .tabBarMinimizeBehavior(.onScrollDown)
+            .ignoresSafeArea(state.composeMode != nil ? .keyboard : [], edges: .bottom)
+            .environment(\.zoomNamespace, appZoomNamespace)
+            .environment(\.oledPureBlack, appState.settings.useOledPureBlackDarkMode)
+            .onChange(of: appState.settings.rootTabConfig) { _, newConfig in
+                let newTabs = newConfig.visibleTabs
+                if !newTabs.contains(appState.selectedTab) {
+                    appState.selectedTab = newTabs.first ?? .home
+                }
             }
-        }
-        .sheet(isPresented: $state.showOnboarding) {
-            OnboardingView()
-                .interactiveDismissDisabled()
-        }
-        .sheet(isPresented: $state.showLoginSheet) {
-            LoginSheet()
-        }
-        .sheet(isPresented: $state.showWebLoginSheet) {
-            WebLoginSheet()
-        }
-        .sheet(item: $state.favoritePickerFeed) { feed in
-            CollectionPickerSheet(feed: feed)
-        }
-        .sheet(item: $state.activeCaptchaRequest) { request in
-            CaptchaWebViewSheet(challenge: request.challenge) { token in
-                appState.completeCaptcha(validateToken: token)
+            .sheet(isPresented: $state.showOnboarding) {
+                OnboardingView()
+                    .interactiveDismissDisabled()
             }
-        }
-        .fullScreenCover(item: $state.mediaViewer) { presentation in
-            MediaViewerView(presentation: presentation)
-                .environment(\.zoomNamespace, appZoomNamespace)
-        }
-        .overlay {
+            .sheet(isPresented: $state.showLoginSheet) {
+                LoginSheet()
+            }
+            .sheet(isPresented: $state.showWebLoginSheet) {
+                WebLoginSheet()
+            }
+            .sheet(item: $state.favoritePickerFeed) { feed in
+                CollectionPickerSheet(feed: feed)
+            }
+            .sheet(item: $state.activeCaptchaRequest) { request in
+                CaptchaWebViewSheet(challenge: request.challenge) { token in
+                    appState.completeCaptcha(validateToken: token)
+                }
+            }
+            .fullScreenCover(item: $state.mediaViewer) { presentation in
+                MediaViewerView(presentation: presentation)
+                    .environment(\.zoomNamespace, appZoomNamespace)
+            }
+
             ComposeFloatingOverlayHost(composeMode: $state.composeMode)
         }
         .overlay(alignment: .bottom) {

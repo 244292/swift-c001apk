@@ -10,14 +10,12 @@ private func resignComposeKeyboardImmediately() {
 
 public struct ComposeFloatingOverlayHost: View {
     @Binding public var composeMode: ComposeMode?
-    @State private var isDismissing = false
 
     public init(composeMode: Binding<ComposeMode?>) {
         self._composeMode = composeMode
     }
 
     private func dismissWithSlide() {
-        isDismissing = true
         resignComposeKeyboardImmediately()
         withAnimation(.interpolatingSpring(stiffness: 300, damping: 32)) {
             composeMode = nil
@@ -33,31 +31,25 @@ public struct ComposeFloatingOverlayHost: View {
                     .onTapGesture {
                         dismissWithSlide()
                     }
-                    .ignoresSafeArea(.container, edges: .all)
+                    .ignoresSafeArea(.all)
                     .transition(.opacity)
 
-                ComposeSheet(mode: mode, isHostDismissing: isDismissing) {
+                ComposeSheet(mode: mode) {
                     dismissWithSlide()
                 }
                 .contentShape(Rectangle())
-                .transition(.move(edge: .bottom))
+                .transition(.move(edge: .bottom).combined(with: .opacity))
                 .zIndex(1)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .ignoresSafeArea(.all, edges: .bottom)
+        .ignoresSafeArea(.container, edges: .bottom)
         .scrollEdgeEffectHidden(true)
-        .onChange(of: composeMode != nil) { _, isPresented in
-            if isPresented {
-                isDismissing = false
-            }
-        }
     }
 }
 
 public struct ComposeSheet: View {
     public let mode: ComposeMode
-    public var isHostDismissing: Bool
     public var onDismiss: (() -> Void)?
 
     @Environment(AppState.self) private var appState
@@ -71,11 +63,7 @@ public struct ComposeSheet: View {
     @State private var searchedUsers: [UserBrief] = []
     @State private var searchedTopics: [TopicItem] = []
     @State private var isSearchingPicker = false
-    @State private var keyboardHeight: CGFloat = 0
-    @State private var lastKnownKeyboardHeight: CGFloat = 324
-    @State private var containerBottomY: CGFloat = 0
-    @State private var isHoldingSlotForKeyboard = false
-    @State private var isClosingSheet = false
+    @State private var isKeyboardVisible = false
     @FocusState private var isInputFocused: Bool
     @FocusState private var isPickerSearchFocused: Bool
 
@@ -85,30 +73,13 @@ public struct ComposeSheet: View {
         case mentionTopic
     }
 
-    public init(mode: ComposeMode, isHostDismissing: Bool = false, onDismiss: (() -> Void)? = nil) {
+    public init(mode: ComposeMode, onDismiss: (() -> Void)? = nil) {
         self.mode = mode
-        self.isHostDismissing = isHostDismissing
         self.onDismiss = onDismiss
     }
 
-    private var activeBottomSlotHeight: CGFloat {
-        let keyboardOffset: CGFloat = 0 // 调键盘展开时弹窗高度：负数往下靠近键盘（如 -16），正数往上远离键盘（如 12）
-        let emojiOffset: CGFloat = 0    // 调表情面板时弹窗高度：与 keyboardOffset 设为相同数值时，两种状态下弹窗高度完全一致
-
-        let adjustedKeyboard = keyboardHeight > 0 ? max(0, keyboardHeight + keyboardOffset) : 0
-        if showEmojiPanel && keyboardHeight > 40 {
-            return 210 + adjustedKeyboard
-        }
-        let adjustedEmoji = (showEmojiPanel || isHoldingSlotForKeyboard)
-            ? max(200, lastKnownKeyboardHeight + emojiOffset)
-            : 0
-        return max(adjustedKeyboard, adjustedEmoji)
-    }
-
     private func closeSheet() {
-        isClosingSheet = true
         showEmojiPanel = false
-        isHoldingSlotForKeyboard = false
         isInputFocused = false
         isPickerSearchFocused = false
         resignComposeKeyboardImmediately()
@@ -157,8 +128,7 @@ public struct ComposeSheet: View {
     }
 
     public var body: some View {
-        let slotHeight = activeBottomSlotHeight
-        composeRootContainer(slotHeight: slotHeight)
+        composeRootContainer
             .onAppear {
                 if activePanel == .compose {
                     isInputFocused = true
@@ -166,40 +136,39 @@ public struct ComposeSheet: View {
             }
             .onChange(of: isInputFocused) { _, focused in
                 if focused, showEmojiPanel {
-                    isHoldingSlotForKeyboard = true
                     showEmojiPanel = false
                 }
             }
             .onChange(of: isPickerSearchFocused) { _, focused in
                 if focused, showEmojiPanel {
-                    isHoldingSlotForKeyboard = true
                     showEmojiPanel = false
                 }
             }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
-                handleKeyboardFrameNotification(note, isHiding: false)
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                withAnimation(.snappy(duration: 0.25)) {
+                    isKeyboardVisible = true
+                }
             }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { note in
-                handleKeyboardFrameNotification(note, isHiding: true)
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                withAnimation(.snappy(duration: 0.25)) {
+                    isKeyboardVisible = false
+                }
             }
             .onChange(of: photoItems) { _, items in
                 handleSelectedPhotoItems(items)
             }
     }
 
-    @ViewBuilder
-    private func composeRootContainer(slotHeight: CGFloat) -> some View {
-        let idleBottomPadding = max(10, currentBottomSafeAreaInset() + 6)
-        VStack(spacing: slotHeight > 0 ? 8 : 0) {
+    private var composeRootContainer: some View {
+        let bottomSafe = currentBottomSafeAreaInset()
+        let bottomPadding: CGFloat = isKeyboardVisible ? 8 : max(10, bottomSafe + 6)
+        return VStack(spacing: showEmojiPanel ? 8 : 0) {
             composeMainGlassCard
-            composeBottomEmojiSlot(slotHeight: slotHeight)
+            if showEmojiPanel {
+                composeBottomEmojiSlot
+            }
         }
-        .padding(.bottom, slotHeight > 0 ? 0 : idleBottomPadding)
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.frame(in: .global).maxY
-        } action: { maxY in
-            containerBottomY = maxY
-        }
+        .padding(.bottom, bottomPadding)
     }
 
     private var composeMainGlassCard: some View {
@@ -225,34 +194,19 @@ public struct ComposeSheet: View {
         .padding(.horizontal, 12)
     }
 
-    @ViewBuilder
-    private func composeBottomEmojiSlot(slotHeight: CGFloat) -> some View {
+    private var composeBottomEmojiSlot: some View {
         let strokeColor = Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.06)
-        let pickerHeight: CGFloat = (showEmojiPanel && keyboardHeight > 40) ? 204 : max(252, slotHeight - 8)
-        VStack(spacing: 0) {
-            if showEmojiPanel || isHoldingSlotForKeyboard {
-                EmojiPickerView(height: pickerHeight) { name in
-                    viewModel.text += name
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .strokeBorder(strokeColor, lineWidth: 0.5)
-                }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 6)
-
-                if showEmojiPanel && keyboardHeight > 40 {
-                    Color.clear
-                        .frame(height: keyboardHeight)
-                }
-            } else {
-                Color.clear
-                    .frame(height: slotHeight)
-            }
+        let pickerHeight: CGFloat = isKeyboardVisible ? 204 : 260
+        return EmojiPickerView(height: pickerHeight) { name in
+            viewModel.text += name
         }
-        .frame(height: slotHeight, alignment: .top)
-        .clipped()
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(strokeColor, lineWidth: 0.5)
+        }
+        .padding(.horizontal, 12)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
     private func handleSelectedPhotoItems(_ items: [PhotosPickerItem]) {
@@ -277,65 +231,20 @@ public struct ComposeSheet: View {
         return scenes.first?.windows.first?.safeAreaInsets.bottom ?? 0
     }
 
-    private func handleKeyboardFrameNotification(_ note: Notification, isHiding: Bool) {
-        guard !isClosingSheet, !isHostDismissing else { return }
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let keyWindow = scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? scenes.flatMap(\.windows).first
-        let screenHeight = keyWindow?.bounds.height ?? scenes.first?.screen.bounds.height ?? 852
-        let endFrame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .zero
-        let isHidden = isHiding || endFrame.height <= 0 || endFrame.minY >= screenHeight - 20
-        let referenceBottomY = containerBottomY > 0 ? containerBottomY : screenHeight
-        let rawOverlap = isHidden ? 0 : max(0, referenceBottomY - endFrame.minY)
-        let nextHeight = rawOverlap > 40 ? rawOverlap : 0
-
-        if nextHeight > 180 {
-            lastKnownKeyboardHeight = nextHeight
-        }
-
-        if nextHeight > 40 {
-            if isHoldingSlotForKeyboard && abs(nextHeight - lastKnownKeyboardHeight) < 6 {
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    keyboardHeight = nextHeight
-                    isHoldingSlotForKeyboard = false
-                }
-            } else {
-                withAnimation(.interpolatingSpring(stiffness: 340, damping: 34)) {
-                    keyboardHeight = nextHeight
-                    isHoldingSlotForKeyboard = false
-                }
-            }
-        } else {
-            withAnimation(.interpolatingSpring(stiffness: 340, damping: 34)) {
-                keyboardHeight = 0
-                if !showEmojiPanel {
-                    isHoldingSlotForKeyboard = false
-                }
-            }
-        }
-    }
-
     private func toggleEmojiAndKeyboard() {
         if showEmojiPanel {
-            isHoldingSlotForKeyboard = true
-            showEmojiPanel = false
+            withAnimation(.snappy(duration: 0.24)) {
+                showEmojiPanel = false
+            }
             if activePanel == .compose {
                 isInputFocused = true
             } else {
                 isPickerSearchFocused = true
             }
-        } else if isInputFocused || isPickerSearchFocused || keyboardHeight > 40 {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                showEmojiPanel = true
-                keyboardHeight = 0
-            }
+        } else {
             isInputFocused = false
             isPickerSearchFocused = false
             resignComposeKeyboardImmediately()
-        } else {
             withAnimation(.snappy(duration: 0.24)) {
                 showEmojiPanel = true
             }
@@ -532,70 +441,70 @@ public struct ComposeSheet: View {
             if activePanel != .compose {
                 ScrollView {
                     LazyVStack(spacing: 8) {
-                    if isSearchingPicker {
-                        ProgressView()
-                            .padding(.vertical, 24)
-                    } else if activePanel == .mentionUser {
-                        if searchedUsers.isEmpty {
-                            Text(searchKeyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "输入用户名搜索" : "未找到匹配用户")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                        if isSearchingPicker {
+                            ProgressView()
                                 .padding(.vertical, 24)
-                        } else {
-                            ForEach(searchedUsers) { user in
-                                Button {
-                                    viewModel.text += " @\(user.username) "
-                                    switchToCompose()
-                                } label: {
-                                    HStack(spacing: 10) {
-                                        AvatarView(url: user.avatar, size: 34)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(user.username)
+                        } else if activePanel == .mentionUser {
+                            if searchedUsers.isEmpty {
+                                Text(searchKeyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "输入用户名搜索" : "未找到匹配用户")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .padding(.vertical, 24)
+                            } else {
+                                ForEach(searchedUsers) { user in
+                                    Button {
+                                        viewModel.text += " @\(user.username) "
+                                        switchToCompose()
+                                    } label: {
+                                        HStack(spacing: 10) {
+                                            AvatarView(url: user.avatar, size: 34)
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(user.username)
+                                                    .font(.subheadline.weight(.medium))
+                                                    .foregroundStyle(.primary)
+                                                if user.level > 0 {
+                                                    Text("Lv.\(user.level)")
+                                                        .font(.caption2)
+                                                        .foregroundStyle(.secondary)
+                                                }
+                                            }
+                                            Spacer()
+                                        }
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 8)
+                                        .c001CardStyle(cornerRadius: 14)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        } else if activePanel == .mentionTopic {
+                            if searchedTopics.isEmpty {
+                                Text(searchKeyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "输入话题名称搜索" : "未找到相关话题")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .padding(.vertical, 24)
+                            } else {
+                                ForEach(searchedTopics) { topic in
+                                    Button {
+                                        viewModel.text += " #\(topic.title)# "
+                                        switchToCompose()
+                                    } label: {
+                                        HStack {
+                                            Text("#\(topic.title)#")
                                                 .font(.subheadline.weight(.medium))
                                                 .foregroundStyle(.primary)
-                                            if user.level > 0 {
-                                                Text("Lv.\(user.level)")
-                                                    .font(.caption2)
-                                                    .foregroundStyle(.secondary)
-                                            }
+                                            Spacer()
+                                            Text("\(Formatting.count(topic.feedNum)) 动态")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
                                         }
-                                        Spacer()
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 10)
+                                        .c001CardStyle(cornerRadius: 14)
                                     }
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 8)
-                                    .c001CardStyle(cornerRadius: 14)
+                                    .buttonStyle(.plain)
                                 }
-                                .buttonStyle(.plain)
                             }
-                        }
-                    } else if activePanel == .mentionTopic {
-                        if searchedTopics.isEmpty {
-                            Text(searchKeyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "输入话题名称搜索" : "未找到相关话题")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .padding(.vertical, 24)
-                        } else {
-                            ForEach(searchedTopics) { topic in
-                                Button {
-                                    viewModel.text += " #\(topic.title)# "
-                                    switchToCompose()
-                                } label: {
-                                    HStack {
-                                        Text("#\(topic.title)#")
-                                            .font(.subheadline.weight(.medium))
-                                            .foregroundStyle(.primary)
-                                        Spacer()
-                                        Text("\(Formatting.count(topic.feedNum)) 动态")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 10)
-                                    .c001CardStyle(cornerRadius: 14)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
                         }
                     }
                 }
@@ -664,10 +573,7 @@ public struct ComposeSheet: View {
         searchedUsers = []
         searchedTopics = []
         isSearchingPicker = false
-        if showEmojiPanel {
-            isHoldingSlotForKeyboard = true
-            showEmojiPanel = false
-        }
+        showEmojiPanel = false
         withAnimation(.snappy(duration: 0.20)) {
             activePanel = panel
         }
@@ -677,10 +583,7 @@ public struct ComposeSheet: View {
     }
 
     private func switchToCompose() {
-        if showEmojiPanel {
-            isHoldingSlotForKeyboard = true
-            showEmojiPanel = false
-        }
+        showEmojiPanel = false
         withAnimation(.snappy(duration: 0.20)) {
             activePanel = .compose
         }
