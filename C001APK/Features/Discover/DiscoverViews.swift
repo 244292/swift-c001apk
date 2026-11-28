@@ -3478,6 +3478,7 @@ public struct ProductCompareSheet: View {
 public struct FloatingSearchBar: View {
     @Binding public var text: String
     public let prompt: String
+    @FocusState private var isFocused: Bool
 
     public init(text: Binding<String>, prompt: String) {
         self._text = text
@@ -3486,32 +3487,64 @@ public struct FloatingSearchBar: View {
 
     public var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
-            TextField(prompt, text: $text)
-                .font(.subheadline)
-                .textInputAutocapitalization(.never)
-                .disableAutocorrection(true)
-            if !text.isEmpty {
-                Button {
-                    withAnimation(.snappy(duration: 0.18)) {
-                        text = ""
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 18, height: 18)
+
+                TextField(prompt, text: $text)
+                    .font(.subheadline)
+                    .textInputAutocapitalization(.never)
+                    .disableAutocorrection(true)
+                    .focused($isFocused)
+                    .frame(maxWidth: .infinity, minHeight: 22, maxHeight: 22)
+
+                if !text.isEmpty {
+                    Button {
+                        withAnimation(.snappy(duration: 0.18)) {
+                            text = ""
+                        }
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 22, height: 22)
+                            .contentShape(Circle())
                     }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 38)
+            .contentShape(Capsule())
+            .glassEffect(.regular.interactive(), in: .capsule)
+
+            if isFocused || !text.isEmpty {
+                Button {
+                    withAnimation(.snappy(duration: 0.20)) {
+                        text = ""
+                        isFocused = false
+                    }
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    Text("取消")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.horizontal, 12)
+                        .frame(height: 38)
+                        .contentShape(Capsule())
+                        .glassEffect(.regular.interactive(), in: .capsule)
                 }
                 .buttonStyle(.plain)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .frame(height: 38)
         .padding(.horizontal, 14)
         .padding(.top, 4)
         .padding(.bottom, 2)
+        .animation(.snappy(duration: 0.20), value: isFocused || !text.isEmpty)
     }
 }
 
@@ -3658,11 +3691,13 @@ public struct PartitionHubView: View {
                         selection: selectedMode,
                         titleProvider: \.title,
                         onSelect: { opt in
+                            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                             withAnimation(.snappy(duration: 0.22)) {
                                 selectedMode = opt
                             }
                         },
                         onReselect: { opt in
+                            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                             withAnimation(.snappy) {
                                 if opt.id == 0 {
                                     proxy.scrollTo("part-cards-top", anchor: .top)
@@ -3738,6 +3773,7 @@ public struct PartitionHubView: View {
                                 ForEach(Self.featuredShortcuts) { item in
                                     let sourceID = "part-feat-\(transitionSeed)-\(item.id)"
                                     Button {
+                                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                                         trigger(item, sourceID: sourceID)
                                     } label: {
                                         VStack(spacing: 7) {
@@ -3783,6 +3819,7 @@ public struct PartitionHubView: View {
                                 ForEach(group.items) { item in
                                     let sourceID = "part-card-\(transitionSeed)-\(item.id)"
                                     Button {
+                                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                                         trigger(item, sourceID: sourceID)
                                     } label: {
                                         HStack(spacing: 10) {
@@ -3840,7 +3877,14 @@ public struct PartitionHubView: View {
                 .padding(.vertical, 10)
                 .padding(.bottom, 72)
             }
+            .contentShape(Rectangle())
+            .simultaneousGesture(
+                TapGesture().onEnded {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                }
+            )
         }
+        .scrollDismissesKeyboard(.immediately)
         .scrollEdgeEffectStyle(.soft, for: .top)
     }
 
@@ -3934,7 +3978,6 @@ public struct PartitionHubView: View {
         var result: [HomeFeedRow] = []
         var seenIDs = Set<String>()
         for (idx, row) in rawRows.enumerated() {
-            // Re-key structural rows with channel & page prefix so pagination never collides on key="0" or "icons-1"
             let normalizedRow: HomeFeedRow
             switch row {
             case let .sectionTitle(k, t, u, s):
@@ -4014,7 +4057,7 @@ public struct PartitionHubView: View {
     }
 }
 
-// MARK: - Native SwiftUI Digital Brand & Category Directory Browser (数码品牌分类库)
+// MARK: - Unified Card-Style Digital Brand & Category Directory Browser (数码品牌分类库)
 
 public struct ProductCategoryBrowserView: View {
     @Environment(AppState.self) private var appState
@@ -4050,7 +4093,7 @@ public struct ProductCategoryBrowserView: View {
     }
 
     public var body: some View {
-        ScrollViewReader { _ in
+        ScrollViewReader { proxy in
             Group {
                 if isLoading && groups.isEmpty {
                     ProgressView("正在加载数码品牌分类库…")
@@ -4058,33 +4101,60 @@ public struct ProductCategoryBrowserView: View {
                 } else if groups.isEmpty {
                     ContentUnavailableView("暂无数码分类数据", systemImage: "cpu")
                 } else if isSearching {
-                    List {
-                        ForEach(searchMatchedGroups) { grp in
-                            Section {
-                                ForEach(grp.items) { item in
-                                    categoryNativeRow(item)
-                                }
-                            } header: {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 10) {
+                            ForEach(searchMatchedGroups) { grp in
                                 Text("\(grp.title)（\(grp.items.count)）")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 16)
+                                    .padding(.top, 4)
+
+                                ForEach(grp.items) { item in
+                                    categoryCardRow(item)
+                                }
                             }
                         }
+                        .padding(.vertical, 10)
+                        .padding(.bottom, 76)
+                        .contentShape(Rectangle())
+                        .simultaneousGesture(
+                            TapGesture().onEnded {
+                                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                            }
+                        )
                     }
-                    .listStyle(.insetGrouped)
+                    .scrollDismissesKeyboard(.immediately)
                     .scrollEdgeEffectStyle(.soft, for: .top)
                 } else {
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(spacing: 0) {
                             ForEach(groups) { grp in
-                                List {
-                                    Section {
-                                        ForEach(grp.items) { item in
-                                            categoryNativeRow(item)
+                                ScrollView {
+                                    VStack(spacing: 0) {
+                                        Color.clear.frame(height: 0).id("pcat-top-\(grp.id)")
+                                        LazyVStack(alignment: .leading, spacing: 10) {
+                                            Text("\(grp.title)（共 \(grp.items.count) 项）")
+                                                .font(.caption.weight(.semibold))
+                                                .foregroundStyle(.secondary)
+                                                .padding(.horizontal, 16)
+                                                .padding(.top, 2)
+
+                                            ForEach(grp.items) { item in
+                                                categoryCardRow(item)
+                                            }
                                         }
-                                    } header: {
-                                        Text("\(grp.title)（共 \(grp.items.count) 项）")
+                                        .padding(.vertical, 10)
+                                        .padding(.bottom, 76)
                                     }
+                                    .contentShape(Rectangle())
+                                    .simultaneousGesture(
+                                        TapGesture().onEnded {
+                                            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                                        }
+                                    )
                                 }
-                                .listStyle(.insetGrouped)
+                                .scrollDismissesKeyboard(.immediately)
                                 .scrollEdgeEffectStyle(.soft, for: .top)
                                 .containerRelativeFrame(.horizontal)
                                 .frame(maxHeight: .infinity)
@@ -4109,10 +4179,14 @@ public struct ProductCategoryBrowserView: View {
                             selection: activeGroup,
                             titleProvider: \.title,
                             onSelect: { grp in
+                                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                                 selectedGroupID = grp.id
                             },
                             onReselect: { grp in
-                                selectedGroupID = grp.id
+                                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                                withAnimation(.snappy) {
+                                    proxy.scrollTo("pcat-top-\(grp.id)", anchor: .top)
+                                }
                             }
                         )
                     }
@@ -4148,24 +4222,25 @@ public struct ProductCategoryBrowserView: View {
         }
     }
 
-    private func categoryNativeRow(_ item: HomeIconLink) -> some View {
+    private func categoryCardRow(_ item: HomeIconLink) -> some View {
         let isWide = IconLinksScrollView.isWideIconURL(item.image)
-        let sourceID = "pcat-native-\(transitionSeed)-\(item.id)"
+        let sourceID = "pcat-card-\(transitionSeed)-\(item.id)"
         return Button {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             appState.openRawLink(item.url, title: item.title, transitionID: sourceID)
         } label: {
             HStack(spacing: 12) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .fill(Color(.tertiarySystemGroupedBackground))
                     if !item.image.isEmpty {
                         if isWide {
                             RemoteImageView(url: item.image, maxPixelSize: 220, contentMode: .fit)
-                                .frame(width: 44, height: 24)
+                                .frame(width: 48, height: 24)
                         } else {
                             RemoteImageView(url: item.image, maxPixelSize: 160, contentMode: .fit)
-                                .frame(width: 34, height: 34)
-                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .frame(width: 38, height: 38)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
                     } else {
                         Image(systemName: "cpu")
@@ -4173,9 +4248,13 @@ public struct ProductCategoryBrowserView: View {
                             .foregroundStyle(Color.accentColor)
                     }
                 }
-                .frame(width: 52, height: 38)
+                .frame(width: 56, height: 48)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5)
+                }
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(item.title)
                         .font(.body.weight(.medium))
                         .foregroundStyle(.primary)
@@ -4198,11 +4277,14 @@ public struct ProductCategoryBrowserView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.tertiary)
             }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-            .applyZoomSource(id: sourceID, in: zoomNamespace)
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .c001CardStyle(cornerRadius: 20)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .applyZoomSource(id: sourceID, in: zoomNamespace, cornerRadius: 20)
+            .padding(.horizontal, 12)
         }
         .buttonStyle(.plain)
-        .listRowInsets(EdgeInsets(top: 7, leading: 16, bottom: 7, trailing: 16))
     }
 }

@@ -12,15 +12,14 @@ public struct RootTabView: View {
         let visibleTabs = appState.settings.rootTabConfig.visibleTabs
 
         TabView(selection: tabSelectionBinding) {
-            ForEach(visibleTabs) { tab in
-                if tab == .search {
-                    Tab(tab.title, systemImage: tab.systemImage, value: tab, role: .search) {
-                        tabNavigationStack(for: tab, state: $state)
-                    }
-                } else {
-                    Tab(tab.title, systemImage: tab.systemImage, value: tab) {
-                        tabNavigationStack(for: tab, state: $state)
-                    }
+            ForEach(visibleTabs, id: \.rawValue) { tab in
+                Tab(
+                    tab.title,
+                    systemImage: tab.systemImage,
+                    value: tab,
+                    role: tab == .search ? .search : nil
+                ) {
+                    tabNavigationStack(for: tab, state: $state)
                 }
             }
         }
@@ -28,7 +27,8 @@ public struct RootTabView: View {
         .tabBarMinimizeBehavior(.onScrollDown)
         .environment(\.zoomNamespace, appZoomNamespace)
         .environment(\.oledPureBlack, appState.settings.useOledPureBlackDarkMode)
-        .onChange(of: visibleTabs) { _, newTabs in
+        .onChange(of: appState.settings.rootTabConfig) { _, newConfig in
+            let newTabs = newConfig.visibleTabs
             if !newTabs.contains(appState.selectedTab) {
                 appState.selectedTab = newTabs.first ?? .home
             }

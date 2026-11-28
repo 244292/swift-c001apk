@@ -639,6 +639,7 @@ public struct ChatThreadView: View {
                         Image(systemName: "photo")
                             .font(.body.weight(.semibold))
                             .frame(width: 44, height: 44)
+                            .contentShape(Circle())
                             .glassEffect(.regular.interactive(), in: .circle)
                             .foregroundStyle(.primary)
                     }
@@ -651,6 +652,7 @@ public struct ChatThreadView: View {
                             .contentTransition(.identity)
                             .transaction { $0.animation = nil }
                             .frame(width: 44, height: 44)
+                            .contentShape(Circle())
                             .glassEffect(.regular.interactive(), in: .circle)
                             .foregroundStyle(showEmojiPanel ? Color.accentColor : Color.primary)
                     }

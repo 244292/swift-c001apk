@@ -1,14 +1,14 @@
 <div align="center">
 
-<!-- ===================================================================== --> <!-- 预留 App 图标位置：将下方 src 替换为你的 App 图标路径，例如 docs/assets/logo.png --> <!-- ===================================================================== --> <p align="center"> <a href="https://www.google.com/search?q=https://github.com/AsrielXuwu/swift-c001apk"> <img src="docs/assets/app-icon-placeholder.png" alt="Swift C001APK (S001) App Icon" width="128" height="128" style="border-radius: 28px;" /> </a> </p>
+<!-- ===================================================================== --> <!-- 预留 App 图标位置：将下方 src 替换为你的 App 图标路径，例如 docs/assets/logo.png --> <!-- ===================================================================== --> <p align="center"> <a href="C001APK/Resources/Assets.xcassets/AppIcon.appiconset" alt="Swift C001APK (S001) App Icon" width="128" height="128" style="border-radius: 28px;" /> </a> </p>
 
 # Swift C001APK（S001）
 
-### ✨ 「 iOS 端最好的酷安第三方客户端，没有之一 」 ✨
+### ✨ 「 iOS 端最好的酷安第三方客户端 」 ✨
 
 <p align="center"> <b>100% 纯正原生 Swift 6 + SwiftUI 打造 · 遵循 Apple iOS 27 Liquid Glass（液态玻璃）设计规范</b><br/> 无广告 · 零追踪 · 全功能覆盖 · 丝滑无缝缩放过渡动画 · 本机与云端双轨同步 </p>
 
-<p align="center"> <a href="https://www.google.com/search?q=https://github.com/AsrielXuwu/swift-c001apk/releases/latest"> <img src="https://img.shields.io/github/v/release/AsrielXuwu/swift-c001apk?style=flat-square&logo=github&label=Latest%20Release&color=0A84FF" alt="Latest Release" /> </a> <a href="https://www.google.com/search?q=https://github.com/AsrielXuwu/swift-c001apk/actions/workflows/build.yml"> <img src="https://img.shields.io/github/actions/workflow/status/AsrielXuwu/swift-c001apk/build.yml?style=flat-square&logo=githubactions&label=CI%20Build" alt="Build Status" /> </a> <img src="https://img.shields.io/badge/Platform-iOS%2018%2B%20%7C%20iOS%2027%20Liquid%20Glass-000000?style=flat-square&logo=apple" alt="Platform" /> <img src="https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 6.0" /> <a href="https://www.google.com/search?q=https://github.com/AsrielXuwu/swift-c001apk/blob/main/LICENSE"> <img src="https://img.shields.io/badge/License-AGPL--3.0-blue?style=flat-square" alt="License" /> </a> <a href="https://www.google.com/search?q=https://t.me/swift_c001apk"> <img src="https://img.shields.io/badge/Telegram-交流群-26A5E4?style=flat-square&logo=telegram" alt="Telegram Group" /> </a> </p>
+<p align="center"> <a href="https://github.com/AsrielXuwu/swift-c001apk/releases/latest"> <img src="https://img.shields.io/github/v/release/AsrielXuwu/swift-c001apk?style=flat-square&logo=github&label=Latest%20Release&color=0A84FF" alt="Latest Release" /> </a> <a href="https://github.com/AsrielXuwu/swift-c001apk/actions/workflows/build.yml"> <img src="https://img.shields.io/github/actions/workflow/status/AsrielXuwu/swift-c001apk/build.yml?style=flat-square&logo=githubactions&label=CI%20Build" alt="Build Status" /> </a> <img src="https://img.shields.io/badge/Platform-iOS%2018%2B%20%7C%20iOS%2027%20Liquid%20Glass-000000?style=flat-square&logo=apple" alt="Platform" /> <img src="https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 6.0" /> <a href="https://github.com/AsrielXuwu/swift-c001apk/blob/main/LICENSE"> <img src="https://img.shields.io/badge/License-AGPL--3.0-blue?style=flat-square" alt="License" /> </a> <a href="https://t.me/swift_c001apk"> <img src="https://img.shields.io/badge/Telegram-交流群-26A5E4?style=flat-square&logo=telegram" alt="Telegram Group" /> </a> </p>
 
 <p align="center"> <a href="#-项目简介">项目简介</a> • <a href="#-核心特色与优势">核心特色</a> • <a href="#-应用截图预览">应用截图</a> • <a href="#-快速下载与安装含国内加速">快速下载</a> • <a href="#️-自定义编译与改名--改包名--换图标指南">自定义修改指南</a> • <a href="#-bug-反馈与交流社区">反馈与交流</a> • <a href="#-开源协议与免责声明">协议与免责声明</a> </p>
 
@@ -72,8 +72,6 @@
 
 ## 📸 应用截图预览
 
-> 📌 *以下为应用截图展示位（你可以将实机截图放入仓库 `docs/screenshots/` 目录并替换下方图片路径）：*
-
 <div align="center">
 
 | 首页 · 动态与堆叠轮播 | 分区与发现中心 | 数码品牌分类库与参数对比 | 帖子详情与到手价识别 | 
@@ -90,15 +88,15 @@
 
 ### 1. 下载最新未签名 `.ipa` 安装包
 
-你可以直接从 [GitHub Releases](https://www.google.com/search?q=https://github.com/AsrielXuwu/swift-c001apk/releases/latest) 下载最新版本的无签名安装包 `Swift-C001APK-unsigned.ipa`，或使用下方 **ghproxy 国内加速镜像** 一键高速下载：
+你可以直接从 [GitHub Releases](https://github.com/AsrielXuwu/swift-c001apk/releases/latest) 下载最新版本的无签名安装包 `Swift-C001APK-unsigned.ipa`，或使用下方 **ghproxy 国内加速镜像** 一键高速下载：
 
 | 下载通道 | 下载链接 | 说明 | 
 | ----- | ----- | ----- | 
-| **GitHub 官方源（Latest）** | [点击下载最新版 Swift-C001APK-unsigned.ipa](https://www.google.com/search?q=https://github.com/AsrielXuwu/swift-c001apk/releases/latest/download/Swift-C001APK-unsigned.ipa) | GitHub 官方直链 | 
-| **🚀 国内加速镜像 1（ghproxy）** | [mirror.ghproxy.com 高速下载](https://www.google.com/search?q=https://mirror.ghproxy.com/https://github.com/AsrielXuwu/swift-c001apk/releases/latest/download/Swift-C001APK-unsigned.ipa) | 推荐国内网络使用 | 
-| **🚀 国内加速镜像 2（gh-proxy）** | [gh-proxy.com 高速下载](https://www.google.com/search?q=https://gh-proxy.com/https://github.com/AsrielXuwu/swift-c001apk/releases/latest/download/Swift-C001APK-unsigned.ipa) | 备用国内加速节点 | 
-| **历史版本与 SHA256 校验** | [前往 Releases 页面查看全部版本](https://www.google.com/search?q=https://github.com/AsrielXuwu/swift-c001apk/releases) | 含各版本更新日志与校验文件 | 
-| **GitHub Actions 每日构建** | [前往 Actions 下载最新 Commit 产物](https://www.google.com/search?q=https://github.com/AsrielXuwu/swift-c001apk/actions/workflows/build.yml) | 需登录 GitHub 账号下载 Artifact | 
+| **GitHub 官方源（Latest）** | [点击下载最新版 Swift-C001APK-unsigned.ipa](https://github.com/AsrielXuwu/swift-c001apk/releases/latest/download/Swift-C001APK-unsigned.ipa) | GitHub 官方直链 | 
+| **🚀 国内加速镜像 1（ghproxy）** | [mirror.ghproxy.com 高速下载](https://mirror.ghproxy.com/https://github.com/AsrielXuwu/swift-c001apk/releases/latest/download/Swift-C001APK-unsigned.ipa) | 推荐国内网络使用 | 
+| **🚀 国内加速镜像 2（gh-proxy）** | [gh-proxy.com 高速下载](https://gh-proxy.com/https://github.com/AsrielXuwu/swift-c001apk/releases/latest/download/Swift-C001APK-unsigned.ipa) | 备用国内加速节点 | 
+| **历史版本与 SHA256 校验** | [前往 Releases 页面查看全部版本](https://github.com/AsrielXuwu/swift-c001apk/releases) | 含各版本更新日志与校验文件 | 
+| **GitHub Actions 每日构建** | [前往 Actions 下载最新 Commit 产物](https://github.com/AsrielXuwu/swift-c001apk/actions/workflows/build.yml) | 需登录 GitHub 账号下载 Artifact | 
 
 ### 2. 安装方式指南
 
@@ -149,7 +147,7 @@ open C001APK.xcodeproj
 
 * **① 修改桌面显示的 App 名称（Display Name）**：
 
-  * 打开 [C001APK/Resources/Info.plist](https://www.google.com/search?q=C001APK/Resources/Info.plist)，找到第 7–8 行的 `CFBundleDisplayName`：
+  * 打开 [C001APK/Resources/Info.plist]，找到第 7–8 行的 `CFBundleDisplayName`：
 
     ```
     <key>CFBundleDisplayName</key>
@@ -159,7 +157,7 @@ open C001APK.xcodeproj
 
 * **② 修改 App 包名（Bundle Identifier）**：
 
-  * 打开根目录下的 [project.yml](https://www.google.com/search?q=project.yml)，找到第 36 行的 `PRODUCT_BUNDLE_IDENTIFIER`：
+  * 打开根目录下的 [project.yml]，找到第 36 行的 `PRODUCT_BUNDLE_IDENTIFIER`：
 
     ```
     PRODUCT_BUNDLE_IDENTIFIER: app.awavenue.c001apk.ios # 修改为你的自定义包名
@@ -172,7 +170,7 @@ open C001APK.xcodeproj
 
 * **③ 修改 App 图标（App Icon）**：
 
-  * 图标资源目录位于 [C001APK/Resources/Assets.xcassets/AppIcon.appiconset/](https://www.google.com/search?q=C001APK/Resources/Assets.xcassets/AppIcon.appiconset/)。
+  * 图标资源目录位于 [C001APK/Resources/Assets.xcassets/AppIcon.appiconset/]。
 
   * 准备一张 **`1024 × 1024` 像素、不带透明通道（No Alpha）的 PNG 图片**（假设命名为 `AppIcon.png`），放入该目录，并修改同目录下的 `Contents.json`：
 
@@ -212,21 +210,21 @@ git push origin v1.2.0
 
 1. **GitHub Issues（推荐 Bug 反馈与功能请求）**：
 
-   * 提交 Issue：[https://github.com/AsrielXuwu/swift-c001apk/issues](https://www.google.com/search?q=https://github.com/AsrielXuwu/swift-c001apk/issues)
+   * 提交 Issue：[https://github.com/AsrielXuwu/swift-c001apk/issues](https://github.com/AsrielXuwu/swift-c001apk/issues)
 
    * 💡 *提交 Bug 时建议附上：iOS 系统版本、设备型号、安装方式（TrollStore / 自签）、复现步骤或对应帖子的酷安链接（如 `https://www.coolapk.com/feed/xxxxxx`）。*
 
 2. **Telegram 交流与反馈群**：
 
-   * 📢 点击加入 Telegram 群组：[https://t.me/swift_c001apk](https://www.google.com/search?q=https://t.me/swift_c001apk)
+   * 📢 点击加入 Telegram 群组：[https://t.me/swift_c001apk](https://t.me/swift_c001apk)
 
 3. **作者信息与联系方式**：
 
    * **作者**：[@AsrielXuwu](https://github.com/AsrielXuwu)
 
-   * **邮箱**：[asrielxuwu@outlook.com](https://www.google.com/search?q=mailto%3Aasrielxuwu%40outlook.com)
+   * **邮箱**：[asrielxuwu@outlook.com](mailto%3Aasrielxuwu%40outlook.com)
 
-   * **项目主页**：[https://github.com/AsrielXuwu/swift-c001apk](https://www.google.com/search?q=https://github.com/AsrielXuwu/swift-c001apk)
+   * **项目主页**：[https://github.com/AsrielXuwu/swift-c001apk](https://github.com/AsrielXuwu/swift-c001apk)
 
 ## 🙏 致谢与参考项目
 
@@ -246,7 +244,7 @@ Swift C001APK（S001）在开发过程中参考并受益于以下优秀的开源
 
 ### 开源协议（License）
 
-本项目基于 [**GNU Affero General Public License v3.0 (AGPL-3.0)**](https://www.google.com/search?q=LICENSE) 协议开源。
+本项目基于 [**GNU Affero General Public License v3.0 (AGPL-3.0)**](https://github.com/AsrielXuwu/swift-c001apk/blob/main/LICENSE) 协议开源。
 
 * 你可以自由地复刻（Fork）、修改、研究及分发本项目代码，但任何修改后的衍生作品或网络服务必须**保留原作者署名并以相同的 AGPL-3.0 协议开放完整源代码**。
 
@@ -260,7 +258,7 @@ Swift C001APK（S001）在开发过程中参考并受益于以下优秀的开源
 
 3. **隐私与账号安全**：本客户端所有网络请求均由用户设备直连酷安官方服务器，**不包含任何第三方统计、广告 SDK 或中转后台服务器**，用户的 Cookie、Token 与本机收藏数据仅保存在用户设备本地（Keychain / App Sandbox）。因用户不当使用、频繁违规请求或第三方接口变更导致的任何账号限制或数据损失，开发者不承担任何法律责任。
 
-4. **合规要求**：请遵守当地法律法规及酷安社区管理规范，下载后请于 24 小时内学习研究，切勿利用本项目从事任何破坏网络服务正常运行的行为。如权利人认为本项目存在任何不当之处，请通过邮件 [`asrielxuwu@outlook.com`](https://www.google.com/search?q=mailto%3Aasrielxuwu%40outlook.com) 联系作者处理。
+4. **合规要求**：请遵守当地法律法规及酷安社区管理规范，下载后请于 24 小时内学习研究，切勿利用本项目从事任何破坏网络服务正常运行的行为。如权利人认为本项目存在任何不当之处，请通过邮件 [`asrielxuwu@outlook.com`](mailto%3Aasrielxuwu%40outlook.com) 联系作者处理。
 
 <div align="center">
 如果觉得 <b>Swift C001APK（S001）</b> 对你有帮助，欢迎点亮右上角的 ⭐ <b>Star</b> 支持一下！

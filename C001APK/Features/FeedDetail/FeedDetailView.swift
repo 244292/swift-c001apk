@@ -877,10 +877,12 @@ public struct FeedDetailView: View {
                                         .font(.caption.weight(.medium))
                                         .padding(.horizontal, 10)
                                         .padding(.vertical, 5)
+                                        .contentShape(Capsule())
                                         .glassEffect(.regular.interactive(), in: .capsule)
                                         .foregroundStyle(Color.secondary)
                                 }
                                 .buttonStyle(.plain)
+                                .contentShape(Capsule())
 
                                 Button {
                                     Task { await viewModel.toggleReplyLike(reply, appState: appState) }
@@ -892,10 +894,12 @@ public struct FeedDetailView: View {
                                     .font(.caption.weight(.medium))
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 5)
+                                    .contentShape(Capsule())
                                     .glassEffect(.regular.interactive(), in: .capsule)
                                     .foregroundStyle(reply.isLiked ? Color.pink : Color.secondary)
                                 }
                                 .buttonStyle(.plain)
+                                .contentShape(Capsule())
                             }
                         }
                     }
@@ -1023,15 +1027,17 @@ public struct FeedDetailView: View {
                     HStack(spacing: 8) {
                         Image(systemName: "bubble.right")
                         Text("写评论…")
-                        Spacer()
+                        Spacer(minLength: 0)
                     }
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 16)
-                    .frame(height: 44)
+                    .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
+                    .contentShape(Capsule())
                     .glassEffect(.regular.interactive(), in: .capsule)
                 }
                 .buttonStyle(.plain)
+                .contentShape(Capsule())
 
                 Button {
                     Task { await viewModel.toggleLike(appState: appState) }
@@ -1040,9 +1046,11 @@ public struct FeedDetailView: View {
                         .font(.body.weight(.semibold))
                         .foregroundStyle(feed.isLiked ? Color.pink : Color.primary)
                         .frame(width: 44, height: 44)
+                        .contentShape(Circle())
                         .glassEffect(.regular.interactive(), in: .circle)
                 }
                 .buttonStyle(.plain)
+                .contentShape(Circle())
                 .sensoryFeedback(.impact(flexibility: .soft), trigger: feed.isLiked)
 
                 Button {
@@ -1052,9 +1060,11 @@ public struct FeedDetailView: View {
                         .font(.body.weight(.semibold))
                         .foregroundStyle(isBookmarked ? Color.orange : Color.primary)
                         .frame(width: 44, height: 44)
+                        .contentShape(Circle())
                         .glassEffect(.regular.interactive(), in: .circle)
                 }
                 .buttonStyle(.plain)
+                .contentShape(Circle())
 
                 Button {
                     if appState.accounts.isLoggedIn {
@@ -1067,14 +1077,18 @@ public struct FeedDetailView: View {
                         .font(.body.weight(.semibold))
                         .foregroundStyle(Color.primary)
                         .frame(width: 44, height: 44)
+                        .contentShape(Circle())
                         .glassEffect(.regular.interactive(), in: .circle)
                 }
                 .buttonStyle(.plain)
+                .contentShape(Circle())
             }
         }
         .padding(.horizontal, 14)
         .padding(.top, 6)
         .padding(.bottom, 8)
+        .background(Color.black.opacity(0.001))
+        .contentShape(Rectangle())
     }
 
     private func startExport(feed: FeedItem, format: ExportFormat) async {

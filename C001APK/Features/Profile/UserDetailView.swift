@@ -393,67 +393,23 @@ public struct UserDetailView: View {
 
                 userAttributeChips(profile)
 
-                HStack(spacing: 12) {
-                    HStack(spacing: 14) {
-                        Button {
-                            withAnimation(.snappy) { tab = .feeds }
-                        } label: {
-                            Text("\(Formatting.count(profile.feedNum)) 动态")
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
-                        .buttonStyle(.plain)
-
-                        Button {
-                            withAnimation(.snappy) { tab = .following }
-                        } label: {
-                            Text("\(Formatting.count(profile.followNum)) 关注")
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
-                        .buttonStyle(.plain)
-
-                        Button {
-                            withAnimation(.snappy) { tab = .fans }
-                        } label: {
-                            Text("\(Formatting.count(profile.fansNum)) 粉丝")
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
-                        .buttonStyle(.plain)
-
-                        if profile.likeNum > 0 {
-                            Text("\(Formatting.count(profile.likeNum)) 获赞")
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        userStatsButtons(profile)
+                        Spacer(minLength: 6)
+                        if profile.productOwnerCount > 0 {
+                            userEquipmentButton(profile)
                         }
                     }
 
-                    Spacer(minLength: 4)
-
-                    if profile.productOwnerCount > 0 {
-                        let equipSourceID = "user-equip-\(transitionSeed)-\(profile.id)"
-                        Button {
-                            appState.push(.page(
-                                link: "/user/productList?uid=\(profile.id)&type=owner",
-                                title: "\(profile.username) 的数码装备",
-                                transitionID: equipSourceID
-                            ))
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "cpu")
-                                Text("\(profile.productOwnerCount) 件装备")
-                                    .lineLimit(1)
-                            }
-                            .font(.caption.weight(.semibold))
-                            .fixedSize(horizontal: true, vertical: false)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .glassEffect(.regular.interactive(), in: .capsule)
-                            .foregroundStyle(Color.accentColor)
-                            .applyZoomSource(id: equipSourceID, in: zoomNamespace)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 14) {
+                            userStatsButtons(profile)
+                            Spacer(minLength: 0)
                         }
-                        .buttonStyle(.plain)
+                        if profile.productOwnerCount > 0 {
+                            userEquipmentButton(profile)
+                        }
                     }
                 }
                 .font(.caption.weight(.medium))
@@ -461,9 +417,67 @@ public struct UserDetailView: View {
             }
         }
         .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .c001CardStyle(cornerRadius: 22)
         .padding(.horizontal, 12)
         .animation(.easeInOut(duration: 0.2), value: profile?.id)
+    }
+
+    @ViewBuilder
+    private func userStatsButtons(_ profile: UserProfile) -> some View {
+        Button {
+            withAnimation(.snappy) { tab = .feeds }
+        } label: {
+            Text("\(Formatting.count(profile.feedNum)) 动态")
+                .lineLimit(1)
+        }
+        .buttonStyle(.plain)
+
+        Button {
+            withAnimation(.snappy) { tab = .following }
+        } label: {
+            Text("\(Formatting.count(profile.followNum)) 关注")
+                .lineLimit(1)
+        }
+        .buttonStyle(.plain)
+
+        Button {
+            withAnimation(.snappy) { tab = .fans }
+        } label: {
+            Text("\(Formatting.count(profile.fansNum)) 粉丝")
+                .lineLimit(1)
+        }
+        .buttonStyle(.plain)
+
+        if profile.likeNum > 0 {
+            Text("\(Formatting.count(profile.likeNum)) 获赞")
+                .lineLimit(1)
+        }
+    }
+
+    private func userEquipmentButton(_ profile: UserProfile) -> some View {
+        let equipSourceID = "user-equip-\(transitionSeed)-\(profile.id)"
+        return Button {
+            appState.push(.page(
+                link: "/user/productList?uid=\(profile.id)&type=owner",
+                title: "\(profile.username) 的数码装备",
+                transitionID: equipSourceID
+            ))
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "cpu")
+                Text("\(profile.productOwnerCount) 件装备")
+                    .lineLimit(1)
+            }
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .contentShape(Capsule())
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .foregroundStyle(Color.accentColor)
+            .applyZoomSource(id: equipSourceID, in: zoomNamespace)
+        }
+        .buttonStyle(.plain)
     }
 
     private func followButton(profile: UserProfile) -> some View {
@@ -603,6 +617,10 @@ public struct UserDetailView: View {
         let hasLoaded = loadedTabs.contains(item)
         let isLoadingTab = loadingTabs.contains(item)
 
+        if item == .ratings {
+            ratingsFilterBar
+        }
+
         if (!hasLoaded || isLoadingTab) && isEmpty {
             ProgressView()
                 .frame(maxWidth: .infinity, minHeight: 200)
@@ -615,7 +633,6 @@ public struct UserDetailView: View {
             case .home:
                 userHomeCardsBody
             case .ratings:
-                ratingsFilterBar
                 feedList(feedRowsByTab[item] ?? [], for: item)
             case .feeds, .htmlFeeds, .qa, .coolpic, .ershou, .likes:
                 feedList(feedRowsByTab[item] ?? [], for: item)

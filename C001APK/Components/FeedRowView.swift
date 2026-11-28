@@ -356,9 +356,11 @@ public struct FeedRowView: View {
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(isLiked ? Color.pink : Color.secondary)
                     .frame(maxWidth: .infinity, minHeight: 36)
+                    .contentShape(Capsule())
                     .glassEffect(.regular.interactive(), in: .capsule)
                 }
                 .buttonStyle(.plain)
+                .contentShape(Capsule())
                 .sensoryFeedback(.impact(flexibility: .soft), trigger: isLiked)
 
                 Button {
@@ -372,9 +374,11 @@ public struct FeedRowView: View {
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(Color.secondary)
                     .frame(maxWidth: .infinity, minHeight: 36)
+                    .contentShape(Capsule())
                     .glassEffect(.regular.interactive(), in: .capsule)
                 }
                 .buttonStyle(.plain)
+                .contentShape(Capsule())
 
                 Button {
                     if appState.accounts.isLoggedIn {
@@ -391,9 +395,11 @@ public struct FeedRowView: View {
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(Color.secondary)
                     .frame(maxWidth: .infinity, minHeight: 36)
+                    .contentShape(Capsule())
                     .glassEffect(.regular.interactive(), in: .capsule)
                 }
                 .buttonStyle(.plain)
+                .contentShape(Capsule())
             }
         }
         .padding(.top, 2)

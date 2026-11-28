@@ -281,13 +281,14 @@ public struct ProfileTabView: View {
         return Button {
             appState.push(routeBuilder(sourceID))
         } label: {
-            HStack(spacing: 12) {
-                Image(systemName: systemImage)
-                    .font(.body)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 26, height: 24, alignment: .center)
-                Text(title)
-                    .foregroundStyle(.primary)
+            HStack {
+                Label {
+                    Text(title)
+                        .foregroundStyle(.primary)
+                } icon: {
+                    Image(systemName: systemImage)
+                        .foregroundStyle(Color.accentColor)
+                }
                 Spacer()
                 if !badge.isEmpty {
                     Text(badge)
@@ -298,7 +299,6 @@ public struct ProfileTabView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.tertiary)
             }
-            .padding(.vertical, 2)
             .contentShape(Rectangle())
             .applyZoomSource(id: sourceID, in: zoomNamespace)
         }

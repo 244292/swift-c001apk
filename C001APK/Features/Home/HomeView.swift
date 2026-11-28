@@ -191,11 +191,14 @@ public struct HomeView: View {
             }
             .padding(.horizontal, isFabCollapsed ? 11 : 16)
             .frame(minWidth: 44, minHeight: 44, maxHeight: 44)
-            .clipShape(Capsule())
+            .background(Color.black.opacity(0.001), in: Capsule())
+            .contentShape(Capsule())
             .glassEffect(.regular.interactive(), in: .capsule)
             .foregroundStyle(Color.accentColor)
         }
         .buttonStyle(.plain)
+        .contentShape(Capsule())
+        .zIndex(50)
         .animation(.snappy(duration: 0.24), value: isFabCollapsed)
     }
 

@@ -217,27 +217,45 @@ public struct MediaViewerView: View {
 
             GlassEffectContainer(spacing: 12) {
                 HStack(spacing: 12) {
+                    let isLive = currentItem.isLivePhoto || (liveByIndex[currentIndex] ?? false)
+                    let pillMinWidth: CGFloat = isLive ? 132 : 116
                     Button {
                         Task { await saveMedia(item: currentItem) }
                     } label: {
-                        Label(currentItem.isLivePhoto ? "保存实况原件" : "保存原图", systemImage: "arrow.down.to.line")
-                            .font(.subheadline.weight(.medium))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 9)
-                            .glassEffect(.regular.interactive(), in: .capsule)
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.down.to.line")
+                                .font(.subheadline.weight(.semibold))
+                            Text(isLive ? "保存实况原件" : "保存原图")
+                                .font(.subheadline.weight(.medium))
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 16)
+                        .frame(minWidth: pillMinWidth, minHeight: 40, maxHeight: 40)
+                        .contentShape(Capsule())
+                        .glassEffect(.regular.interactive(), in: .capsule)
                     }
+                    .buttonStyle(.plain)
+                    .contentShape(Capsule())
                     .foregroundStyle(bottomTint)
 
                     if presentation.items.count > 1 {
                         Button {
                             Task { await saveAllMedia() }
                         } label: {
-                            Label("保存全部", systemImage: "square.stack.3d.down.right")
-                                .font(.subheadline.weight(.medium))
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 9)
-                                .glassEffect(.regular.interactive(), in: .capsule)
+                            HStack(spacing: 6) {
+                                Image(systemName: "square.stack.3d.down.right")
+                                    .font(.subheadline.weight(.semibold))
+                                Text("保存全部")
+                                    .font(.subheadline.weight(.medium))
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 16)
+                            .frame(minWidth: pillMinWidth, minHeight: 40, maxHeight: 40)
+                            .contentShape(Capsule())
+                            .glassEffect(.regular.interactive(), in: .capsule)
                         }
+                        .buttonStyle(.plain)
+                        .contentShape(Capsule())
                         .foregroundStyle(bottomTint)
                     }
 
@@ -245,10 +263,13 @@ public struct MediaViewerView: View {
                         appState.copyLinkToPasteboard(currentItem.sourceUrl, toastMessage: "已复制图片链接")
                     } label: {
                         Image(systemName: "link")
-                            .font(.body)
-                            .frame(width: 38, height: 38)
+                            .font(.body.weight(.medium))
+                            .frame(width: 40, height: 40)
+                            .contentShape(Circle())
                             .glassEffect(.regular.interactive(), in: .circle)
                     }
+                    .buttonStyle(.plain)
+                    .contentShape(Circle())
                     .foregroundStyle(bottomTint)
                 }
             }

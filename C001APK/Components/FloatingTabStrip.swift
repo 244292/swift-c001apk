@@ -58,10 +58,12 @@ public struct FloatingTabStrip<Item: Identifiable & Hashable>: View where Item.I
                                 }
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 8)
+                                .contentShape(Capsule())
                                 .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
                                 .glassEffect(.regular.interactive(), in: .capsule)
                             }
                             .buttonStyle(.plain)
+                            .contentShape(Capsule())
                             .id(item.id)
                         }
                     }

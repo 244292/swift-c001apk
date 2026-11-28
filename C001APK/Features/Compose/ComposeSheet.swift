@@ -18,22 +18,26 @@ public struct ComposeFloatingOverlayHost: View {
     public var body: some View {
         ZStack(alignment: .bottom) {
             if let mode = composeMode {
-                Color.clear
-                    .contentShape(Rectangle())
-                    .ignoresSafeArea()
-                    .onTapGesture {
+                VStack(spacing: 0) {
+                    Color.black.opacity(0.001)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            resignComposeKeyboardImmediately()
+                            withAnimation(.easeOut(duration: 0.20)) {
+                                composeMode = nil
+                            }
+                        }
+
+                    ComposeSheet(mode: mode) {
                         resignComposeKeyboardImmediately()
                         withAnimation(.easeOut(duration: 0.20)) {
                             composeMode = nil
                         }
                     }
-
-                ComposeSheet(mode: mode) {
-                    resignComposeKeyboardImmediately()
-                    withAnimation(.easeOut(duration: 0.20)) {
-                        composeMode = nil
-                    }
+                    .contentShape(Rectangle())
                 }
+                .ignoresSafeArea(.container, edges: .top)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -323,10 +327,12 @@ public struct ComposeSheet: View {
                     Image(systemName: "xmark")
                         .font(.subheadline.weight(.semibold))
                         .frame(width: 38, height: 38)
+                        .contentShape(Circle())
                         .glassEffect(.regular.interactive(), in: .circle)
                         .foregroundStyle(.primary)
                 }
                 .buttonStyle(.plain)
+                .contentShape(Circle())
                 .disabled(viewModel.isSubmitting)
             } else {
                 Button {
@@ -335,10 +341,12 @@ public struct ComposeSheet: View {
                     Image(systemName: "chevron.left")
                         .font(.subheadline.weight(.semibold))
                         .frame(width: 38, height: 38)
+                        .contentShape(Circle())
                         .glassEffect(.regular.interactive(), in: .circle)
                         .foregroundStyle(.primary)
                 }
                 .buttonStyle(.plain)
+                .contentShape(Circle())
             }
 
             Spacer()
@@ -369,11 +377,13 @@ public struct ComposeSheet: View {
                         }
                         .padding(.horizontal, 12)
                         .frame(height: 38)
+                        .contentShape(Capsule())
                         .background(Color.accentColor.opacity(0.18), in: Capsule())
                         .glassEffect(.regular.interactive(), in: .capsule)
                         .foregroundStyle(Color.accentColor)
                     }
                     .buttonStyle(.plain)
+                    .contentShape(Capsule())
                 }
             } else {
                 Color.clear.frame(width: 38, height: 38)
@@ -653,9 +663,11 @@ public struct ComposeSheet: View {
                         Image(systemName: "photo")
                             .font(.body.weight(.semibold))
                             .frame(width: 42, height: 42)
+                            .contentShape(Circle())
                             .glassEffect(.regular.interactive(), in: .circle)
                             .foregroundStyle(.primary)
                     }
+                    .contentShape(Circle())
                 }
 
                 Button {
@@ -666,10 +678,12 @@ public struct ComposeSheet: View {
                         .contentTransition(.identity)
                         .transaction { $0.animation = nil }
                         .frame(width: 42, height: 42)
+                        .contentShape(Circle())
                         .glassEffect(.regular.interactive(), in: .circle)
                         .foregroundStyle(showEmojiPanel ? Color.accentColor : Color.primary)
                 }
                 .buttonStyle(.plain)
+                .contentShape(Circle())
 
                 Button {
                     switchToPanel(.mentionUser)
@@ -677,10 +691,12 @@ public struct ComposeSheet: View {
                     Image(systemName: "at")
                         .font(.body.weight(.semibold))
                         .frame(width: 42, height: 42)
+                        .contentShape(Circle())
                         .glassEffect(.regular.interactive(), in: .circle)
                         .foregroundStyle(.primary)
                 }
                 .buttonStyle(.plain)
+                .contentShape(Circle())
 
                 Button {
                     switchToPanel(.mentionTopic)
@@ -688,10 +704,12 @@ public struct ComposeSheet: View {
                     Image(systemName: "number")
                         .font(.body.weight(.semibold))
                         .frame(width: 42, height: 42)
+                        .contentShape(Circle())
                         .glassEffect(.regular.interactive(), in: .circle)
                         .foregroundStyle(.primary)
                 }
                 .buttonStyle(.plain)
+                .contentShape(Circle())
 
                 Spacer()
 
@@ -720,10 +738,12 @@ public struct ComposeSheet: View {
                         }
                         .padding(.horizontal, 10)
                         .frame(height: 36)
+                        .contentShape(Capsule())
                         .glassEffect(.regular.interactive(), in: .capsule)
                         .foregroundStyle(viewModel.subTabOption == .none ? Color.secondary : Color.accentColor)
                     }
                     .buttonStyle(.plain)
+                    .contentShape(Capsule())
 
                     Button {
                         withAnimation(.snappy(duration: 0.18)) {
@@ -738,10 +758,12 @@ public struct ComposeSheet: View {
                         }
                         .padding(.horizontal, 10)
                         .frame(height: 36)
+                        .contentShape(Capsule())
                         .glassEffect(.regular.interactive(), in: .capsule)
                         .foregroundStyle(viewModel.isSelfOnly ? Color.orange : Color.secondary)
                     }
                     .buttonStyle(.plain)
+                    .contentShape(Capsule())
                 }
             }
         }
