@@ -22,6 +22,7 @@ public struct CaptchaWebViewSheet: View {
         NavigationStack {
             CaptchaWebViewRepresentable(
                 captchaID: challenge.captchaID,
+                userAgent: appState.settings.protocolParameters.userAgent,
                 reloadTrigger: reloadTrigger
             ) { token in
                 onComplete(token)
@@ -71,6 +72,7 @@ public struct CaptchaWebViewSheet: View {
 
 private struct CaptchaWebViewRepresentable: UIViewRepresentable {
     let captchaID: String
+    let userAgent: String
     let reloadTrigger: Int
     let onVerified: (String) -> Void
 
@@ -84,6 +86,9 @@ private struct CaptchaWebViewRepresentable: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         config.userContentController = controller
         let webView = WKWebView(frame: .zero, configuration: config)
+        if !userAgent.isEmpty {
+            webView.customUserAgent = userAgent
+        }
         context.coordinator.lastReload = reloadTrigger
         webView.loadHTMLString(htmlContent, baseURL: URL(string: "https://www.coolapk.com"))
         return webView

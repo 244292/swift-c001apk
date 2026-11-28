@@ -92,6 +92,7 @@ public struct LoginSheet: View {
     }
 
     private func prepareLoginSession() async {
+        await appState.settings.syncProtocolToClient()
         do {
             requestHash = try await CoolapkClient.shared.fetchLoginRequestHash()
         } catch {
@@ -113,6 +114,7 @@ public struct LoginSheet: View {
         isSubmitting = true
         defer { isSubmitting = false }
 
+        await appState.settings.syncProtocolToClient()
         do {
             let result = try await CoolapkClient.shared.loginByCoolapk(
                 requestHash: requestHash,

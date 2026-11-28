@@ -3201,11 +3201,12 @@ public struct CoolPicView: View {
 
 public struct InAppWebView: View {
     public let url: URL
+    @Environment(AppState.self) private var appState
 
     public init(url: URL) { self.url = url }
 
     public var body: some View {
-        WebViewRepresentable(url: url)
+        WebViewRepresentable(url: url, userAgent: appState.settings.protocolParameters.userAgent)
             .navigationTitle(url.host ?? "网页")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -3218,9 +3219,13 @@ public struct InAppWebView: View {
 
 private struct WebViewRepresentable: UIViewRepresentable {
     let url: URL
+    let userAgent: String
 
     func makeUIView(context: Context) -> WKWebView {
         let web = WKWebView()
+        if !userAgent.isEmpty {
+            web.customUserAgent = userAgent
+        }
         web.load(URLRequest(url: url))
         return web
     }
@@ -3995,14 +4000,16 @@ public struct PartitionHubView: View {
 // MARK: - Unified Card-Style Digital Brand & Category Directory Browser (数码品牌分类库)
 
 public struct ProductCategoryBrowserView: View {
+    @MainActor private static var cachedGroups: [ProductCategoryGroup] = []
+
     @Environment(AppState.self) private var appState
     @Environment(\.zoomNamespace) private var zoomNamespace
     @State private var transitionSeed = UUID().uuidString
-    @State private var groups: [ProductCategoryGroup] = []
-    @State private var selectedGroupID: String = ""
-    @State private var scrolledGroupID: String?
+    @State private var groups: [ProductCategoryGroup] = ProductCategoryBrowserView.cachedGroups
+    @State private var selectedGroupID: String = ProductCategoryBrowserView.cachedGroups.first?.id ?? ""
+    @State private var scrolledGroupID: String? = ProductCategoryBrowserView.cachedGroups.first?.id
     @State private var searchText = ""
-    @State private var isLoading = true
+    @State private var isLoading: Bool = ProductCategoryBrowserView.cachedGroups.isEmpty
 
     public init() {}
 
@@ -4031,10 +4038,20 @@ public struct ProductCategoryBrowserView: View {
         ScrollViewReader { proxy in
             Group {
                 if isLoading && groups.isEmpty {
-                    ProgressView("正在加载数码品牌分类库…")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    ScrollView {
+                        ProgressView("正在加载数码品牌分类库…")
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 120)
+                    }
+                    .scrollDismissesKeyboard(.immediately)
+                    .scrollEdgeEffectStyle(.soft, for: .top)
                 } else if groups.isEmpty {
-                    ContentUnavailableView("暂无数码分类数据", systemImage: "cpu")
+                    ScrollView {
+                        ContentUnavailableView("暂无数码分类数据", systemImage: "cpu")
+                            .padding(.top, 80)
+                    }
+                    .scrollDismissesKeyboard(.immediately)
+                    .scrollEdgeEffectStyle(.soft, for: .top)
                 } else if isSearching {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 10) {
@@ -4144,17 +4161,27 @@ public struct ProductCategoryBrowserView: View {
                 }
             }
             .task {
-                guard groups.isEmpty else { return }
-                isLoading = true
-                let loaded = (try? await API.productCategoryGroups()) ?? []
-                withAnimation(.smooth(duration: 0.22)) {
-                    groups = loaded
-                    if selectedGroupID.isEmpty, let first = loaded.first?.id {
+                if groups.isEmpty && !Self.cachedGroups.isEmpty {
+                    groups = Self.cachedGroups
+                    if selectedGroupID.isEmpty, let first = Self.cachedGroups.first?.id {
                         selectedGroupID = first
                         scrolledGroupID = first
                     }
                     isLoading = false
+                    return
                 }
+                guard groups.isEmpty else { return }
+                isLoading = true
+                let loaded = (try? await API.productCategoryGroups()) ?? []
+                if !loaded.isEmpty {
+                    Self.cachedGroups = loaded
+                }
+                groups = loaded
+                if selectedGroupID.isEmpty, let first = loaded.first?.id {
+                    selectedGroupID = first
+                    scrolledGroupID = first
+                }
+                isLoading = false
             }
         }
     }

@@ -162,9 +162,36 @@ public struct CollectionPickerSheet: View {
 
     private func loadCloudCollections() async {
         guard canUseCloudCollections, let uid = appState.accounts.activeUID else { return }
+        let cached = appState.historyAndFav.cachedCloudCollections
+        if cloudCollections.isEmpty && !cached.isEmpty {
+            cloudCollections = cached
+        }
         isLoadingCloud = true
         defer { isLoadingCloud = false }
-        cloudCollections = (try? await API.collectionList(uid: uid, feedID: feed.id, page: 1)) ?? []
+        let fetched = (try? await API.collectionList(uid: uid, feedID: feed.id, page: 1)) ?? []
+        var merged: [CollectionItem] = []
+        var seenIDs = Set<String>()
+        for col in fetched where !col.id.isEmpty && seenIDs.insert(col.id).inserted {
+            merged.append(col)
+        }
+        for col in cached where !col.id.isEmpty && seenIDs.insert(col.id).inserted {
+            merged.append(col)
+        }
+        merged.sort { lhs, rhs in
+            let lDefault = lhs.title.contains("默认")
+            let rDefault = rhs.title.contains("默认")
+            if lDefault != rDefault { return lDefault }
+            return false
+        }
+        if !merged.isEmpty {
+            cloudCollections = merged
+            if cached.isEmpty {
+                appState.historyAndFav.updateCloudCache(
+                    collections: merged,
+                    entries: appState.historyAndFav.cachedCloudEntries
+                )
+            }
+        }
     }
 
     private func createNewFolder() async {

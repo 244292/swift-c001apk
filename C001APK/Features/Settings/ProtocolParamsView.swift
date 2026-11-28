@@ -121,5 +121,14 @@ public struct ProtocolParamsView: View {
             appCode: draft.appCode,
             sdkInt: draft.sdkInt
         )
+        let sdk = Int(draft.sdkInt) ?? 35
+        let build = CoolapkToken.buildID(forSDKInt: sdk)
+        draft.deviceCode = CoolapkToken.updatingDeviceModelFields(
+            in: draft.deviceCode,
+            brand: draft.deviceBrand,
+            model: draft.deviceModel,
+            build: build,
+            identifier: draft.szlmID.isEmpty ? nil : draft.szlmID
+        )
     }
 }

@@ -205,18 +205,16 @@ public struct AppRouteDestinationView: View {
             PageFeedView(link: link, title: title)
                 .c001NativeTopBar()
                 .applyZoomTransition(sourceID: transitionID, in: zoomNamespace)
-        case let .partitionHub(transitionID):
+        case .partitionHub:
             PartitionHubView()
                 .c001NativeTopBar()
-                .applyZoomTransition(sourceID: transitionID, in: zoomNamespace)
         case let .followFeed(transitionID):
             FollowView()
                 .c001NativeTopBar()
                 .applyZoomTransition(sourceID: transitionID, in: zoomNamespace)
-        case let .productCategoryBrowser(transitionID):
+        case .productCategoryBrowser:
             ProductCategoryBrowserView()
                 .c001NativeTopBar()
-                .applyZoomTransition(sourceID: transitionID, in: zoomNamespace)
         case let .coolpic(tag, transitionID):
             CoolPicView(initialTag: tag)
                 .c001NativeTopBar()

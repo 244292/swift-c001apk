@@ -15,36 +15,37 @@ public struct ComposeFloatingOverlayHost: View {
         self._composeMode = composeMode
     }
 
+    private func dismissWithSlide() {
+        resignComposeKeyboardImmediately()
+        withAnimation(.interpolatingSpring(stiffness: 300, damping: 32)) {
+            composeMode = nil
+        }
+    }
+
     public var body: some View {
         ZStack(alignment: .bottom) {
             if let mode = composeMode {
-                VStack(spacing: 0) {
-                    Color.black.opacity(0.001)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            resignComposeKeyboardImmediately()
-                            withAnimation(.easeOut(duration: 0.20)) {
-                                composeMode = nil
-                            }
-                        }
-
-                    ComposeSheet(mode: mode) {
-                        resignComposeKeyboardImmediately()
-                        withAnimation(.easeOut(duration: 0.20)) {
-                            composeMode = nil
-                        }
-                    }
+                Color.black.opacity(0.001)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(Rectangle())
+                    .onTapGesture {
+                        dismissWithSlide()
+                    }
+                    .ignoresSafeArea(.container, edges: .all)
+                    .transition(.opacity)
+
+                ComposeSheet(mode: mode) {
+                    dismissWithSlide()
                 }
-                .ignoresSafeArea(.container, edges: .top)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .contentShape(Rectangle())
+                .transition(.move(edge: .bottom))
+                .zIndex(1)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .scrollEdgeEffectHidden(true)
-        .animation(.easeOut(duration: 0.20), value: composeMode != nil)
+        .animation(.interpolatingSpring(stiffness: 300, damping: 32), value: composeMode != nil)
     }
 }
 
@@ -66,6 +67,7 @@ public struct ComposeSheet: View {
     @State private var keyboardHeight: CGFloat = 0
     @State private var lastKnownKeyboardHeight: CGFloat = 290
     @State private var isHoldingSlotForKeyboard = false
+    @State private var isClosingSheet = false
     @FocusState private var isInputFocused: Bool
     @FocusState private var isPickerSearchFocused: Bool
 
@@ -81,14 +83,21 @@ public struct ComposeSheet: View {
     }
 
     private var activeBottomSlotHeight: CGFloat {
+        let keyboardOffset: CGFloat = 0 // 调键盘展开时弹窗高度：负数往下靠近键盘（如 -16），正数往上远离键盘（如 12）
+        let emojiOffset: CGFloat = 0    // 调表情面板时弹窗高度：与 keyboardOffset 设为相同数值时，两种状态下弹窗高度完全一致
+
+        let adjustedKeyboard = keyboardHeight > 0 ? max(0, keyboardHeight + keyboardOffset) : 0
         if showEmojiPanel && keyboardHeight > 40 {
-            return 210 + keyboardHeight
+            return 210 + adjustedKeyboard
         }
-        let emojiHeight = (showEmojiPanel || isHoldingSlotForKeyboard) ? max(260, lastKnownKeyboardHeight) : 0
-        return max(keyboardHeight, emojiHeight)
+        let adjustedEmoji = (showEmojiPanel || isHoldingSlotForKeyboard)
+            ? max(200, lastKnownKeyboardHeight + emojiOffset)
+            : 0
+        return max(adjustedKeyboard, adjustedEmoji)
     }
 
     private func closeSheet() {
+        isClosingSheet = true
         showEmojiPanel = false
         isHoldingSlotForKeyboard = false
         isInputFocused = false
@@ -171,11 +180,9 @@ public struct ComposeSheet: View {
 
     @ViewBuilder
     private func composeRootContainer(slotHeight: CGFloat) -> some View {
-        VStack(spacing: 10) {
+        VStack(spacing: slotHeight > 0 ? 10 : 0) {
             composeMainGlassCard
-            if slotHeight > 0 {
-                composeBottomEmojiSlot(slotHeight: slotHeight)
-            }
+            composeBottomEmojiSlot(slotHeight: slotHeight)
         }
         .padding(.bottom, slotHeight > 0 ? 0 : 10)
     }
@@ -256,6 +263,7 @@ public struct ComposeSheet: View {
     }
 
     private func handleKeyboardFrameNotification(_ note: Notification, isHiding: Bool) {
+        guard !isClosingSheet else { return }
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let keyWindow = scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? scenes.flatMap(\.windows).first
         let screenHeight = keyWindow?.bounds.height ?? scenes.first?.screen.bounds.height ?? 852
@@ -284,6 +292,9 @@ public struct ComposeSheet: View {
                 }
             }
         } else {
+            // If the entire compose overlay is already being dismissed (e.g. tapping blank space),
+            // keep keyboardHeight intact so the card slides down smoothly as one unit with the keyboard.
+            guard appState.composeMode != nil else { return }
             withAnimation(.interpolatingSpring(stiffness: 340, damping: 34)) {
                 keyboardHeight = 0
                 if !showEmojiPanel {
@@ -393,13 +404,17 @@ public struct ComposeSheet: View {
     }
 
     private var composeBody: some View {
-        VStack(spacing: 12) {
+        let hasSubTabRow = !isQuickReply && viewModel.subTabOption != .none
+        let textMinHeight: CGFloat = isQuickReply ? 104 : (hasSubTabRow ? 84 : 132)
+        let textLineRange: ClosedRange<Int> = isQuickReply ? (4...7) : (hasSubTabRow ? (3...6) : (5...10))
+
+        return VStack(spacing: 12) {
             TextField(placeholderText, text: $viewModel.text, axis: .vertical)
                 .font(.body)
-                .lineLimit(isQuickReply ? 4...7 : 5...10)
+                .lineLimit(textLineRange)
                 .focused($isInputFocused)
                 .padding(12)
-                .frame(minHeight: isQuickReply ? 104 : 132, alignment: .topLeading)
+                .frame(minHeight: textMinHeight, alignment: .topLeading)
                 .background(
                     Color(.secondarySystemGroupedBackground).opacity(0.68),
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -431,8 +446,9 @@ public struct ComposeSheet: View {
                 .scrollEdgeEffectHidden(true)
             }
 
-            if !isQuickReply && viewModel.subTabOption != .none {
+            if hasSubTabRow {
                 productSubTabInputRow
+                    .frame(height: 36)
             }
 
             toolbarStrip
@@ -450,12 +466,12 @@ public struct ComposeSheet: View {
                     .font(.subheadline)
                     .keyboardType(.decimalPad)
                     .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
+                    .frame(height: 36)
                     .background(Color(.secondarySystemGroupedBackground).opacity(0.68), in: Capsule())
                 TextField("版本配置（如 16GB+512GB）", text: $viewModel.configNameInput)
                     .font(.subheadline)
                     .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
+                    .frame(height: 36)
                     .background(Color(.secondarySystemGroupedBackground).opacity(0.68), in: Capsule())
             }
         case .battery:
@@ -463,14 +479,14 @@ public struct ComposeSheet: View {
                 .font(.subheadline)
                 .keyboardType(.decimalPad)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+                .frame(height: 36)
                 .background(Color(.secondarySystemGroupedBackground).opacity(0.68), in: Capsule())
         case .benchmark:
             TextField("安兔兔跑分成绩（如 2850000）", text: $viewModel.antutuScoreInput)
                 .font(.subheadline)
                 .keyboardType(.numberPad)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+                .frame(height: 36)
                 .background(Color(.secondarySystemGroupedBackground).opacity(0.68), in: Capsule())
         case .feedback:
             HStack(spacing: 6) {
@@ -493,6 +509,7 @@ public struct ComposeSheet: View {
                 }
                 Spacer(minLength: 0)
             }
+            .frame(height: 36)
         }
     }
 

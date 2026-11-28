@@ -1004,11 +1004,19 @@ public actor CoolapkClient {
         request.setValue("Android", forHTTPHeaderField: "sec-ch-ua-platform")
         request.setValue("1", forHTTPHeaderField: "Upgrade-Insecure-Requests")
         request.setValue(params.userAgent, forHTTPHeaderField: "User-Agent")
-        request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7", forHTTPHeaderField: "Accept")
         request.setValue(isPost ? "XMLHttpRequest" : CoolapkToken.packageName, forHTTPHeaderField: "X-Requested-With")
-        if !loginSessionCookies.isEmpty {
-            let cookiePairs = loginSessionCookies.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
-            request.setValue("\(cookiePairs); forward=https://www.coolapk.com", forHTTPHeaderField: "Cookie")
+        if isPost {
+            request.setValue("\(Self.accountBase)/auth/loginByCoolApk", forHTTPHeaderField: "Referer")
+            request.setValue(Self.accountBase, forHTTPHeaderField: "Origin")
+        }
+        var cookieParts: [String] = loginSessionCookies.map { "\($0.key)=\($0.value)" }
+        if !params.szlmID.isEmpty && loginSessionCookies["DID"] == nil {
+            cookieParts.append("DID=\(params.szlmID)")
+        }
+        if !cookieParts.isEmpty {
+            cookieParts.append("forward=https://www.coolapk.com")
+            request.setValue(cookieParts.joined(separator: "; "), forHTTPHeaderField: "Cookie")
         }
     }
 

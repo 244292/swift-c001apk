@@ -94,7 +94,7 @@ public struct OnboardingView: View {
                 } header: {
                     Text("设备标识与协议防风控")
                 } footer: {
-                    Text("点击后会自动随机生成并保存一套机型协议参数，然后向数盟服务获取设备标识以减少风控与人机验证；内置默认机型参数仍会保留，可随时在「设置 → 客户端协议参数」重置恢复。")
+                    Text("首次启动进入引导页时会自动随机生成一套机型协议参数并获取数盟设备标识；也可再次点击上方按钮重新随机，或在「设置 → 客户端协议参数」中随时调整。")
                 }
 
                 Section("作者与关于信息") {
@@ -149,7 +149,7 @@ public struct OnboardingView: View {
                             if appState.settings.protocolParameters.szlmID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                                 _ = try? await appState.settings.acquireSzlmID(
                                     forceBypassCooldown: true,
-                                    randomizeDeviceFirst: false
+                                    randomizeDeviceFirst: true
                                 )
                             }
                             await appState.refreshLoginAndBadge()
@@ -160,21 +160,25 @@ public struct OnboardingView: View {
                 }
             }
             .task {
-                await acquireDefaultIdentityIfNeeded()
+                await acquireInitialRandomizedIdentityIfNeeded()
             }
         }
     }
 
-    private func acquireDefaultIdentityIfNeeded() async {
-        guard appState.settings.protocolParameters.szlmID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !isAcquiringID else { return }
+    private func acquireInitialRandomizedIdentityIfNeeded() async {
+        guard !isAcquiringID else { return }
+        let currentSzlm = appState.settings.protocolParameters.szlmID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isStillDefaultModel = appState.settings.protocolParameters.deviceBrand == CoolapkToken.defaultDeviceBrand
+            && appState.settings.protocolParameters.deviceModel == CoolapkToken.defaultDeviceModel
+        guard currentSzlm.isEmpty || isStillDefaultModel else { return }
+
         isAcquiringID = true
-        szlmStatus = "正在按默认机型参数自动获取数盟设备标识…"
+        szlmStatus = "正在自动随机机型参数并获取数盟设备标识…"
         defer { isAcquiringID = false }
         do {
             let id = try await appState.settings.acquireSzlmID(
                 forceBypassCooldown: true,
-                randomizeDeviceFirst: false
+                randomizeDeviceFirst: true
             )
             szlmStatus = "已保存设备标识：\(id)"
         } catch {

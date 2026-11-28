@@ -286,7 +286,11 @@ public enum API: Sendable {
         }
         let parsed = parsePageLink(trimmed)
         let items = try await dataListFollowingFlexList(url: parsed.url, page: page, extra: parsed.extra)
-        return rows(from: items)
+        let mapped = rows(from: items)
+        if parsed.url.uppercased().contains("COOLPIC") || lower.contains("coolpic") || lower.contains("picture/list") {
+            return normalizeCoolPicTopCards(mapped)
+        }
+        return mapped
     }
 
     public static func topicVerticalTabs() async throws -> [HomeSection] {
@@ -1964,23 +1968,8 @@ public enum API: Sendable {
             return []
         }
 
-        // Case 1: Picker mode for adding a specific feed (feedID is provided)
-        if let feedID, !feedID.isEmpty {
-            var pickerParams: [String: String] = [
-                "page": String(page),
-                "showDefault": "1",
-                "id": feedID,
-                "type": "feed"
-            ]
-            if !resolvedUID.isEmpty {
-                pickerParams["uid"] = resolvedUID
-            }
-            let json = try await client.get("/v6/collection/list", pickerParams)
-            return parseCollections(from: extractDataArray(from: json))
-        }
-
-        // Case 2: Viewing another user's public collections in UserDetailView
-        if !isCurrentUser && !resolvedUID.isEmpty {
+        // Case 1: Viewing another user's public collections in UserDetailView
+        if !isCurrentUser && !resolvedUID.isEmpty && (feedID == nil || feedID?.isEmpty == true) {
             let json = try await client.get("/v6/collection/list", [
                 "uid": resolvedUID,
                 "page": String(page),
@@ -1999,6 +1988,22 @@ public enum API: Sendable {
         func appendUnique(_ list: [CollectionItem]) {
             for col in list where seenIDs.insert(col.id).inserted {
                 merged.append(col)
+            }
+        }
+
+        // When feedID is provided (picker mode), also query with id=feedID & showDefault=1
+        if let feedID, !feedID.isEmpty {
+            var pickerParams: [String: String] = [
+                "page": String(page),
+                "showDefault": "1",
+                "id": feedID,
+                "type": "feed"
+            ]
+            if !resolvedUID.isEmpty {
+                pickerParams["uid"] = resolvedUID
+            }
+            if let pickerJSON = try? await client.get("/v6/collection/list", pickerParams) {
+                appendUnique(parseCollections(from: extractDataArray(from: pickerJSON)))
             }
         }
 

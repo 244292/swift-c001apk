@@ -42,7 +42,7 @@ public enum CoolapkToken: Sendable {
         let sdk = Int(sdkInt) ?? 35
         let androidVer = androidVersion(forSDKInt: sdk)
         let build = buildID(forSDKInt: sdk)
-        return "Dalvik/2.1.0 (Linux; U; Android \(androidVer); \(deviceModel) Build/\(build)) "
+        return "Dalvik/2.1.0 (Linux; U; Android \(androidVer); \(deviceModel) \(build)) "
             + "(#Build; \(deviceBrand); \(deviceModel); \(build); \(androidVer)) +CoolMarket/\(appVersion)-\(appCode)-universal"
     }
 
@@ -76,10 +76,31 @@ public enum CoolapkToken: Sendable {
         identifier: String? = nil
     ) -> String {
         let trimmedID = identifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let slot0 = trimmedID.isEmpty ? randomHex(8).lowercased() : trimmedID
-        let mac = (0..<6).map { _ in String(format: "%02x", Int.random(in: 0...255)) }.joined(separator: ":")
-        let raw = "\(slot0); ; ; \(mac); \(brand); \(brand); \(model); \(build); null"
+        let slot0 = trimmedID.isEmpty ? "ca_\(randomHex(16))" : trimmedID
+        let raw = "\(slot0); ; ; ; \(brand); \(brand); \(model); \(build); null"
         return String(base64(raw, padding: false).reversed())
+    }
+
+    /// Updates brand, model, and build slots (4..7) in `X-App-Device` while preserving slot 0 (or replacing it with `identifier` if provided).
+    public static func updatingDeviceModelFields(
+        in deviceCode: String,
+        brand: String,
+        model: String,
+        build: String,
+        identifier: String? = nil
+    ) -> String {
+        let cleanID = identifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if var fields = decodeDeviceFields(deviceCode), fields.count >= 8 {
+            if !cleanID.isEmpty {
+                fields[0] = cleanID
+            }
+            fields[4] = " \(brand)"
+            fields[5] = " \(brand)"
+            fields[6] = " \(model)"
+            fields[7] = " \(build)"
+            return String(base64(fields.joined(separator: ";"), padding: false).reversed())
+        }
+        return makeDeviceCode(brand: brand, model: model, build: build, identifier: cleanID.isEmpty ? nil : cleanID)
     }
 
     /// Decodes an `X-App-Device` value back into its semicolon-separated fields.

@@ -540,21 +540,240 @@ public struct IconLinksScrollView: View {
 
 struct ImageTextSectionsView: View {
     let sections: [HomeSection]
+    @Environment(AppState.self) private var appState
+    @Environment(\.zoomNamespace) private var zoomNamespace
+    @State private var deckPhase: CGFloat = 0
+    @State private var dragProgress: CGFloat = 0
+    @State private var isHorizontalDragging = false
+    @State private var lastDragEndedAt: Date = .distantPast
+    @State private var transitionSeed = UUID().uuidString
+    @State private var availableWidth: CGFloat = 360
+    @State private var detectedRatios: [Int: CGFloat] = [:]
 
-    private var iconLinks: [HomeIconLink] {
-        sections.map { section in
-            HomeIconLink(
-                id: section.id,
-                title: section.title,
-                image: coolapkNormalizedURL(section.style),
-                url: section.url,
-                subtitle: section.subtitle
-            )
-        }
+    private var currentNearestIndex: Int {
+        let count = sections.count
+        guard count > 0 else { return 0 }
+        let rounded = Int((deckPhase + dragProgress).rounded())
+        return ((rounded % count) + count) % count
+    }
+
+    private func cardSize(at index: Int, maxStageWidth: CGFloat) -> CGSize {
+        let url = sections.indices.contains(index) ? sections[index].style : ""
+        let rawRatio = detectedRatios[index]
+            ?? MediaGridView.inferredAspectRatio(from: url)
+            ?? 1.85
+        let clamped = max(0.45, min(rawRatio, 2.8))
+        let width = min(maxStageWidth, max(160, maxStageWidth))
+        let height = min(420, max(110, width / clamped))
+        let adjustedWidth = min(maxStageWidth, height * clamped)
+        return CGSize(width: adjustedWidth, height: height)
+    }
+
+    private func updateDetectedRatio(index: Int, size: CGSize) {
+        guard size.width > 0, size.height > 0 else { return }
+        let ratio = size.width / size.height
+        if let existing = detectedRatios[index], abs(existing - ratio) < 0.01 { return }
+        detectedRatios[index] = ratio
     }
 
     var body: some View {
-        IconLinksScrollView(links: iconLinks)
+        if sections.isEmpty {
+            EmptyView()
+        } else {
+            let count = sections.count
+            let visibleLayers = min(count, 3)
+            let activeIdx = currentNearestIndex
+            let leftInset: CGFloat = visibleLayers > 2 ? 24 : 12
+            let rightInset: CGFloat = visibleLayers > 1 ? 24 : 12
+            let bottomInset: CGFloat = visibleLayers > 1 ? 15 : 0
+            let stageWidth = max(180, availableWidth - leftInset - rightInset)
+            let activeCardSize = cardSize(at: activeIdx, maxStageWidth: stageWidth)
+            let maxCardHeight = (0..<count).map { cardSize(at: $0, maxStageWidth: stageWidth).height }.max() ?? 176
+
+            ZStack {
+                OrbitalDeckStage(
+                    phase: deckPhase + dragProgress,
+                    count: count,
+                    cardHeight: maxCardHeight
+                ) { idx, isFront in
+                    let section = sections[idx]
+                    let tid = "section-\(transitionSeed)-\(idx)"
+                    let itemSize = cardSize(at: idx, maxStageWidth: stageWidth)
+                    Color(.secondarySystemGroupedBackground)
+                        .frame(width: itemSize.width, height: itemSize.height)
+                        .overlay {
+                            RemoteImageView(url: section.style, maxPixelSize: 960, contentMode: .fit) { size in
+                                updateDetectedRatio(index: idx, size: size)
+                            }
+                        }
+                        .clipped()
+                        .overlay(alignment: .bottomLeading) {
+                            if !section.title.isEmpty || !section.subtitle.isEmpty {
+                                ZStack(alignment: .bottomLeading) {
+                                    LinearGradient(
+                                        colors: [.clear, .black.opacity(0.74)],
+                                        startPoint: .center,
+                                        endPoint: .bottom
+                                    )
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        if !section.title.isEmpty {
+                                            Text(section.title)
+                                                .font(.subheadline.weight(.semibold))
+                                                .foregroundStyle(.white)
+                                                .lineLimit(2)
+                                        }
+                                        if !section.subtitle.isEmpty {
+                                            Text(section.subtitle)
+                                                .font(.caption)
+                                                .foregroundStyle(.white.opacity(0.86))
+                                                .lineLimit(1)
+                                        }
+                                    }
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 12)
+                                    .padding(.trailing, count > 1 ? 68 : 12)
+                                }
+                                .allowsHitTesting(false)
+                            }
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.4)
+                        }
+                        .applyZoomSource(id: tid, in: zoomNamespace, cornerRadius: 18)
+                        .onTapGesture {
+                            guard isFront,
+                                  !isHorizontalDragging,
+                                  abs(dragProgress) < 0.04,
+                                  Date().timeIntervalSince(lastDragEndedAt) > 0.30,
+                                  !section.url.isEmpty else { return }
+                            appState.openRawLink(section.url, title: section.title, transitionID: tid)
+                        }
+                }
+                .padding(.leading, leftInset)
+                .padding(.trailing, rightInset)
+                .padding(.bottom, bottomInset)
+
+                if count > 1 {
+                    HorizontalDeckPanOverlay(
+                        isEnabled: count > 1,
+                        activeCardSize: activeCardSize,
+                        onTap: {
+                            guard !isHorizontalDragging,
+                                  abs(dragProgress) < 0.04,
+                                  Date().timeIntervalSince(lastDragEndedAt) > 0.30,
+                                  sections.indices.contains(activeIdx) else { return }
+                            let section = sections[activeIdx]
+                            if !section.url.isEmpty {
+                                appState.openRawLink(section.url, title: section.title, transitionID: "section-\(transitionSeed)-\(activeIdx)")
+                            }
+                        },
+                        onDragChanged: { dx in
+                            if !isHorizontalDragging {
+                                isHorizontalDragging = true
+                            }
+                            dragProgress = max(-1.15, min(1.15, -dx / 210.0))
+                        },
+                        onDragEnded: { dx, predicted, cancelled in
+                            lastDragEndedAt = Date()
+                            isHorizontalDragging = false
+                            guard !cancelled else {
+                                withAnimation(.interpolatingSpring(stiffness: 240, damping: 26)) {
+                                    dragProgress = 0
+                                }
+                                return
+                            }
+                            let deltaStep: CGFloat
+                            if dx < -38 || predicted < -85 {
+                                deltaStep = 1
+                            } else if dx > 38 || predicted > 85 {
+                                deltaStep = -1
+                            } else {
+                                deltaStep = 0
+                            }
+                            let combined = deckPhase + dragProgress
+                            let base = deckPhase.rounded()
+                            deckPhase = combined
+                            dragProgress = 0
+                            withAnimation(.interpolatingSpring(stiffness: 220, damping: 24)) {
+                                deckPhase = base + deltaStep
+                            }
+                        }
+                    )
+                    .frame(height: maxCardHeight)
+                    .padding(.leading, leftInset)
+                    .padding(.trailing, rightInset)
+                    .padding(.bottom, bottomInset)
+
+                    VStack {
+                        HStack {
+                            Spacer()
+                            Text("\(activeIdx + 1)/\(count)")
+                                .font(.caption2.weight(.semibold))
+                                .monospacedDigit()
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .glassEffect(.regular, in: .capsule)
+                                .foregroundStyle(.primary)
+                        }
+                        .allowsHitTesting(false)
+
+                        Spacer()
+
+                        HStack {
+                            Spacer()
+                            HStack(spacing: 6) {
+                                Button {
+                                    stepDeck(by: -1)
+                                } label: {
+                                    Image(systemName: "chevron.left")
+                                        .frame(width: 22, height: 22)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    stepDeck(by: 1)
+                                } label: {
+                                    Image(systemName: "chevron.right")
+                                        .frame(width: 22, height: 22)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .glassEffect(.regular.interactive(), in: .capsule)
+                        }
+                    }
+                    .padding(10)
+                    .frame(width: activeCardSize.width, height: activeCardSize.height)
+                    .padding(.leading, leftInset)
+                    .padding(.trailing, rightInset)
+                    .padding(.bottom, bottomInset)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: visibleLayers > 1 ? maxCardHeight + bottomInset + 2 : maxCardHeight)
+            .animation(.interpolatingSpring(stiffness: 220, damping: 24), value: maxCardHeight)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.width
+            } action: { _, newWidth in
+                if newWidth > 80, abs(newWidth - availableWidth) > 2 {
+                    availableWidth = newWidth
+                }
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    private func stepDeck(by delta: CGFloat) {
+        withAnimation(.interpolatingSpring(stiffness: 220, damping: 24)) {
+            deckPhase = deckPhase.rounded() + delta
+        }
     }
 }
 

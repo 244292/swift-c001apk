@@ -566,12 +566,13 @@ public final class AppState {
             isInitialBootstrap: true
         )
         isSessionBootstrapped = true
-        if settings.autoAcquireSzlmOnLaunch,
+        if settings.onboardingCompleted,
+           settings.autoAcquireSzlmOnLaunch,
            settings.protocolParameters.szlmID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             Task { [weak self] in
                 guard let self else { return }
                 _ = try? await self.settings.acquireSzlmID(
-                    forceBypassCooldown: !self.settings.onboardingCompleted,
+                    forceBypassCooldown: false,
                     randomizeDeviceFirst: false
                 )
             }
