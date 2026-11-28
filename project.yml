@@ -1,6 +1,6 @@
 name: C001APK
 options:
-  bundleIdPrefix: app.awavenue
+  bundleIdPrefix: app.asxw
   deploymentTarget:
     iOS: "27.0"
   createIntermediateGroups: true
@@ -9,7 +9,7 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
-    MARKETING_VERSION: "1.0.0"
+    MARKETING_VERSION: "1.2.0"
     CURRENT_PROJECT_VERSION: "1"
     ALWAYS_SEARCH_USER_PATHS: NO
     DEAD_CODE_STRIPPING: YES
@@ -33,7 +33,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: C001APK
-        PRODUCT_BUNDLE_IDENTIFIER: app.awavenue.c001apk.ios
+        PRODUCT_BUNDLE_IDENTIFIER: app.asxw.s001.ios
         INFOPLIST_FILE: C001APK/Resources/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         IPHONEOS_DEPLOYMENT_TARGET: "27.0"
