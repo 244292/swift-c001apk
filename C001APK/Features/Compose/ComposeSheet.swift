@@ -43,6 +43,7 @@ public struct ComposeFloatingOverlayHost: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .ignoresSafeArea(.container, edges: .bottom)
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .scrollEdgeEffectHidden(true)
         .animation(.interpolatingSpring(stiffness: 300, damping: 32), value: composeMode != nil)
@@ -88,10 +89,10 @@ public struct ComposeSheet: View {
 
         let adjustedKeyboard = keyboardHeight > 0 ? max(0, keyboardHeight + keyboardOffset) : 0
         if showEmojiPanel && keyboardHeight > 40 {
-            return 0 + adjustedKeyboard
+            return 210 + adjustedKeyboard
         }
         let adjustedEmoji = (showEmojiPanel || isHoldingSlotForKeyboard)
-            ? max(0, lastKnownKeyboardHeight + emojiOffset)
+            ? max(200, lastKnownKeyboardHeight + emojiOffset)
             : 0
         return max(adjustedKeyboard, adjustedEmoji)
     }
