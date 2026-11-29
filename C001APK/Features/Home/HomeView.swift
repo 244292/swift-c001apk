@@ -9,7 +9,7 @@ public struct HomeView: View {
     @State private var selectedTab: HomeTabType = .feed
     @State private var scrolledTab: HomeTabType? = .feed
     @State private var showTabEditor = false
-    @State private var isFabCollapsed = false
+    @State private var fabState = HomeFabState()
     @State private var navAvatarSeed = UUID().uuidString
 
     public init() {}
@@ -44,9 +44,15 @@ public struct HomeView: View {
             }
             .overlay(alignment: .bottomTrailing) {
                 if !appState.settings.hideHomePublishButton {
-                    publishFloatingButton
-                        .padding(.trailing, 16)
-                        .padding(.bottom, 12)
+                    HomePublishFAB(fabState: fabState) {
+                        if appState.accounts.isLoggedIn {
+                            appState.composeMode = .newFeed
+                        } else {
+                            appState.showLoginSheet = true
+                        }
+                    }
+                    .padding(.trailing, 16)
+                    .padding(.bottom, 12)
                 }
             }
             .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -134,9 +140,9 @@ public struct HomeView: View {
                         scrolledTab = newTab
                     }
                 }
-                if isFabCollapsed {
+                if fabState.isCollapsed {
                     withAnimation(.snappy(duration: 0.22)) {
-                        isFabCollapsed = false
+                        fabState.isCollapsed = false
                     }
                 }
                 withAnimation(.snappy(duration: 0.25)) {
@@ -162,7 +168,7 @@ public struct HomeView: View {
             .onChange(of: appState.homeDoubleTapTrigger) { _, _ in
                 withAnimation(.snappy) {
                     proxy.scrollTo("home-top-\(activeTab.rawValue)", anchor: .top)
-                    isFabCollapsed = false
+                    fabState.isCollapsed = false
                 }
                 Task {
                     await viewModel.loadInitial(tab: activeTab, appState: appState, force: true)
@@ -171,35 +177,23 @@ public struct HomeView: View {
         }
     }
 
-    private var publishFloatingButton: some View {
-        Button {
-            if appState.accounts.isLoggedIn {
-                appState.composeMode = .newFeed
-            } else {
-                appState.showLoginSheet = true
-            }
-        } label: {
-            HStack(spacing: isFabCollapsed ? 0 : 6) {
-                Image(systemName: "square.and.pencil")
-                    .font(.body.weight(.semibold))
-                    .frame(width: 22, height: 22)
-                if !isFabCollapsed {
-                    Text("发布动态")
-                        .font(.subheadline.weight(.semibold))
-                        .fixedSize()
+    private func preheatUpcomingMedia(in rows: [HomeFeedRow], from index: Int) {
+        let upper = min(rows.count, index + 6)
+        guard index + 1 < upper else { return }
+        var avatarURLs: [String] = []
+        var mediaURLs: [String] = []
+        for row in rows[(index + 1)..<upper] {
+            if case let .feed(feed) = row {
+                if !feed.avatar.isEmpty { avatarURLs.append(feed.avatar) }
+                if let firstThumb = feed.mediaItems.first?.thumbnailUrl, !firstThumb.isEmpty {
+                    mediaURLs.append(firstThumb)
                 }
             }
-            .padding(.horizontal, isFabCollapsed ? 11 : 16)
-            .frame(minWidth: 44, minHeight: 44, maxHeight: 44)
-            .background(Color.black.opacity(0.001), in: Capsule())
-            .contentShape(Capsule())
-            .glassEffect(.regular.interactive(), in: .capsule)
-            .foregroundStyle(Color.accentColor)
         }
-        .buttonStyle(.plain)
-        .contentShape(Capsule())
-        .zIndex(50)
-        .animation(.snappy(duration: 0.24), value: isFabCollapsed)
+        Task {
+            await ImagePipeline.shared.preheat(urls: avatarURLs, maxPixelSize: 240)
+            await ImagePipeline.shared.preheat(urls: mediaURLs, maxPixelSize: 960)
+        }
     }
 
     private func subCategoryStrip(categories: [HomeSection], for tab: HomeTabType) -> some View {
@@ -232,7 +226,7 @@ public struct HomeView: View {
             onReselect: { tab in
                 withAnimation(.snappy) {
                     proxy.scrollTo("home-top-\(tab.rawValue)", anchor: .top)
-                    isFabCollapsed = false
+                    fabState.isCollapsed = false
                 }
             }
         )
@@ -268,6 +262,7 @@ public struct HomeView: View {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                             HomeRowRenderer(row: row)
                                 .onAppear {
+                                    preheatUpcomingMedia(in: rows, from: index)
                                     if index >= rows.count - 4 {
                                         Task { await viewModel.loadMore(tab: tab, appState: appState) }
                                     }
@@ -288,11 +283,11 @@ public struct HomeView: View {
                 guard tab == selectedTab else { return }
                 let delta = newOffset - oldOffset
                 if newOffset <= 12 {
-                    if isFabCollapsed { isFabCollapsed = false }
+                    if fabState.isCollapsed { fabState.isCollapsed = false }
                 } else if delta > 8 && newOffset > 40 {
-                    if !isFabCollapsed { isFabCollapsed = true }
+                    if !fabState.isCollapsed { fabState.isCollapsed = true }
                 } else if delta < -8 {
-                    if isFabCollapsed { isFabCollapsed = false }
+                    if fabState.isCollapsed { fabState.isCollapsed = false }
                 }
             }
             .refreshable {
@@ -452,5 +447,41 @@ struct RootTabsEditorSheet: View {
                 draftHidden = appState.settings.rootTabConfig.hidden
             }
         }
+    }
+}
+
+@MainActor
+@Observable
+private final class HomeFabState {
+    var isCollapsed = false
+}
+
+private struct HomePublishFAB: View {
+    let fabState: HomeFabState
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: fabState.isCollapsed ? 0 : 6) {
+                Image(systemName: "square.and.pencil")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 22, height: 22)
+                if !fabState.isCollapsed {
+                    Text("发布动态")
+                        .font(.subheadline.weight(.semibold))
+                        .fixedSize()
+                }
+            }
+            .padding(.horizontal, fabState.isCollapsed ? 11 : 16)
+            .frame(minWidth: 44, minHeight: 44, maxHeight: 44)
+            .background(Color.black.opacity(0.001), in: Capsule())
+            .contentShape(Capsule())
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .foregroundStyle(Color.accentColor)
+        }
+        .buttonStyle(.plain)
+        .contentShape(Capsule())
+        .zIndex(50)
+        .animation(.snappy(duration: 0.24), value: fabState.isCollapsed)
     }
 }

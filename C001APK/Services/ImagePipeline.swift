@@ -87,14 +87,6 @@ public actor ImagePipeline {
             let isHDR = memoryStore.hdrFlags.object(forKey: urlKey)?.boolValue ?? direct.isHighDynamicRange
             return LoadedImageResult(image: direct, hasHDRGainMap: isHDR, pixelSize: direct.size)
         }
-        let candidateSizes: [CGFloat?] = [240, 1080, 960, 1400, 1600, 720, 540, 420, 320, 200, 192, 180, 144, 132, 126, 120, 114, 108, 96, 84, nil]
-        for size in candidateSizes {
-            let key = makeKeyStatic(url: normalized.absoluteString, maxPixelSize: size, preferHDR: false) as NSString
-            if let img = memoryStore.images.object(forKey: key) {
-                let isHDR = memoryStore.hdrFlags.object(forKey: urlKey)?.boolValue ?? img.isHighDynamicRange
-                return LoadedImageResult(image: img, hasHDRGainMap: isHDR, pixelSize: img.size)
-            }
-        }
         return nil
     }
 
@@ -153,34 +145,67 @@ public actor ImagePipeline {
         return result
     }
 
+    public func preheat(urls: [String], maxPixelSize: CGFloat? = nil) {
+        let targets = urls.prefix(8)
+        for raw in targets {
+            guard !raw.isEmpty,
+                  Self.cachedImageSync(urlString: raw, maxPixelSize: maxPixelSize, preferHDR: false) == nil else {
+                continue
+            }
+            Task.detached(priority: .background) {
+                _ = await ImagePipeline.shared.loadImage(urlString: raw, maxPixelSize: maxPixelSize, preferHDR: false)
+            }
+        }
+    }
+
     public func fetchRawData(urlString: String, maxBytes: Int = 32 * 1024 * 1024) async -> Data? {
         guard let url = normalizedURL(urlString) else { return nil }
         let diskFile = diskFileURL(for: url.absoluteString)
-        if let existing = try? Data(contentsOf: diskFile), !existing.isEmpty, existing.count <= maxBytes {
+        let ua = userAgent
+        let netSession = session
+
+        // Perform disk read off the actor executor so concurrent image loads never serialize on file I/O.
+        let diskHit: Data? = await Task.detached(priority: .utility) {
+            guard let existing = try? Data(contentsOf: diskFile),
+                  !existing.isEmpty,
+                  existing.count <= maxBytes else {
+                return nil
+            }
             if let attrs = try? FileManager.default.attributesOfItem(atPath: diskFile.path),
                let mtime = attrs[.modificationDate] as? Date,
                Date().timeIntervalSince(mtime) > 3600 {
                 try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: diskFile.path)
             }
             return existing
+        }.value
+
+        if let diskHit {
+            return diskHit
         }
+
         do {
             var request = URLRequest(url: url)
-            request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+            request.setValue(ua, forHTTPHeaderField: "User-Agent")
             request.setValue("image/*,video/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
             request.setValue("gzip, deflate", forHTTPHeaderField: "Accept-Encoding")
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await netSession.data(for: request)
             guard let http = response as? HTTPURLResponse,
                   (200...299).contains(http.statusCode),
                   !data.isEmpty,
                   data.count <= maxBytes else {
                 return nil
             }
-            if (try? data.write(to: diskFile, options: .atomic)) != nil {
-                diskWritesSincePrune += 1
-                if diskWritesSincePrune >= 16 || data.count >= 2 * 1024 * 1024 {
-                    diskWritesSincePrune = 0
-                    pruneDiskCacheIfNeeded()
+            diskWritesSincePrune += 1
+            let shouldPrune = diskWritesSincePrune >= 16 || data.count >= 2 * 1024 * 1024
+            if shouldPrune {
+                diskWritesSincePrune = 0
+            }
+            let dir = diskDirectory
+            let limit = maxDiskBytes
+            Task.detached(priority: .background) {
+                try? data.write(to: diskFile, options: .atomic)
+                if shouldPrune {
+                    Self.pruneDiskCache(in: dir, maxDiskBytes: limit)
                 }
             }
             return data
@@ -268,6 +293,14 @@ public actor ImagePipeline {
 
     /// Trims the oldest cached files when disk usage exceeds `maxDiskBytes`, down to 85% of the limit.
     public func pruneDiskCacheIfNeeded() {
+        let dir = diskDirectory
+        let limit = maxDiskBytes
+        Task.detached(priority: .background) {
+            Self.pruneDiskCache(in: dir, maxDiskBytes: limit)
+        }
+    }
+
+    private nonisolated static func pruneDiskCache(in diskDirectory: URL, maxDiskBytes: Int64) {
         guard let enumerator = FileManager.default.enumerator(
             at: diskDirectory,
             includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
@@ -464,10 +497,12 @@ public actor ImagePipeline {
             }
         }
 
-        guard let finalImage = uiImage else { return nil }
+        guard var finalImage = uiImage else { return nil }
         if finalImage.isHighDynamicRange {
             resolvedHDR = true
             Self.memoryStore.hdrFlags.setObject(NSNumber(value: true), forKey: urlString as NSString)
+        } else if let prepared = finalImage.preparingForDisplay() {
+            finalImage = prepared
         }
 
         let cost = Int(finalImage.size.width * finalImage.size.height * finalImage.scale * finalImage.scale * 4)

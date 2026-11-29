@@ -64,6 +64,7 @@ public struct C001CardStyleModifier: ViewModifier {
                 Color(.secondarySystemGroupedBackground),
                 in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             )
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(
@@ -115,11 +116,10 @@ public extension View {
     @ViewBuilder
     func applyZoomCapsuleSource(id: String?, in namespace: Namespace.ID?) -> some View {
         if let id, let namespace {
-            self.matchedTransitionSource(id: id, in: namespace) { configuration in
-                configuration
-                    .background(Color.clear)
-                    .clipShape(RoundedRectangle(cornerRadius: 999, style: .continuous))
-            }
+            self
+                .padding(3)
+                .matchedTransitionSource(id: id, in: namespace)
+                .padding(-3)
         } else {
             self
         }

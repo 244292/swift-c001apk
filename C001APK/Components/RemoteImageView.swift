@@ -73,6 +73,9 @@ public struct RemoteImageView: View {
                 }
                 return
             }
+            if loadedKey == taskKey, loaded != nil {
+                return
+            }
             if let sync = ImagePipeline.cachedImageSync(urlString: url, maxPixelSize: maxPixelSize, preferHDR: shouldHDR) {
                 loadedKey = taskKey
                 loaded = sync

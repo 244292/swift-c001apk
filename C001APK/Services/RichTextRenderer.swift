@@ -17,9 +17,21 @@ public enum EmojiBundleStore {
         return cache
     }()
 
+    private final class TextBox: NSObject {
+        let text: Text
+        init(_ text: Text) { self.text = text }
+    }
+
+    private static let richTextCache: NSCache<NSString, TextBox> = {
+        let cache = NSCache<NSString, TextBox>()
+        cache.countLimit = 400
+        return cache
+    }()
+
     public static func purgeCache() {
         cache.removeAllObjects()
         inlineCache.removeAllObjects()
+        richTextCache.removeAllObjects()
     }
 
     public static let allNames: [String] = {
@@ -68,6 +80,10 @@ public enum EmojiBundleStore {
         showEmoji: Bool = true,
         enableLinks: Bool = true
     ) -> Text {
+        let cacheKey = "\(Int(emojiPointSize * 10))|\(showEmoji)|\(enableLinks)|\(raw)" as NSString
+        if let cached = richTextCache.object(forKey: cacheKey) {
+            return cached.text
+        }
         let tokens = FeedHTMLParser.tokenize(raw)
         guard !tokens.isEmpty else { return Text("") }
 
@@ -98,6 +114,7 @@ public enum EmojiBundleStore {
                 combined = Text("\(combined)\(piece)")
             }
         }
+        richTextCache.setObject(TextBox(combined), forKey: cacheKey)
         return combined
     }
 

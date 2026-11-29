@@ -58,20 +58,42 @@ public struct RichTextView: UIViewRepresentable {
         uiView.isSelectable = isSelectableText
         context.coordinator.onLinkTap = onLinkTap
         context.coordinator.onCardTap = onCardTap
-        uiView.textContainer.maximumNumberOfLines = maxLines
-        uiView.attributedText = RichTextRenderer.attributedString(
-            html: html,
-            fontSize: fontSize,
-            textColor: textColor,
-            showEmoji: showEmoji
-        )
+        let coord = context.coordinator
+        let needsTextUpdate = coord.lastHTML != html
+            || abs(coord.lastFontSize - fontSize) > 0.01
+            || coord.lastShowEmoji != showEmoji
+            || coord.lastMaxLines != maxLines
+            || coord.lastTextColor != textColor
+        if needsTextUpdate {
+            coord.lastHTML = html
+            coord.lastFontSize = fontSize
+            coord.lastShowEmoji = showEmoji
+            coord.lastMaxLines = maxLines
+            coord.lastTextColor = textColor
+            coord.cachedSizeWidth = 0
+            coord.cachedSize = nil
+            uiView.textContainer.maximumNumberOfLines = maxLines
+            uiView.attributedText = RichTextRenderer.attributedString(
+                html: html,
+                fontSize: fontSize,
+                textColor: textColor,
+                showEmoji: showEmoji
+            )
+        }
     }
 
     public func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
         let width = proposal.width ?? 340
         guard width > 0 else { return nil }
+        let coord = context.coordinator
+        if let cached = coord.cachedSize, abs(coord.cachedSizeWidth - width) < 0.5 {
+            return cached
+        }
         let fitted = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
-        return CGSize(width: width, height: ceil(fitted.height))
+        let result = CGSize(width: width, height: ceil(fitted.height))
+        coord.cachedSizeWidth = width
+        coord.cachedSize = result
+        return result
     }
 
     public static func dismantleUIView(_ uiView: UITextView, coordinator: Coordinator) {
@@ -86,6 +108,13 @@ public struct RichTextView: UIViewRepresentable {
         var onLinkTap: ((String) -> Void)?
         var onCardTap: (() -> Void)?
         weak var tapRecognizer: UITapGestureRecognizer?
+        var lastHTML: String = ""
+        var lastFontSize: CGFloat = 0
+        var lastShowEmoji: Bool = true
+        var lastMaxLines: Int = -1
+        var lastTextColor: UIColor?
+        var cachedSizeWidth: CGFloat = 0
+        var cachedSize: CGSize?
 
         init(onLinkTap: ((String) -> Void)?, onCardTap: (() -> Void)?) {
             self.onLinkTap = onLinkTap
