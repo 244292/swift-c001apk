@@ -1278,12 +1278,6 @@ public enum API: Sendable {
             return title.isEmpty ? parentURL : "\(parentURL)\(sep)title=\(title)"
         }
 
-        if isLinkBar && !title.isEmpty {
-            let cleanTag = TopicItem.cleanTitle(title)
-            if !cleanTag.isEmpty {
-                return "/t/\(cleanTag)"
-            }
-        }
         return ""
     }
 
