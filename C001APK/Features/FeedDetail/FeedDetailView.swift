@@ -251,7 +251,7 @@ public struct FeedDetailView: View {
                                         ) { link in
                                             appState.openRawLink(link, transitionID: "detail-bodylink-\(detailSeed)")
                                         }
-                                        .applyZoomSource(id: "detail-bodylink-\(detailSeed)", in: zoomNamespace, cornerRadius: 12)
+                                        .applyZoomSource(id: "detail-bodylink-\(detailSeed)", in: zoomNamespace)
                                     }
                                     if let videoInfo = feed.videoInfo {
                                         FeedVideoCardView(video: videoInfo)
@@ -319,7 +319,7 @@ public struct FeedDetailView: View {
                                 ) { link in
                                     appState.openRawLink(link, transitionID: "detail-quotelink-\(detailSeed)")
                                 }
-                                .applyZoomSource(id: "detail-quotelink-\(detailSeed)", in: zoomNamespace, cornerRadius: 12)
+                                .applyZoomSource(id: "detail-quotelink-\(detailSeed)", in: zoomNamespace)
                             }
                             if !source.mediaItems.isEmpty {
                                 MediaGridView(items: source.mediaItems)
@@ -571,7 +571,7 @@ public struct FeedDetailView: View {
                     ) { link in
                         appState.openRawLink(link, transitionID: "artlink-\(detailSeed)-\(part.id)")
                     }
-                    .applyZoomSource(id: "artlink-\(detailSeed)-\(part.id)", in: zoomNamespace, cornerRadius: 12)
+                    .applyZoomSource(id: "artlink-\(detailSeed)-\(part.id)", in: zoomNamespace)
                 }
             case "image":
                 if !part.url.isEmpty {

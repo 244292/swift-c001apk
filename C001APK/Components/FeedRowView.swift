@@ -253,7 +253,7 @@ public struct FeedRowView: View {
                 },
                 onCardTap: { openFeedDetail() }
             )
-            .applyZoomSource(id: bodyLinkSourceID, in: zoomNamespace, cornerRadius: 12)
+            .applyZoomSource(id: bodyLinkSourceID, in: zoomNamespace)
         }
     }
 
@@ -312,7 +312,7 @@ public struct FeedRowView: View {
                         }
                     }
                 )
-                .applyZoomSource(id: "quotelink-\(transitionSeed)", in: zoomNamespace, cornerRadius: 12)
+                .applyZoomSource(id: "quotelink-\(transitionSeed)", in: zoomNamespace)
             }
             if !source.mediaItems.isEmpty {
                 MediaGridView(items: source.mediaItems)
@@ -970,6 +970,7 @@ public struct FeedVideoCardView: View {
                                 Rectangle().fill(Color.black.opacity(0.82))
                             }
                         }
+                        .allowsHitTesting(false)
                         .clipped()
 
                     Circle()
@@ -996,6 +997,7 @@ public struct FeedVideoCardView: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
