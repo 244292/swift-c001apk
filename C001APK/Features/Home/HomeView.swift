@@ -188,7 +188,7 @@ public struct HomeView: View {
                         fetched,
                         into: &config.serverTabs,
                         hiddenIDs: &config.hiddenServerTabIDs,
-                        defaultHidden: true
+                        defaultHidden: false
                     )
                 }
                 appState.settings.homeTabConfig = config
@@ -550,10 +550,10 @@ struct HomeTabsEditorSheet: View {
                 fetched,
                 into: &draftServerTabs,
                 hiddenIDs: &draftHiddenServerIDs,
-                defaultHidden: true
+                defaultHidden: false
             )
             if addedCount > 0 {
-                appState.showToast("已获取 \(addedCount) 个新分类，请在上方勾选显示")
+                appState.showToast("已获取 \(addedCount) 个新分类并默认选中")
             } else {
                 appState.showToast("当前已是最新，无新增服务端分类")
             }

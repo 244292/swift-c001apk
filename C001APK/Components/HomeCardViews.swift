@@ -115,6 +115,8 @@ public struct HomeRowRenderer: View {
 struct BannerCarouselView: View {
     let banners: [HomeBanner]
     @Environment(AppState.self) private var appState
+    @Environment(\.zoomNamespace) private var zoomNamespace
+    @State private var transitionSeed = UUID().uuidString
     @State private var deckPhase: CGFloat = 0
     @State private var dragProgress: CGFloat = 0
     @State private var isHorizontalDragging = false
@@ -169,6 +171,7 @@ struct BannerCarouselView: View {
                     cardHeight: maxCardHeight
                 ) { idx, isFront in
                     let banner = banners[idx]
+                    let tid = "banner-\(transitionSeed)-\(idx)"
                     let itemSize = cardSize(at: idx, maxStageWidth: stageWidth)
                     Color(.secondarySystemGroupedBackground)
                         .frame(width: itemSize.width, height: itemSize.height)
@@ -216,13 +219,14 @@ struct BannerCarouselView: View {
                             RoundedRectangle(cornerRadius: 18, style: .continuous)
                                 .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.4)
                         }
+                        .applyZoomSource(id: tid, in: zoomNamespace, cornerRadius: 18)
                         .onTapGesture {
                             guard isFront,
                                   !isHorizontalDragging,
                                   abs(dragProgress) < 0.04,
                                   Date().timeIntervalSince(lastDragEndedAt) > 0.30,
                                   !banner.url.isEmpty else { return }
-                            appState.openRawLink(banner.url, title: banner.title)
+                            appState.openRawLink(banner.url, title: banner.title, transitionID: tid)
                         }
                 }
                 .padding(.leading, leftInset)
@@ -240,7 +244,7 @@ struct BannerCarouselView: View {
                                   banners.indices.contains(activeIdx) else { return }
                             let banner = banners[activeIdx]
                             if !banner.url.isEmpty {
-                                appState.openRawLink(banner.url, title: banner.title)
+                                appState.openRawLink(banner.url, title: banner.title, transitionID: "banner-\(transitionSeed)-\(activeIdx)")
                             }
                         },
                         onDragChanged: { dx in
@@ -1043,8 +1047,9 @@ public struct TopicRowView: View {
             }
             .padding(14)
             .c001CardStyle(cornerRadius: 20)
-            .padding(.horizontal, 12)
             .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .applyZoomSource(id: "browse-\(transitionSeed)", in: zoomNamespace, cornerRadius: 20)
+            .padding(.horizontal, 12)
             .applyZoomSource(id: "topic-\(transitionSeed)", in: zoomNamespace, cornerRadius: 20)
         }
         .buttonStyle(.plain)
@@ -1187,12 +1192,16 @@ public struct AppRowView: View {
 public struct BrowseRowView: View {
     public let item: BrowseItem
     @Environment(AppState.self) private var appState
+    @Environment(\.zoomNamespace) private var zoomNamespace
+    @State private var transitionSeed = UUID().uuidString
 
     public init(item: BrowseItem) { self.item = item }
 
     public var body: some View {
         Button {
-            if !item.url.isEmpty { appState.openRawLink(item.url, title: item.title) }
+            if !item.url.isEmpty {
+                appState.openRawLink(item.url, title: item.title, transitionID: "browse-\(transitionSeed)")
+            }
         } label: {
             HStack(spacing: 12) {
                 RemoteImageView(url: item.logo, maxPixelSize: 132)
