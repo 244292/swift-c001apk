@@ -1,6 +1,6 @@
 <div align="center">
 
-<!-- ===================================================================== --> <!-- 预留 App 图标位置：将下方 src 替换为你的 App 图标路径，例如 docs/assets/logo.png --> <!-- ===================================================================== --> <p align="center"> <a href="C001APK/Resources/Assets.xcassets/AppIcon.appiconset/icon.png" alt="Swift C001APK (S001) App Icon" width="128" height="128" style="border-radius: 28px;" /> </a> </p>
+<!-- ===================================================================== --> <!-- 预留 App 图标位置：将下方 src 替换为你的 App 图标路径，例如 docs/assets/logo.png --> <!-- ===================================================================== --> <p align="center"> <a href="https://raw.githubusercontent.com/AsrielXuwu/swift-c001apk/main/C001APK/Resources/Assets.xcassets/AppIcon.appiconset/icon.png" alt="Swift C001APK (S001) App Icon" width="128" height="128" style="border-radius: 28px;" /> </a> </p>
 
 # Swift C001APK（S001）
 
@@ -112,6 +112,8 @@
   1. 在设备上配置好 [AltStore](https://altstore.io/) 或 [SideStore](https://sidestore.io/)。
 
   2. 在「My Apps」页面点击左上角 `+` 号，选择下载好的 `Swift-C001APK-unsigned.ipa` 完成签名安装。
+   
+  3. 导入[自定义源](https://gh-proxy.org/https://raw.githubusercontent.com/AsrielXuwu/swift-c001apk/main/apps.json)
 
 * **方式 C：Sideloadly / 爱思助手 / 轻松签（ESign） / 全能签**
 
