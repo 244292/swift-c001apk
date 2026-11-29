@@ -557,13 +557,38 @@ public struct SecondHandOrExtraCard: View {
                         .padding(10)
                         .c001NestedSurface(cornerRadius: 16)
                         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .applyZoomSource(id: linkSourceID, in: zoomNamespace, cornerRadius: 16)
                         .onTapGesture {
                             openLink(link.url, title: link.title, preferSystemApp: isTrade, transitionID: linkSourceID)
                         }
-                        .onLongPressGesture(minimumDuration: 0.45) {
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            appState.copyLinkToPasteboard(link.url)
+                        .contextMenu {
+                            Button {
+                                openLink(link.url, title: link.title, preferSystemApp: isTrade, transitionID: linkSourceID)
+                            } label: {
+                                Label("打开链接", systemImage: "arrow.up.right.square")
+                            }
+
+                            Button {
+                                appState.copyLinkToPasteboard(link.url)
+                            } label: {
+                                Label("复制链接", systemImage: "doc.on.doc")
+                            }
+
+                            if let externalURL = URL(string: link.url),
+                               externalURL.scheme?.lowercased().hasPrefix("http") == true {
+                                Button {
+                                    UIApplication.shared.open(externalURL)
+                                } label: {
+                                    Label("在系统浏览器中打开", systemImage: "safari")
+                                }
+                            }
+
+                            if let shareURL = URL(string: link.url) {
+                                ShareLink(item: shareURL) {
+                                    Label("分享", systemImage: "square.and.arrow.up")
+                                }
+                            }
                         }
                     }
                 }

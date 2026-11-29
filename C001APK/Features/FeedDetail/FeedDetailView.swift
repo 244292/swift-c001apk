@@ -618,13 +618,38 @@ public struct FeedDetailView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .c001NestedSurface(cornerRadius: 14)
                         .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .applyZoomSource(id: shareSourceID, in: zoomNamespace, cornerRadius: 14)
                         .onTapGesture {
                             appState.openRawLink(part.url, title: part.title, transitionID: shareSourceID)
                         }
-                        .onLongPressGesture(minimumDuration: 0.45) {
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            appState.copyLinkToPasteboard(part.url)
+                        .contextMenu {
+                            Button {
+                                appState.openRawLink(part.url, title: part.title, transitionID: shareSourceID)
+                            } label: {
+                                Label("打开链接", systemImage: "arrow.up.right.square")
+                            }
+
+                            Button {
+                                appState.copyLinkToPasteboard(part.url)
+                            } label: {
+                                Label("复制链接", systemImage: "doc.on.doc")
+                            }
+
+                            if let externalURL = URL(string: part.url),
+                               externalURL.scheme?.lowercased().hasPrefix("http") == true {
+                                Button {
+                                    UIApplication.shared.open(externalURL)
+                                } label: {
+                                    Label("在系统浏览器中打开", systemImage: "safari")
+                                }
+                            }
+
+                            if let shareURL = URL(string: part.url) {
+                                ShareLink(item: shareURL) {
+                                    Label("分享", systemImage: "square.and.arrow.up")
+                                }
+                            }
                         }
                 }
             default:
