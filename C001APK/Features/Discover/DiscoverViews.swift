@@ -2030,7 +2030,7 @@ private enum CollectionFilterTab: String, CaseIterable, Identifiable, Hashable {
 
     var id: String { rawValue }
 
-    func matches(_ feed: Feed) -> Bool {
+    func matches(_ feed: FeedItem) -> Bool {
         let fType = feed.feedType.lowercased()
         switch self {
         case .all:
