@@ -32,8 +32,10 @@ public struct UserDetailView: View {
     @State private var scrollOffsetByTab: [UserTab: CGFloat] = [:]
     @State private var tabTasks: [UserTab: Task<Void, Never>] = [:]
 
+    @State private var isHeaderCollapsed = false
+
     private var showCollapsedNavToolbar: Bool {
-        headerHeight > 1 && scrollOffset >= headerHeight * 0.55
+        isHeaderCollapsed
     }
 
     private var resolvedNumericUID: String {
@@ -125,31 +127,29 @@ public struct UserDetailView: View {
                 .scrollPosition(id: $scrolledTab)
                 .scrollClipDisabled()
 
-                PinnedEntityHeaderOverlay(
-                    scrollOffset: scrollOffset,
-                    headerHeight: $headerHeight,
-                    stripHeight: $stripHeight
-                ) {
-                    headerCard
-                        .padding(.top, 8)
-                } tabStrip: {
-                    EmptyView()
-                }
             }
             .safeAreaBar(edge: .top, spacing: 0) {
-                FloatingTabStrip(
-                    items: visibleUserTabs,
-                    selection: tab,
-                    titleProvider: { $0.rawValue },
-                    onSelect: { selected in
-                        tab = selected
-                    },
-                    onReselect: { current in
-                        withAnimation(.snappy) {
-                            proxy.scrollTo("user-top-\(current.rawValue)", anchor: .top)
-                        }
+                VStack(spacing: 0) {
+                    if !isHeaderCollapsed {
+                        headerCard
+                            .padding(.top, 8)
+                            .transition(.move(edge: .top).combined(with: .opacity))
                     }
-                )
+                    FloatingTabStrip(
+                        items: visibleUserTabs,
+                        selection: tab,
+                        titleProvider: { $0.rawValue },
+                        onSelect: { selected in
+                            tab = selected
+                        },
+                        onReselect: { current in
+                            withAnimation(.snappy) {
+                                proxy.scrollTo("user-top-\(current.rawValue)", anchor: .top)
+                            }
+                        }
+                    )
+                }
+                .animation(.snappy(duration: 0.25), value: isHeaderCollapsed)
             }
             .c001PageBackground()
             .navigationTitle(displayTitle)
@@ -291,7 +291,7 @@ public struct UserDetailView: View {
         ScrollView {
             VStack(spacing: 0) {
                 Color.clear
-                    .frame(height: max(0, headerHeight))
+                    .frame(height: 6)
                     .id("user-top-\(item.rawValue)")
                 LazyVStack(alignment: .leading, spacing: 10) {
                     tabBody(for: item)
@@ -307,6 +307,11 @@ public struct UserDetailView: View {
             scrollOffsetByTab[item] = newOffset
             if abs(newOffset - scrollOffset) > 0.5 || (newOffset <= 0 && scrollOffset > 0) {
                 scrollOffset = newOffset
+            }
+            if newOffset > 36 && !isHeaderCollapsed {
+                withAnimation(.snappy(duration: 0.25)) { isHeaderCollapsed = true }
+            } else if newOffset <= 8 && isHeaderCollapsed {
+                withAnimation(.snappy(duration: 0.25)) { isHeaderCollapsed = false }
             }
         }
         .refreshable {

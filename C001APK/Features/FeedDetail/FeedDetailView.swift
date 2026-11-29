@@ -244,17 +244,18 @@ public struct FeedDetailView: View {
                             } else {
                                 VStack(alignment: .leading, spacing: 12) {
                                     if !feed.message.isEmpty {
-                                        ZoomableRichTextView(
+                                        RichTextView(
                                             html: feed.message,
                                             fontSize: 16 * appState.settings.fontScale,
                                             showEmoji: appState.settings.showEmoji,
-                                            onLinkTap: { link, tid in
-                                                appState.openRawLink(link, transitionID: tid)
+                                            onLinkTap: { link in
+                                                appState.openRawLink(link, transitionID: "detail-bodylink-\(detailSeed)")
                                             },
                                             onCopyLink: { link in
                                                 appState.copyLinkToPasteboard(link)
                                             }
                                         )
+                                        .applyZoomSource(id: "detail-bodylink-\(detailSeed)", in: zoomNamespace)
                                     }
                                     if let videoInfo = feed.videoInfo {
                                         FeedVideoCardView(video: videoInfo)
@@ -314,18 +315,19 @@ public struct FeedDetailView: View {
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
                             if !source.message.isEmpty {
-                                ZoomableRichTextView(
+                                RichTextView(
                                     html: source.message,
                                     fontSize: 14.5 * appState.settings.fontScale,
                                     textColor: .secondaryLabel,
                                     showEmoji: appState.settings.showEmoji,
-                                    onLinkTap: { link, tid in
-                                        appState.openRawLink(link, transitionID: tid)
+                                    onLinkTap: { link in
+                                        appState.openRawLink(link, transitionID: "detail-quotelink-\(detailSeed)")
                                     },
                                     onCopyLink: { link in
                                         appState.copyLinkToPasteboard(link)
                                     }
                                 )
+                                .applyZoomSource(id: "detail-quotelink-\(detailSeed)", in: zoomNamespace)
                             }
                             if !source.mediaItems.isEmpty {
                                 MediaGridView(items: source.mediaItems)
@@ -570,17 +572,18 @@ public struct FeedDetailView: View {
                 }
             case "text":
                 if !part.message.isEmpty {
-                    ZoomableRichTextView(
+                    RichTextView(
                         html: part.message,
                         fontSize: 16 * appState.settings.fontScale,
                         showEmoji: appState.settings.showEmoji,
-                        onLinkTap: { link, tid in
-                            appState.openRawLink(link, transitionID: tid)
+                        onLinkTap: { link in
+                            appState.openRawLink(link, transitionID: "artlink-\(detailSeed)-\(part.id)")
                         },
                         onCopyLink: { link in
                             appState.copyLinkToPasteboard(link)
                         }
                     )
+                    .applyZoomSource(id: "artlink-\(detailSeed)-\(part.id)", in: zoomNamespace)
                 }
             case "image":
                 if !part.url.isEmpty {
@@ -659,6 +662,8 @@ public struct FeedDetailView: View {
                                     Label("分享", systemImage: "square.and.arrow.up")
                                 }
                             }
+                        } preview: {
+                            LinkCardContextMenuPreview(rawURL: part.url, title: part.title)
                         }
                 }
             default:
