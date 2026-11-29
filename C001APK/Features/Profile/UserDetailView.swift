@@ -58,10 +58,12 @@ public struct UserDetailView: View {
     private enum UserTab: String, CaseIterable, Identifiable {
         case home = "主页"
         case feeds = "动态"
+        case replies = "回复"
         case htmlFeeds = "图文"
         case qa = "问答"
         case coolpic = "酷图"
         case ratings = "点评"
+        case goods = "好物"
         case ershou = "二手"
         case likes = "赞过"
         case collections = "收藏夹"
@@ -74,10 +76,12 @@ public struct UserDetailView: View {
             switch self {
             case .home: return "home"
             case .feeds: return "feeds"
+            case .replies: return "replies"
             case .htmlFeeds: return "htmlFeeds"
             case .qa: return "qa"
             case .coolpic: return "coolpic"
             case .ratings: return "ratings"
+            case .goods: return "goods"
             case .ershou: return "ershou"
             case .likes: return "likes"
             case .collections, .following, .fans: return ""
@@ -611,7 +615,7 @@ public struct UserDetailView: View {
         case .home:
             let cards = (profile ?? appState.cachedUserProfile(uid: uid))?.homeTabCards ?? []
             return cards.isEmpty && (feedRowsByTab[.feeds] ?? []).isEmpty
-        case .feeds, .htmlFeeds, .qa, .coolpic, .ratings, .ershou, .likes:
+        case .feeds, .replies, .htmlFeeds, .qa, .coolpic, .ratings, .goods, .ershou, .likes:
             return (feedRowsByTab[item] ?? []).isEmpty
         case .collections: return userCollections.isEmpty
         case .following:
@@ -644,7 +648,7 @@ public struct UserDetailView: View {
                 userHomeCardsBody
             case .ratings:
                 feedList(feedRowsByTab[item] ?? [], for: item)
-            case .feeds, .htmlFeeds, .qa, .coolpic, .ershou, .likes:
+            case .feeds, .replies, .htmlFeeds, .qa, .coolpic, .goods, .ershou, .likes:
                 feedList(feedRowsByTab[item] ?? [], for: item)
             case .collections:
                 ForEach(Array(userCollections.enumerated()), id: \.element.id) { idx, col in
@@ -881,7 +885,7 @@ public struct UserDetailView: View {
                     loadedTabs.insert(targetTab)
                 }
                 hasMoreByTab[targetTab] = !fetched.isEmpty
-            case .feeds, .htmlFeeds, .qa, .coolpic, .ershou, .likes:
+            case .feeds, .replies, .htmlFeeds, .qa, .coolpic, .goods, .ershou, .likes:
                 let fetched = try await API.userTabFeeds(uid: targetUID, tabKey: targetTab.apiKey, page: 1)
                 guard !Task.isCancelled else { return }
                 withAnimation(.smooth(duration: 0.24)) {
@@ -983,7 +987,7 @@ public struct UserDetailView: View {
                 let unique = fetched.filter { seen.insert($0.id).inserted }
                 feedRowsByTab[targetTab] = current + unique
                 hasMoreByTab[targetTab] = !unique.isEmpty
-            case .feeds, .htmlFeeds, .qa, .coolpic, .ershou, .likes:
+            case .feeds, .replies, .htmlFeeds, .qa, .coolpic, .goods, .ershou, .likes:
                 let fetched = try await API.userTabFeeds(uid: targetUID, tabKey: targetTab.apiKey, page: next)
                 let current = feedRowsByTab[targetTab] ?? []
                 var seen = Set(current.map(\.id))

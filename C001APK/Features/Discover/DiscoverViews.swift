@@ -2024,9 +2024,12 @@ private enum CollectionFilterTab: String, CaseIterable, Identifiable, Hashable {
     case feed = "动态"
     case article = "图文"
     case question = "问答"
-    case rating = "点评"
-    case coolpic = "酷图"
+    case video = "视频"
     case comment = "评论"
+    case rating = "点评"
+    case apk = "应用"
+    case discovery = "发现"
+    case coolpic = "酷图"
 
     var id: String { rawValue }
 
@@ -2046,18 +2049,32 @@ private enum CollectionFilterTab: String, CaseIterable, Identifiable, Hashable {
                 || feed.extraURL.lowercased().contains("/question/")
                 || feed.targetURL.lowercased().contains("/question/")
                 || feed.sourceFeed?.feedType.lowercased() == "question"
+        case .video:
+            return feed.videoInfo != nil || fType == "video" || feed.feedTypeName.contains("视频")
+        case .comment:
+            return fType == "comment" || fType == "apkcomment" || fType.contains("comment")
+                || (feed.feedTypeName.contains("评论") && !feed.feedTypeName.contains("点评"))
         case .rating:
-            return feed.ratingInfo != nil || fType == "rating" || feed.feedTypeName.contains("点评") || feed.feedTypeName.contains("评分")
+            return feed.ratingInfo != nil || fType == "rating" || fType == "ratingfeed" || fType == "feed_rating"
+                || feed.feedTypeName.contains("点评") || feed.feedTypeName.contains("评分")
+        case .apk:
+            return fType == "apk" || fType == "app"
+                || feed.extraURL.lowercased().contains("/apk/")
+                || feed.targetURL.lowercased().contains("/apk/")
+                || feed.feedTypeName.contains("应用") || feed.feedTypeName.contains("游戏")
+        case .discovery:
+            return fType == "discovery" || feed.feedTypeName.contains("发现")
         case .coolpic:
             return fType == "picture" || fType == "coolpic" || feed.feedTypeName.contains("酷图")
-        case .comment:
-            return fType == "comment" || feed.feedTypeName.contains("评论")
         case .feed:
             return !CollectionFilterTab.article.matches(feed)
                 && !CollectionFilterTab.question.matches(feed)
-                && !CollectionFilterTab.rating.matches(feed)
-                && !CollectionFilterTab.coolpic.matches(feed)
+                && !CollectionFilterTab.video.matches(feed)
                 && !CollectionFilterTab.comment.matches(feed)
+                && !CollectionFilterTab.rating.matches(feed)
+                && !CollectionFilterTab.apk.matches(feed)
+                && !CollectionFilterTab.discovery.matches(feed)
+                && !CollectionFilterTab.coolpic.matches(feed)
         }
     }
 }
@@ -2073,10 +2090,18 @@ public struct CollectionDetailView: View {
     @State private var isLoading = true
     @State private var isLoadingMore = false
     @State private var isTogglingFollow = false
-    @State private var showCollapsedNavToolbar = false
+    @State private var headerHeight: CGFloat = 96
+    @State private var stripHeight: CGFloat = 52
+    @State private var scrollOffset: CGFloat = 0
+    @State private var scrollOffsetByTab: [CollectionFilterTab: CGFloat] = [:]
     @State private var page = 1
     @State private var hasMore = true
     @State private var selectedFilter: CollectionFilterTab = .all
+    @State private var scrolledFilter: CollectionFilterTab? = .all
+
+    private var showCollapsedNavToolbar: Bool {
+        headerHeight > 1 && scrollOffset >= headerHeight * 0.55
+    }
 
     public init(collectionID: String, initialTitle: String? = nil) {
         self.collectionID = collectionID
@@ -2175,10 +2200,124 @@ public struct CollectionDetailView: View {
         let fallbackIcon = CollectionCoverView.fallbackSymbol(hasLocal: hasLocalFolder, hasCloud: hasCloudFolder)
         let fallbackColor = CollectionCoverView.fallbackTint(hasCloud: hasCloudFolder)
 
+        let hasHeader = collection != nil || hasLocalFolder
+        let topInsetHeight = (hasHeader ? headerHeight : 0) + max(stripHeight, 52)
+
         ScrollViewReader { proxy in
-            ScrollView {
-                Color.clear.frame(height: 0).id("col-top")
-                LazyVStack(alignment: .leading, spacing: 10) {
+            ZStack(alignment: .top) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 0) {
+                        ForEach(CollectionFilterTab.allCases) { tab in
+                            let filteredLocalOnly = localOnly.filter { entry in
+                                if tab == .all { return true }
+                                if let snap = entry.feed { return tab.matches(snap) }
+                                return tab == .feed
+                            }
+                            let filteredRows = rows.filter { row in
+                                switch row {
+                                case .linkBar, .linkList, .columnTabs, .sectionTitle:
+                                    return false
+                                case let .feed(feed):
+                                    return tab == .all || tab.matches(feed)
+                                case .app:
+                                    return tab == .all || tab == .apk
+                                default:
+                                    return tab == .all
+                                }
+                            }
+
+                            ScrollView {
+                                VStack(spacing: 0) {
+                                    Color.clear
+                                        .frame(height: max(0, topInsetHeight))
+                                        .id("col-top-\(tab.rawValue)")
+
+                                    LazyVStack(alignment: .leading, spacing: 10) {
+                                        if (!hasLoaded || isLoading) && rows.isEmpty && localOnly.isEmpty {
+                                            ProgressView()
+                                                .frame(maxWidth: .infinity)
+                                                .padding(.vertical, 48)
+                                        } else if filteredRows.isEmpty && filteredLocalOnly.isEmpty {
+                                            ContentUnavailableView(
+                                                tab == .all ? "暂无收藏内容" : "暂无\(tab.rawValue)内容",
+                                                systemImage: "star"
+                                            )
+                                            .frame(maxWidth: .infinity, minHeight: 200)
+                                        } else {
+                                            ForEach(filteredLocalOnly) { entry in
+                                                StoredFeedCardRow(
+                                                    feedID: entry.id,
+                                                    snapshot: entry.feed,
+                                                    fallbackTitle: entry.title,
+                                                    fallbackPreview: entry.preview,
+                                                    fallbackUsername: entry.username,
+                                                    fallbackAvatar: entry.avatar,
+                                                    fallbackDate: entry.savedAt,
+                                                    badgeIsCloud: false,
+                                                    showBothBadges: false,
+                                                    deleteTitle: "取消本机收藏",
+                                                    onDelete: {
+                                                        appState.historyAndFav.removeFavorite(id: entry.id)
+                                                    }
+                                                )
+                                            }
+
+                                            ForEach(Array(filteredRows.enumerated()), id: \.element.id) { idx, row in
+                                                Group {
+                                                    if case let .feed(feed) = row {
+                                                        let alsoInLocal = localMap[feed.id] != nil || appState.historyAndFav.isLocallyFavorited(id: feed.id)
+                                                        FeedRowView(
+                                                            feed: feed,
+                                                            originBadgeIsCloud: true,
+                                                            showBothOriginBadges: alsoInLocal,
+                                                            contextDeleteTitle: alsoInLocal ? "取消本机收藏" : nil,
+                                                            onContextDelete: alsoInLocal ? {
+                                                                appState.historyAndFav.removeFavorite(id: feed.id)
+                                                            } : nil
+                                                        )
+                                                    } else {
+                                                        HomeRowRenderer(row: row)
+                                                    }
+                                                }
+                                                .onAppear {
+                                                    if idx >= filteredRows.count - 4 { Task { await loadMore() } }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .padding(.bottom, 16)
+                                }
+                            }
+                            .scrollEdgeEffectHidden(true, for: .top)
+                            .onScrollGeometryChange(for: CGFloat.self) { geo in
+                                geo.contentOffset.y + geo.contentInsets.top
+                            } action: { _, newOffset in
+                                guard tab == selectedFilter else { return }
+                                scrollOffsetByTab[tab] = newOffset
+                                if abs(newOffset - scrollOffset) > 0.5 || (newOffset <= 0 && scrollOffset > 0) {
+                                    scrollOffset = newOffset
+                                }
+                            }
+                            .refreshable {
+                                await reload()
+                            }
+                            .containerRelativeFrame(.horizontal)
+                            .frame(maxHeight: .infinity)
+                            .id(tab)
+                        }
+                    }
+                    .scrollTargetLayout()
+                }
+                .scrollTargetBehavior(.paging)
+                .scrollPosition(id: $scrolledFilter)
+                .scrollClipDisabled()
+
+                PinnedEntityHeaderOverlay(
+                    scrollOffset: scrollOffset,
+                    hasHeader: hasHeader,
+                    headerHeight: $headerHeight,
+                    stripHeight: $stripHeight
+                ) {
                     if let collection {
                         HStack(spacing: 12) {
                             CollectionCoverView(
@@ -2226,6 +2365,7 @@ public struct CollectionDetailView: View {
                         .padding(14)
                         .c001CardStyle(cornerRadius: 22)
                         .padding(.horizontal, 12)
+                        .padding(.top, 8)
                     } else if hasLocalFolder {
                         HStack(spacing: 12) {
                             CollectionCoverView(
@@ -2252,98 +2392,36 @@ public struct CollectionDetailView: View {
                         .padding(14)
                         .c001CardStyle(cornerRadius: 22)
                         .padding(.horizontal, 12)
+                        .padding(.top, 8)
                     }
-
+                } tabStrip: {
                     FloatingTabStrip(
                         items: CollectionFilterTab.allCases,
                         selection: selectedFilter,
                         titleProvider: \.rawValue,
-                        onSelect: { selectedFilter = $0 }
+                        onSelect: { selectedFilter = $0 },
+                        onReselect: { current in
+                            withAnimation(.snappy) {
+                                proxy.scrollTo("col-top-\(current.rawValue)", anchor: .top)
+                            }
+                        }
                     )
-
-                    let filteredLocalOnly = localOnly.filter { entry in
-                        if selectedFilter == .all { return true }
-                        if let snap = entry.feed { return selectedFilter.matches(snap) }
-                        return selectedFilter == .feed
-                    }
-                    let filteredRows = rows.filter { row in
-                        switch row {
-                        case .linkBar, .linkList, .columnTabs, .sectionTitle:
-                            return false
-                        case let .feed(feed):
-                            return selectedFilter == .all || selectedFilter.matches(feed)
-                        default:
-                            return selectedFilter == .all
-                        }
-                    }
-
-                    if (!hasLoaded || isLoading) && rows.isEmpty && localOnly.isEmpty {
-                        ProgressView()
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 48)
-                    } else if filteredRows.isEmpty && filteredLocalOnly.isEmpty {
-                        ContentUnavailableView(
-                            selectedFilter == .all ? "暂无收藏内容" : "暂无\(selectedFilter.rawValue)内容",
-                            systemImage: "star"
-                        )
-                        .frame(maxWidth: .infinity, minHeight: 200)
-                    } else {
-                        ForEach(filteredLocalOnly) { entry in
-                            StoredFeedCardRow(
-                                feedID: entry.id,
-                                snapshot: entry.feed,
-                                fallbackTitle: entry.title,
-                                fallbackPreview: entry.preview,
-                                fallbackUsername: entry.username,
-                                fallbackAvatar: entry.avatar,
-                                fallbackDate: entry.savedAt,
-                                badgeIsCloud: false,
-                                showBothBadges: false,
-                                deleteTitle: "取消本机收藏",
-                                onDelete: {
-                                    appState.historyAndFav.removeFavorite(id: entry.id)
-                                }
-                            )
-                        }
-
-                        ForEach(Array(filteredRows.enumerated()), id: \.element.id) { idx, row in
-                            Group {
-                                if case let .feed(feed) = row {
-                                    let alsoInLocal = localMap[feed.id] != nil || appState.historyAndFav.isLocallyFavorited(id: feed.id)
-                                    FeedRowView(
-                                        feed: feed,
-                                        originBadgeIsCloud: true,
-                                        showBothOriginBadges: alsoInLocal,
-                                        contextDeleteTitle: alsoInLocal ? "取消本机收藏" : nil,
-                                        onContextDelete: alsoInLocal ? {
-                                            appState.historyAndFav.removeFavorite(id: feed.id)
-                                        } : nil
-                                    )
-                                } else {
-                                    HomeRowRenderer(row: row)
-                                }
-                            }
-                            .onAppear {
-                                if idx >= filteredRows.count - 4 { Task { await loadMore() } }
-                            }
-                        }
-                    }
-                }
-                .padding(.vertical, 10)
-            }
-            .onScrollGeometryChange(for: CGFloat.self) { geo in
-                geo.contentOffset.y + geo.contentInsets.top
-            } action: { _, offset in
-                if !showCollapsedNavToolbar && offset > 60 {
-                    showCollapsedNavToolbar = true
-                } else if showCollapsedNavToolbar && offset < 36 {
-                    showCollapsedNavToolbar = false
                 }
             }
-            .refreshable {
-                await reload()
+            .onChange(of: scrolledFilter) { _, next in
+                if let next, next != selectedFilter {
+                    selectedFilter = next
+                    scrollOffset = scrollOffsetByTab[next] ?? 0
+                }
             }
-            .scrollClipDisabled()
+            .onChange(of: selectedFilter) { _, next in
+                if scrolledFilter != next {
+                    withAnimation(.snappy(duration: 0.24)) {
+                        scrolledFilter = next
+                    }
+                }
+                scrollOffset = scrollOffsetByTab[next] ?? 0
+            }
             .c001PageBackground()
             .navigationTitle(effectiveTitle)
             .navigationBarTitleDisplayMode(.inline)
@@ -2360,7 +2438,7 @@ public struct CollectionDetailView: View {
                             fallbackSystemImage: fallbackIcon,
                             fallbackTint: fallbackColor,
                             onTapAvatar: {
-                                withAnimation(.snappy) { proxy.scrollTo("col-top", anchor: .top) }
+                                withAnimation(.snappy) { proxy.scrollTo("col-top-\(selectedFilter.rawValue)", anchor: .top) }
                             },
                             onTapFollow: {
                                 Task { await toggleFollow(collection) }
@@ -2377,7 +2455,7 @@ public struct CollectionDetailView: View {
                             fallbackSystemImage: fallbackIcon,
                             fallbackTint: fallbackColor,
                             onTapAvatar: {
-                                withAnimation(.snappy) { proxy.scrollTo("col-top", anchor: .top) }
+                                withAnimation(.snappy) { proxy.scrollTo("col-top-\(selectedFilter.rawValue)", anchor: .top) }
                             },
                             onTapFollow: {}
                         )

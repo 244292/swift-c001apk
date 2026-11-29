@@ -1696,8 +1696,22 @@ public enum API: Sendable {
             return try await linkFeed(link: "#/feed/userCoolPictureFeedList?uid=\(uid)", page: page)
         case "ratings":
             return try await linkFeed(link: "/feed/nodeRatingList?uid=\(uid)&targetType=all&parseRatingToFeed=1", page: page)
+        case "replies":
+            return try await userReplies(uid: uid, received: false, page: page)
         case "ershou":
             return try await linkFeed(link: "#/feed/userErshouList?uid=\(uid)", page: page)
+        case "goods":
+            if let json = try? await client.get("/v6/user/goodsList", ["uid": uid, "page": String(page)], clearProofOnCaptcha: false) {
+                let parsed = rows(from: json.data.array)
+                if !parsed.isEmpty { return parsed }
+            }
+            if let linked = try? await linkFeed(link: "#/goods/userGoodsList?uid=\(uid)", page: page), !linked.isEmpty {
+                return linked
+            }
+            if let json = try? await client.get("/v6/goodsList/list", ["uid": uid, "page": String(page)], clearProofOnCaptcha: false) {
+                return rows(from: json.data.array)
+            }
+            return []
         case "likes":
             return try await userLikeFeeds(uid: uid, page: page)
         default:
