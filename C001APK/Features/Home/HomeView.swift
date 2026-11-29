@@ -469,12 +469,15 @@ private struct HomePublishFAB: View {
                 if !fabState.isCollapsed {
                     Text("发布动态")
                         .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
                         .fixedSize()
+                        .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .leading)))
                 }
             }
             .padding(.horizontal, fabState.isCollapsed ? 11 : 16)
             .frame(minWidth: 44, minHeight: 44, maxHeight: 44)
             .background(Color.black.opacity(0.001), in: Capsule())
+            .clipShape(Capsule())
             .contentShape(Capsule())
             .glassEffect(.regular.interactive(), in: .capsule)
             .foregroundStyle(Color.accentColor)
