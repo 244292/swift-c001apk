@@ -2085,19 +2085,24 @@ public struct CollectionDetailView: View {
 
     @Environment(AppState.self) private var appState
     @State private var collection: CollectionItem?
-    @State private var rows: [HomeFeedRow] = []
-    @State private var hasLoaded = false
-    @State private var isLoading = true
-    @State private var isLoadingMore = false
+    @State private var rowsByTab: [CollectionFilterTab: [HomeFeedRow]] = [:]
+    @State private var serverTabURLByFilter: [CollectionFilterTab: String] = [:]
+    @State private var loadedTabs: Set<CollectionFilterTab> = []
+    @State private var loadingTabs: Set<CollectionFilterTab> = []
+    @State private var loadingMoreTabs: Set<CollectionFilterTab> = []
+    @State private var pageByTab: [CollectionFilterTab: Int] = [:]
+    @State private var hasMoreByTab: [CollectionFilterTab: Bool] = [:]
     @State private var isTogglingFollow = false
     @State private var headerHeight: CGFloat = 96
     @State private var stripHeight: CGFloat = 52
     @State private var scrollOffset: CGFloat = 0
     @State private var scrollOffsetByTab: [CollectionFilterTab: CGFloat] = [:]
-    @State private var page = 1
-    @State private var hasMore = true
     @State private var selectedFilter: CollectionFilterTab = .all
     @State private var scrolledFilter: CollectionFilterTab? = .all
+
+    private var rows: [HomeFeedRow] {
+        rowsByTab[.all] ?? []
+    }
 
     private var showCollapsedNavToolbar: Bool {
         headerHeight > 1 && scrollOffset >= headerHeight * 0.55
@@ -2208,23 +2213,34 @@ public struct CollectionDetailView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 0) {
                         ForEach(CollectionFilterTab.allCases) { tab in
+                            let tabHasServerRows = rowsByTab[tab] != nil
+                            let tabRows: [HomeFeedRow] = {
+                                if let direct = rowsByTab[tab] {
+                                    return direct
+                                }
+                                if tab != .all, serverTabURLByFilter[tab] == nil {
+                                    return rows.filter { row in
+                                        switch row {
+                                        case .linkBar, .linkList, .columnTabs, .sectionTitle:
+                                            return false
+                                        case let .feed(feed):
+                                            return tab.matches(feed)
+                                        case .app:
+                                            return tab == .apk
+                                        default:
+                                            return false
+                                        }
+                                    }
+                                }
+                                return []
+                            }()
                             let filteredLocalOnly = localOnly.filter { entry in
                                 if tab == .all { return true }
                                 if let snap = entry.feed { return tab.matches(snap) }
                                 return tab == .feed
                             }
-                            let filteredRows = rows.filter { row in
-                                switch row {
-                                case .linkBar, .linkList, .columnTabs, .sectionTitle:
-                                    return false
-                                case let .feed(feed):
-                                    return tab == .all || tab.matches(feed)
-                                case .app:
-                                    return tab == .all || tab == .apk
-                                default:
-                                    return tab == .all
-                                }
-                            }
+                            let isTabLoading = loadingTabs.contains(tab)
+                            let hasLoadedTab = loadedTabs.contains(tab) || (tab != .all && serverTabURLByFilter[tab] == nil && loadedTabs.contains(.all))
 
                             ScrollView {
                                 VStack(spacing: 0) {
@@ -2233,11 +2249,11 @@ public struct CollectionDetailView: View {
                                         .id("col-top-\(tab.rawValue)")
 
                                     LazyVStack(alignment: .leading, spacing: 10) {
-                                        if (!hasLoaded || isLoading) && rows.isEmpty && localOnly.isEmpty {
+                                        if (!hasLoadedTab || isTabLoading) && tabRows.isEmpty && filteredLocalOnly.isEmpty {
                                             ProgressView()
                                                 .frame(maxWidth: .infinity)
                                                 .padding(.vertical, 48)
-                                        } else if filteredRows.isEmpty && filteredLocalOnly.isEmpty {
+                                        } else if tabRows.isEmpty && filteredLocalOnly.isEmpty {
                                             ContentUnavailableView(
                                                 tab == .all ? "暂无收藏内容" : "暂无\(tab.rawValue)内容",
                                                 systemImage: "star"
@@ -2262,7 +2278,7 @@ public struct CollectionDetailView: View {
                                                 )
                                             }
 
-                                            ForEach(Array(filteredRows.enumerated()), id: \.element.id) { idx, row in
+                                            ForEach(Array(tabRows.enumerated()), id: \.element.id) { idx, row in
                                                 Group {
                                                     if case let .feed(feed) = row {
                                                         let alsoInLocal = localMap[feed.id] != nil || appState.historyAndFav.isLocallyFavorited(id: feed.id)
@@ -2280,7 +2296,10 @@ public struct CollectionDetailView: View {
                                                     }
                                                 }
                                                 .onAppear {
-                                                    if idx >= filteredRows.count - 4 { Task { await loadMore() } }
+                                                    if idx >= tabRows.count - 4 {
+                                                        let targetTab: CollectionFilterTab = tabHasServerRows ? tab : .all
+                                                        Task { await loadMore(for: targetTab) }
+                                                    }
                                                 }
                                             }
                                         }
@@ -2299,7 +2318,11 @@ public struct CollectionDetailView: View {
                                 }
                             }
                             .refreshable {
-                                await reload()
+                                if tab == .all {
+                                    await reload()
+                                } else {
+                                    await loadTab(tab, force: true)
+                                }
                             }
                             .containerRelativeFrame(.horizontal)
                             .frame(maxHeight: .infinity)
@@ -2421,6 +2444,9 @@ public struct CollectionDetailView: View {
                     }
                 }
                 scrollOffset = scrollOffsetByTab[next] ?? 0
+                if next != .all && !loadedTabs.contains(next) && !loadingTabs.contains(next) {
+                    Task { await loadTab(next, force: false) }
+                }
             }
             .c001PageBackground()
             .navigationTitle(effectiveTitle)
@@ -2476,23 +2502,76 @@ public struct CollectionDetailView: View {
         }
     }
 
+    private static func filterTab(forSectionTitle rawTitle: String) -> CollectionFilterTab? {
+        let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let exact = CollectionFilterTab(rawValue: title) {
+            return exact
+        }
+        if title.contains("全部") { return .all }
+        if title.contains("图文") { return .article }
+        if title.contains("问答") { return .question }
+        if title.contains("视频") { return .video }
+        if title.contains("点评") { return .rating }
+        if title.contains("评论") { return .comment }
+        if title.contains("应用") || title.contains("游戏") { return .apk }
+        if title.contains("发现") { return .discovery }
+        if title.contains("酷图") { return .coolpic }
+        if title.contains("动态") { return .feed }
+        return nil
+    }
+
+    private static func stripCategoryBars(from items: [HomeFeedRow]) -> [HomeFeedRow] {
+        items.filter { row in
+            switch row {
+            case .linkBar, .linkList, .columnTabs, .sectionTitle:
+                return false
+            default:
+                return true
+            }
+        }
+    }
+
+    private func captureServerTabs(from items: [HomeFeedRow]) {
+        var discovered: [CollectionFilterTab: String] = serverTabURLByFilter
+        for row in items {
+            let sections: [HomeSection]
+            switch row {
+            case let .linkBar(_, s), let .linkList(_, s), let .columnTabs(_, s):
+                sections = s
+            default:
+                continue
+            }
+            for sec in sections {
+                let url = sec.url.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !url.isEmpty, let matched = Self.filterTab(forSectionTitle: sec.title) else { continue }
+                if discovered[matched] == nil {
+                    discovered[matched] = url
+                }
+            }
+        }
+        serverTabURLByFilter = discovered
+    }
+
     private func reload() async {
         if isLocalOnlyRoute {
-            isLoading = false
-            hasLoaded = true
-            hasMore = false
+            for t in CollectionFilterTab.allCases {
+                loadedTabs.insert(t)
+                hasMoreByTab[t] = false
+            }
             return
         }
-        isLoading = true
+        loadingTabs.insert(.all)
         defer {
-            isLoading = false
-            hasLoaded = true
+            loadingTabs.remove(.all)
+            loadedTabs.insert(.all)
         }
-        page = 1
+        pageByTab[.all] = 1
         async let detailTask = try? API.collectionDetail(id: collectionID)
         async let itemsTask = (try? API.collectionItems(id: collectionID, page: 1)) ?? []
         var loadedCol = await detailTask
         let loadedItems = await itemsTask
+        captureServerTabs(from: loadedItems)
+        let cleanItems = Self.stripCategoryBars(from: loadedItems)
         if var fetched = loadedCol {
             if !fetched.isFollowed && (collection?.isFollowed == true || appState.isEntityKnownFollowed(kind: "collection", keys: [collectionID, fetched.id, fetched.title])) {
                 fetched.isFollowed = true
@@ -2502,22 +2581,67 @@ public struct CollectionDetailView: View {
         }
         withAnimation(.smooth(duration: 0.24)) {
             if let loadedCol { collection = loadedCol }
-            rows = loadedItems
+            rowsByTab[.all] = cleanItems
         }
-        hasMore = !rows.isEmpty
+        hasMoreByTab[.all] = !cleanItems.isEmpty
+        if selectedFilter != .all && serverTabURLByFilter[selectedFilter] != nil {
+            await loadTab(selectedFilter, force: true)
+        }
     }
 
-    private func loadMore() async {
-        guard hasMore, !isLoading, !isLoadingMore else { return }
-        isLoadingMore = true
-        defer { isLoadingMore = false }
-        let next = page + 1
-        if let fetched = try? await API.collectionItems(id: collectionID, page: next) {
-            var seen = Set(rows.map(\.id))
-            let unique = fetched.filter { seen.insert($0.id).inserted }
-            rows.append(contentsOf: unique)
-            hasMore = !unique.isEmpty
-            if hasMore { page = next }
+    private func loadTab(_ targetTab: CollectionFilterTab, force: Bool) async {
+        guard !isLocalOnlyRoute else {
+            loadedTabs.insert(targetTab)
+            hasMoreByTab[targetTab] = false
+            return
+        }
+        if targetTab == .all {
+            await reload()
+            return
+        }
+        guard let tabURL = serverTabURLByFilter[targetTab], !tabURL.isEmpty else {
+            loadedTabs.insert(targetTab)
+            return
+        }
+        if !force && (loadedTabs.contains(targetTab) || loadingTabs.contains(targetTab)) { return }
+        loadingTabs.insert(targetTab)
+        defer {
+            loadingTabs.remove(targetTab)
+            loadedTabs.insert(targetTab)
+        }
+        pageByTab[targetTab] = 1
+        let fetched = (try? await API.linkFeed(link: tabURL, page: 1)) ?? []
+        let clean = Self.stripCategoryBars(from: fetched)
+        withAnimation(.smooth(duration: 0.24)) {
+            rowsByTab[targetTab] = clean
+        }
+        hasMoreByTab[targetTab] = !clean.isEmpty
+    }
+
+    private func loadMore(for targetTab: CollectionFilterTab) async {
+        guard !isLocalOnlyRoute,
+              hasMoreByTab[targetTab] != false,
+              !loadingTabs.contains(targetTab),
+              !loadingMoreTabs.contains(targetTab) else { return }
+        loadingMoreTabs.insert(targetTab)
+        defer { loadingMoreTabs.remove(targetTab) }
+        let next = (pageByTab[targetTab] ?? 1) + 1
+        let fetched: [HomeFeedRow]?
+        if targetTab == .all {
+            fetched = try? await API.collectionItems(id: collectionID, page: next)
+        } else if let tabURL = serverTabURLByFilter[targetTab], !tabURL.isEmpty {
+            fetched = try? await API.linkFeed(link: tabURL, page: next)
+        } else {
+            fetched = nil
+        }
+        if let fetched {
+            let clean = Self.stripCategoryBars(from: fetched)
+            let current = rowsByTab[targetTab] ?? []
+            var seen = Set(current.map(\.id))
+            let unique = clean.filter { seen.insert($0.id).inserted }
+            rowsByTab[targetTab] = current + unique
+            hasMoreByTab[targetTab] = !unique.isEmpty
+            if !unique.isEmpty { pageByTab[targetTab] = next }
         }
     }
 

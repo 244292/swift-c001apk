@@ -221,7 +221,7 @@ public struct AppRouteDestinationView: View {
                 .applyZoomTransition(sourceID: transitionID, in: zoomNamespace)
         case let .collection(id, initialTitle, transitionID):
             CollectionDetailView(collectionID: id, initialTitle: initialTitle)
-                .c001NativeTopBar()
+                .scrollEdgeEffectHidden(true, for: .top)
                 .applyZoomTransition(sourceID: transitionID, in: zoomNamespace)
         case let .dyh(id, initialTitle, transitionID):
             DyhDetailView(dyhID: id, initialTitle: initialTitle)
