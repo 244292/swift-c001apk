@@ -144,6 +144,7 @@ public struct HomeView: View {
                 }
             }
             .onChange(of: activeDisplayTab) { _, newTab in
+                appState.homeSelectedDisplayTabID = newTab.id
                 if case let .builtin(builtin) = newTab {
                     appState.homeSelectedTab = builtin
                 }
@@ -162,7 +163,13 @@ public struct HomeView: View {
                 }
             }
             .onAppear {
-                if visibleBuiltins.contains(appState.homeSelectedTab) {
+                if let savedID = appState.homeSelectedDisplayTabID,
+                   let matched = displayTabs.first(where: { $0.id == savedID }) {
+                    if selectedDisplayTab != matched {
+                        selectedDisplayTab = matched
+                        scrolledDisplayTab = matched
+                    }
+                } else if visibleBuiltins.contains(appState.homeSelectedTab) {
                     let target: HomeDisplayTab = .builtin(appState.homeSelectedTab)
                     if selectedDisplayTab != target {
                         selectedDisplayTab = target

@@ -69,6 +69,7 @@ public final class AppState {
         }
     }
     public var homeSelectedTab: HomeTabType = .feed
+    public var homeSelectedDisplayTabID: String?
     public var favoritePickerFeed: FeedItem?
 
     /// Session-scoped entity caches so navigating across screens pre-fills titles, avatars, and metadata on frame 0.

@@ -226,8 +226,17 @@ public enum API: Sendable {
     public static func linkFeed(link: String, page: Int) async throws -> [HomeFeedRow] {
         let trimmed = link.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = trimmed.lowercased()
+        if lower == "/main/headline" || lower == "#/main/headline" || lower == "/v6/main/headline" {
+            return try await headlineFeed(page: page)
+        }
+        if lower == "/main/index" || lower == "/main/indexv8" || lower == "#/main/index" {
+            return try await homeFeed(page: page)
+        }
         if lower == "/user/dyhsubscribe" || lower == "/v6/user/dyhsubscribe" || lower == "#/user/dyhsubscribe" {
             return try await dyhSubscribe(page: page)
+        }
+        if let topicLink = FeedLink.resolve(trimmed), case let .topic(tag) = topicLink {
+            return try await topicFeeds(tag: tag, page: page)
         }
         if lower.contains("dyhfollowlist") {
             let dyhs = try await followedDyhs(page: page)
@@ -1910,12 +1919,24 @@ public enum API: Sendable {
             return rows(from: items)
         } catch let error as APIError {
             if case .captchaRequired = error { throw error }
+            if let rawItems = try? await dataListFollowingFlexList(url: trimmedURL, page: page, extra: [:]),
+               !rawItems.isEmpty {
+                return rows(from: rawItems)
+            }
+            if let cleanDirect = try? await directV6GetFallback(target: parsed.url, page: page, extra: parsed.extra),
+               !cleanDirect.isEmpty {
+                return cleanDirect
+            }
             var fallbackExtra = extra
             if fallbackExtra["tag"] == nil { fallbackExtra["tag"] = tag }
             if let topicID, !topicID.isEmpty, fallbackExtra["id"] == nil { fallbackExtra["id"] = topicID }
             if let fallbackRows = try? await directV6GetFallback(target: parsed.url, page: page, extra: fallbackExtra),
                !fallbackRows.isEmpty {
                 return fallbackRows
+            }
+            if let rawDirect = try? await directV6GetFallback(target: trimmedURL, page: page, extra: [:]),
+               !rawDirect.isEmpty {
+                return rawDirect
             }
             throw error
         }
@@ -2676,14 +2697,18 @@ public enum API: Sendable {
             let pageName = entity.page_name.string.trimmingCharacters(in: .whitespacesAndNewlines)
             let rawURL = entity.url.string.trimmingCharacters(in: .whitespacesAndNewlines)
             let resolvedURL = !rawURL.isEmpty ? rawURL : (!pageName.isEmpty ? "#/page?url=\(pageName)&title=\(title)" : "")
-            let isPageChannel = !pageName.isEmpty
-                || resolvedURL.contains("/page?")
-                || resolvedURL.hasPrefix("#/page")
+            let lowerURL = resolvedURL.lowercased()
+            let isWeb = lowerURL.hasPrefix("http://") || lowerURL.hasPrefix("https://")
+            let isPageChannel = !isWeb && (
+                !pageName.isEmpty
+                || lowerURL.contains("/page?")
+                || lowerURL.hasPrefix("#/page")
                 || resolvedURL.hasPrefix("V")
-                || resolvedURL.contains("/main/")
-                || resolvedURL.contains("/apk/index")
-                || resolvedURL.contains("/user/dyhSubscribe")
-                || resolvedURL.contains("/goodsList/")
+                || lowerURL.contains("/main/")
+                || lowerURL.contains("/apk/index")
+                || lowerURL.contains("/user/dyhsubscribe")
+                || lowerURL.contains("/goodslist/")
+            )
             if !title.isEmpty && !resolvedURL.isEmpty && isPageChannel && seenTitles.insert(title).inserted {
                 tabs.append(ServerHomeTab(title: title, url: resolvedURL))
             }
