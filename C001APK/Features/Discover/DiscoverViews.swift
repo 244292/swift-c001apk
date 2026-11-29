@@ -2019,6 +2019,43 @@ public struct DyhDetailView: View {
 
 // MARK: - Collection (收藏夹)
 
+private enum CollectionFilterTab: String, CaseIterable, Identifiable, Hashable {
+    case all = "全部"
+    case feed = "动态"
+    case article = "图文"
+    case question = "问答"
+    case rating = "点评"
+    case coolpic = "酷图"
+    case comment = "评论"
+
+    var id: String { rawValue }
+
+    func matches(_ feed: Feed) -> Bool {
+        let fType = feed.feedType.lowercased()
+        switch self {
+        case .all:
+            return true
+        case .article:
+            return feed.kind == .feedArticle || fType == "feedarticle" || feed.feedTypeName.contains("图文")
+        case .question:
+            return fType == "question" || fType == "answer" || !feed.questionID.isEmpty
+                || feed.feedTypeName.contains("问答") || feed.feedTypeName.contains("提问") || feed.feedTypeName.contains("回答")
+        case .rating:
+            return feed.ratingInfo != nil || fType == "rating" || feed.feedTypeName.contains("点评") || feed.feedTypeName.contains("评分")
+        case .coolpic:
+            return fType == "picture" || fType == "coolpic" || feed.feedTypeName.contains("酷图")
+        case .comment:
+            return fType == "comment" || feed.feedTypeName.contains("评论")
+        case .feed:
+            return !CollectionFilterTab.article.matches(feed)
+                && !CollectionFilterTab.question.matches(feed)
+                && !CollectionFilterTab.rating.matches(feed)
+                && !CollectionFilterTab.coolpic.matches(feed)
+                && !CollectionFilterTab.comment.matches(feed)
+        }
+    }
+}
+
 public struct CollectionDetailView: View {
     public let collectionID: String
     public let initialTitle: String?
@@ -2033,6 +2070,7 @@ public struct CollectionDetailView: View {
     @State private var showCollapsedNavToolbar = false
     @State private var page = 1
     @State private var hasMore = true
+    @State private var selectedFilter: CollectionFilterTab = .all
 
     public init(collectionID: String, initialTitle: String? = nil) {
         self.collectionID = collectionID
@@ -2210,15 +2248,36 @@ public struct CollectionDetailView: View {
                         .padding(.horizontal, 12)
                     }
 
+                    FloatingTabStrip(
+                        items: CollectionFilterTab.allCases,
+                        selection: selectedFilter,
+                        titleProvider: \.rawValue,
+                        onSelect: { selectedFilter = $0 }
+                    )
+
+                    let filteredLocalOnly = localOnly.filter { entry in
+                        if selectedFilter == .all { return true }
+                        if let snap = entry.feed { return selectedFilter.matches(snap) }
+                        return selectedFilter == .feed
+                    }
+                    let filteredRows = rows.filter { row in
+                        if selectedFilter == .all { return true }
+                        if case let .feed(feed) = row { return selectedFilter.matches(feed) }
+                        return false
+                    }
+
                     if (!hasLoaded || isLoading) && rows.isEmpty && localOnly.isEmpty {
                         ProgressView()
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 48)
-                    } else if rows.isEmpty && localOnly.isEmpty {
-                        ContentUnavailableView("暂无收藏内容", systemImage: "star")
-                            .frame(maxWidth: .infinity, minHeight: 200)
+                    } else if filteredRows.isEmpty && filteredLocalOnly.isEmpty {
+                        ContentUnavailableView(
+                            selectedFilter == .all ? "暂无收藏内容" : "暂无\(selectedFilter.rawValue)内容",
+                            systemImage: "star"
+                        )
+                        .frame(maxWidth: .infinity, minHeight: 200)
                     } else {
-                        ForEach(localOnly) { entry in
+                        ForEach(filteredLocalOnly) { entry in
                             StoredFeedCardRow(
                                 feedID: entry.id,
                                 snapshot: entry.feed,
@@ -2236,7 +2295,7 @@ public struct CollectionDetailView: View {
                             )
                         }
 
-                        ForEach(Array(rows.enumerated()), id: \.element.id) { idx, row in
+                        ForEach(Array(filteredRows.enumerated()), id: \.element.id) { idx, row in
                             Group {
                                 if case let .feed(feed) = row {
                                     let alsoInLocal = localMap[feed.id] != nil || appState.historyAndFav.isLocallyFavorited(id: feed.id)
@@ -2254,7 +2313,7 @@ public struct CollectionDetailView: View {
                                 }
                             }
                             .onAppear {
-                                if idx >= rows.count - 4 { Task { await loadMore() } }
+                                if idx >= filteredRows.count - 4 { Task { await loadMore() } }
                             }
                         }
                     }
