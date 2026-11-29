@@ -133,20 +133,23 @@ public struct UserDetailView: View {
                     headerCard
                         .padding(.top, 8)
                 } tabStrip: {
-                    FloatingTabStrip(
-                        items: visibleUserTabs,
-                        selection: tab,
-                        titleProvider: { $0.rawValue },
-                        onSelect: { selected in
-                            tab = selected
-                        },
-                        onReselect: { current in
-                            withAnimation(.snappy) {
-                                proxy.scrollTo("user-top-\(current.rawValue)", anchor: .top)
-                            }
-                        }
-                    )
+                    EmptyView()
                 }
+            }
+            .safeAreaBar(edge: .top, spacing: 0) {
+                FloatingTabStrip(
+                    items: visibleUserTabs,
+                    selection: tab,
+                    titleProvider: { $0.rawValue },
+                    onSelect: { selected in
+                        tab = selected
+                    },
+                    onReselect: { current in
+                        withAnimation(.snappy) {
+                            proxy.scrollTo("user-top-\(current.rawValue)", anchor: .top)
+                        }
+                    }
+                )
             }
             .c001PageBackground()
             .navigationTitle(displayTitle)
@@ -288,7 +291,7 @@ public struct UserDetailView: View {
         ScrollView {
             VStack(spacing: 0) {
                 Color.clear
-                    .frame(height: max(0, headerHeight + stripHeight))
+                    .frame(height: max(0, headerHeight))
                     .id("user-top-\(item.rawValue)")
                 LazyVStack(alignment: .leading, spacing: 10) {
                     tabBody(for: item)

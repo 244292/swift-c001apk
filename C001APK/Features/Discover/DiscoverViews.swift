@@ -161,21 +161,24 @@ public struct TopicDetailView: View {
                                     .padding(.top, 8)
                             }
                         } tabStrip: {
-                            if activeTabs.count > 1 {
-                                FloatingTabStrip(
-                                    items: activeTabs,
-                                    selection: selectedTabItem,
-                                    titleProvider: \.title,
-                                    onSelect: { option in
-                                        activeTabID = option.id
-                                    },
-                                    onReselect: { option in
-                                        withAnimation(.snappy) {
-                                            proxy.scrollTo("topic-top-\(option.id)", anchor: .top)
-                                        }
+                            EmptyView()
+                        }
+                    }
+                    .safeAreaBar(edge: .top, spacing: 0) {
+                        if activeTabs.count > 1 {
+                            FloatingTabStrip(
+                                items: activeTabs,
+                                selection: selectedTabItem,
+                                titleProvider: \.title,
+                                onSelect: { option in
+                                    activeTabID = option.id
+                                },
+                                onReselect: { option in
+                                    withAnimation(.snappy) {
+                                        proxy.scrollTo("topic-top-\(option.id)", anchor: .top)
                                     }
-                                )
-                            }
+                                }
+                            )
                         }
                     }
                 }
@@ -417,7 +420,7 @@ public struct TopicDetailView: View {
         let hasLoaded = loadedTabs.contains(tabItem.id)
 
         let hasStrip = activeTabs.count > 1
-        let topInsetHeight = headerHeight + (hasStrip ? max(stripHeight, 52) : 10)
+        let topInsetHeight = headerHeight + 8
 
         return ScrollView {
             VStack(spacing: 0) {
@@ -801,21 +804,24 @@ public struct ProductDetailView: View {
                                 .padding(.top, 8)
                             }
                         } tabStrip: {
-                            if !activeChips.isEmpty {
-                                FloatingTabStrip(
-                                    items: activeChips,
-                                    selection: selectedChip,
-                                    titleProvider: \.title,
-                                    onSelect: { chip in
-                                        activeTabID = chip.id
-                                    },
-                                    onReselect: { chip in
-                                        withAnimation(.snappy) {
-                                            proxy.scrollTo("product-top-\(chip.id)", anchor: .top)
-                                        }
+                            EmptyView()
+                        }
+                    }
+                    .safeAreaBar(edge: .top, spacing: 0) {
+                        if !activeChips.isEmpty {
+                            FloatingTabStrip(
+                                items: activeChips,
+                                selection: selectedChip,
+                                titleProvider: \.title,
+                                onSelect: { chip in
+                                    activeTabID = chip.id
+                                },
+                                onReselect: { chip in
+                                    withAnimation(.snappy) {
+                                        proxy.scrollTo("product-top-\(chip.id)", anchor: .top)
                                     }
-                                )
-                            }
+                                }
+                            )
                         }
                     }
                 }
@@ -933,7 +939,7 @@ public struct ProductDetailView: View {
 
         let hasStrip = activeChips.count > 1
         let baseHeader = (product != nil || appState.cachedProductDetail(id: productID) != nil || (initialTitle?.isEmpty == false)) ? headerHeight : 0
-        let topInsetHeight = baseHeader + (hasStrip ? max(stripHeight, 52) : 10)
+        let topInsetHeight = baseHeader + 8
 
         return ScrollView {
             VStack(spacing: 0) {
@@ -2246,7 +2252,7 @@ public struct CollectionDetailView: View {
         let fallbackColor = CollectionCoverView.fallbackTint(hasCloud: hasCloudFolder)
 
         let hasHeader = collection != nil || hasLocalFolder
-        let topInsetHeight = (hasHeader ? headerHeight : 0) + max(stripHeight, 52)
+        let topInsetHeight = hasHeader ? headerHeight : 0
 
         ScrollViewReader { proxy in
             ZStack(alignment: .top) {
@@ -2463,18 +2469,21 @@ public struct CollectionDetailView: View {
                         .padding(.top, 8)
                     }
                 } tabStrip: {
-                    FloatingTabStrip(
-                        items: activeTabs,
-                        selection: selectedTabItem,
-                        titleProvider: \.title,
-                        onSelect: { selectedTabID = $0.id },
-                        onReselect: { current in
-                            withAnimation(.snappy) {
-                                proxy.scrollTo("col-top-\(current.id)", anchor: .top)
-                            }
-                        }
-                    )
+                    EmptyView()
                 }
+            }
+            .safeAreaBar(edge: .top, spacing: 0) {
+                FloatingTabStrip(
+                    items: activeTabs,
+                    selection: selectedTabItem,
+                    titleProvider: \.title,
+                    onSelect: { selectedTabID = $0.id },
+                    onReselect: { current in
+                        withAnimation(.snappy) {
+                            proxy.scrollTo("col-top-\(current.id)", anchor: .top)
+                        }
+                    }
+                )
             }
             .onChange(of: scrolledTabID) { _, next in
                 if let next, next != selectedTabID {
