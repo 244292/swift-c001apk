@@ -862,13 +862,13 @@ struct LinkBarRowView: View {
                             .padding(.vertical, 7)
                             .contentShape(Capsule())
                             .glassEffect(.regular.interactive(), in: .capsule)
-                            .applyZoomSource(id: sourceID, in: zoomNamespace, cornerRadius: 16)
+                            .applyZoomCapsuleSource(id: sourceID, in: zoomNamespace)
                     }
                     .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 6)
+            .padding(.vertical, 10)
         }
         .scrollClipDisabled()
     }
