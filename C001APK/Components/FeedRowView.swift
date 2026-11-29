@@ -241,6 +241,7 @@ public struct FeedRowView: View {
         }
 
         if !feed.message.isEmpty {
+            let bodyLinkSourceID = "bodylink-\(transitionSeed)"
             RichTextView(
                 html: feed.message,
                 fontSize: baseFontSize,
@@ -248,10 +249,11 @@ public struct FeedRowView: View {
                 showEmoji: appState.settings.showEmoji,
                 isSelectableText: false,
                 onLinkTap: { link in
-                    appState.openRawLink(link)
+                    appState.openRawLink(link, transitionID: bodyLinkSourceID)
                 },
                 onCardTap: { openFeedDetail() }
             )
+            .applyZoomSource(id: bodyLinkSourceID, in: zoomNamespace, cornerRadius: 12)
         }
     }
 
@@ -302,7 +304,7 @@ public struct FeedRowView: View {
                     showEmoji: appState.settings.showEmoji,
                     isSelectableText: false,
                     onLinkTap: { link in
-                        appState.openRawLink(link)
+                        appState.openRawLink(link, transitionID: "quotelink-\(transitionSeed)")
                     },
                     onCardTap: {
                         if !source.id.isEmpty {
@@ -310,6 +312,7 @@ public struct FeedRowView: View {
                         }
                     }
                 )
+                .applyZoomSource(id: "quotelink-\(transitionSeed)", in: zoomNamespace, cornerRadius: 12)
             }
             if !source.mediaItems.isEmpty {
                 MediaGridView(items: source.mediaItems)
@@ -450,6 +453,8 @@ public struct SecondHandOrExtraCard: View {
     public let feed: FeedItem
 
     @Environment(AppState.self) private var appState
+    @Environment(\.zoomNamespace) private var zoomNamespace
+    @State private var transitionSeed = UUID().uuidString
 
     public init(feed: FeedItem) {
         self.feed = feed
@@ -509,10 +514,11 @@ public struct SecondHandOrExtraCard: View {
             let links = feed.resolvedExtraLinks
             if !links.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(links) { link in
+                    ForEach(Array(links.enumerated()), id: \.offset) { idx, link in
                         let isTrade = link.isTradeLink || feed.isSecondHand || FeedItem.isXianyuOrTradeURL(link.url)
+                        let linkSourceID = "extralink-\(transitionSeed)-\(idx)"
                         Button {
-                            openLink(link.url, preferSystemApp: isTrade)
+                            openLink(link.url, title: link.title, preferSystemApp: isTrade, transitionID: linkSourceID)
                         } label: {
                             HStack(spacing: 10) {
                                 if !link.pic.isEmpty {
@@ -553,6 +559,7 @@ public struct SecondHandOrExtraCard: View {
                             }
                             .padding(10)
                             .c001NestedSurface(cornerRadius: 16)
+                            .applyZoomSource(id: linkSourceID, in: zoomNamespace, cornerRadius: 16)
                         }
                         .buttonStyle(.plain)
                     }
@@ -561,17 +568,17 @@ public struct SecondHandOrExtraCard: View {
         }
     }
 
-    private func openLink(_ raw: String, preferSystemApp: Bool) {
+    private func openLink(_ raw: String, title: String, preferSystemApp: Bool, transitionID: String) {
         if preferSystemApp, let url = URL(string: raw) {
             UIApplication.shared.open(url) { opened in
                 if !opened {
                     Task { @MainActor in
-                        appState.openRawLink(raw)
+                        appState.openRawLink(raw, title: title, transitionID: transitionID)
                     }
                 }
             }
         } else {
-            appState.openRawLink(raw)
+            appState.openRawLink(raw, title: title, transitionID: transitionID)
         }
     }
 }
@@ -776,6 +783,8 @@ public struct FeedRatingCardView: View {
     public var style: Style = .card
 
     @Environment(AppState.self) private var appState
+    @Environment(\.zoomNamespace) private var zoomNamespace
+    @State private var transitionSeed = UUID().uuidString
 
     public init(info: FeedRatingInfo, style: Style = .card) {
         self.info = info
@@ -837,13 +846,15 @@ public struct FeedRatingCardView: View {
                 Spacer(minLength: 4)
 
                 if !info.targetURL.isEmpty {
+                    let ratingSourceID = "rating-\(transitionSeed)"
                     Button {
-                        appState.openRawLink(info.targetURL, title: info.targetTitle)
+                        appState.openRawLink(info.targetURL, title: info.targetTitle, transitionID: ratingSourceID)
                     } label: {
                         Image(systemName: "chevron.right")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.tertiary)
                             .frame(width: 28, height: 28)
+                            .applyZoomSource(id: ratingSourceID, in: zoomNamespace, cornerRadius: 14)
                     }
                     .buttonStyle(.plain)
                 }

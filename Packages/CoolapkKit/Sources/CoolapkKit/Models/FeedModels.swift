@@ -658,13 +658,14 @@ public struct FeedVideoInfo: Hashable, Sendable, Codable {
             json.pic.string
         ].first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? ""
 
-        let duration = [
+        let rawDuration = [
             json.video_duration.int,
             json.videoDuration.int,
             videoInfo.duration.int,
             mediaInfo.duration.int,
             extraData.video_duration.int
         ].first { $0 > 0 } ?? 0
+        let duration = rawDuration > 28_800 ? Int((Double(rawDuration) / 1000.0).rounded()) : rawDuration
 
         let title = [
             videoInfo.title.string,

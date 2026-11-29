@@ -249,8 +249,9 @@ public struct FeedDetailView: View {
                                             fontSize: 16 * appState.settings.fontScale,
                                             showEmoji: appState.settings.showEmoji
                                         ) { link in
-                                            appState.openRawLink(link)
+                                            appState.openRawLink(link, transitionID: "detail-bodylink-\(detailSeed)")
                                         }
+                                        .applyZoomSource(id: "detail-bodylink-\(detailSeed)", in: zoomNamespace, cornerRadius: 12)
                                     }
                                     if let videoInfo = feed.videoInfo {
                                         FeedVideoCardView(video: videoInfo)
@@ -316,8 +317,9 @@ public struct FeedDetailView: View {
                                     textColor: .secondaryLabel,
                                     showEmoji: appState.settings.showEmoji
                                 ) { link in
-                                    appState.openRawLink(link)
+                                    appState.openRawLink(link, transitionID: "detail-quotelink-\(detailSeed)")
                                 }
+                                .applyZoomSource(id: "detail-quotelink-\(detailSeed)", in: zoomNamespace, cornerRadius: 12)
                             }
                             if !source.mediaItems.isEmpty {
                                 MediaGridView(items: source.mediaItems)
@@ -567,8 +569,9 @@ public struct FeedDetailView: View {
                         fontSize: 16 * appState.settings.fontScale,
                         showEmoji: appState.settings.showEmoji
                     ) { link in
-                        appState.openRawLink(link)
+                        appState.openRawLink(link, transitionID: "artlink-\(detailSeed)-\(part.id)")
                     }
+                    .applyZoomSource(id: "artlink-\(detailSeed)-\(part.id)", in: zoomNamespace, cornerRadius: 12)
                 }
             case "image":
                 if !part.url.isEmpty {
@@ -608,14 +611,16 @@ public struct FeedDetailView: View {
                 }
             case "shareUrl":
                 if !part.url.isEmpty {
+                    let shareSourceID = "shareurl-\(detailSeed)-\(part.id)"
                     Button {
-                        appState.openRawLink(part.url)
+                        appState.openRawLink(part.url, title: part.title, transitionID: shareSourceID)
                     } label: {
                         Label(part.title.isEmpty ? part.url : part.title, systemImage: "link")
                             .font(.subheadline)
                             .padding(12)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .c001NestedSurface(cornerRadius: 14)
+                            .applyZoomSource(id: shareSourceID, in: zoomNamespace, cornerRadius: 14)
                     }
                     .buttonStyle(.plain)
                 }

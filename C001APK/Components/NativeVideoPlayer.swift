@@ -1074,62 +1074,72 @@ public struct NativeVideoPlayerSheet: View {
     }
 
     public var body: some View {
-        NavigationStack {
-            ZStack {
-                Color.black.ignoresSafeArea()
+        ZStack(alignment: .topTrailing) {
+            Color.black.ignoresSafeArea()
 
-                if let pvc = manager.playerViewController {
-                    NativeAVPlayerViewControllerRepresentable(controller: pvc)
-                        .ignoresSafeArea()
-                } else if let errorMessage = manager.errorMessage {
-                    VStack(spacing: 14) {
-                        Image(systemName: "exclamationmark.triangle")
-                            .font(.largeTitle)
-                            .foregroundStyle(.secondary)
-                        Text(errorMessage)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 24)
-                        HStack(spacing: 12) {
-                            Button("重试") {
-                                manager.retry()
-                            }
-                            .buttonStyle(.borderedProminent)
-
-                            Button("在浏览器中打开") {
-                                UIApplication.shared.open(presentation.url)
-                            }
-                            .buttonStyle(.bordered)
+            if let pvc = manager.playerViewController {
+                NativeAVPlayerViewControllerRepresentable(controller: pvc)
+                    .ignoresSafeArea()
+            } else if let errorMessage = manager.errorMessage {
+                VStack(spacing: 14) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.largeTitle)
+                        .foregroundStyle(.secondary)
+                    Text(errorMessage)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
+                    HStack(spacing: 12) {
+                        Button("重试") {
+                            manager.retry()
                         }
-                    }
-                } else {
-                    VStack(spacing: 12) {
-                        ProgressView()
-                            .tint(.white)
-                        Text("正在解析视频流…")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .navigationTitle(manager.resolvedTitle.isEmpty ? (presentation.title.isEmpty ? "视频播放" : presentation.title) : manager.resolvedTitle)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarColorScheme(.dark, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") {
-                        dismiss()
+                        .buttonStyle(.borderedProminent)
+
+                        Button("在浏览器中打开") {
+                            UIApplication.shared.open(presentation.url)
+                        }
+                        .buttonStyle(.bordered)
+
+                        Button("关闭") {
+                            dismiss()
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.secondary)
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VStack(spacing: 12) {
+                    ProgressView()
+                        .tint(.white)
+                    Text("正在解析视频流…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .task(id: presentation.id) {
-                manager.bind(appState: appState)
-                manager.load(presentation: presentation)
+
+            if manager.playerViewController == nil {
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(.white.opacity(0.18), in: Circle())
+                }
+                .padding(.top, 14)
+                .padding(.trailing, 16)
             }
-            .onDisappear {
-                manager.handleSheetDismissed()
-            }
+        }
+        .task(id: presentation.id) {
+            manager.bind(appState: appState)
+            manager.load(presentation: presentation)
+        }
+        .onDisappear {
+            manager.handleSheetDismissed()
         }
     }
 }
