@@ -2667,6 +2667,27 @@ public enum API: Sendable {
         return rows(from: json.data.array)
     }
 
+    public static func homeTabLinks() async throws -> [String: String] {
+        let json = try await client.get("/v6/main/init", ["t": String(Int(Date().timeIntervalSince1970))])
+        var map: [String: String] = [:]
+        func collect(from entity: JSON) {
+            let title = entity.title.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            let pageName = entity.page_name.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawURL = entity.url.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            let resolvedURL = !rawURL.isEmpty ? rawURL : (!pageName.isEmpty ? "#/page?url=\(pageName)&title=\(title)" : "")
+            if !title.isEmpty && !resolvedURL.isEmpty && map[title] == nil {
+                map[title] = resolvedURL
+            }
+            for sub in entity.entities.array {
+                collect(from: sub)
+            }
+        }
+        for card in json.data.array {
+            collect(from: card)
+        }
+        return map
+    }
+
     public static func discoverChannels() async throws -> [HomeSection] {
         let json = try await client.get("/v6/main/init", ["t": String(Int(Date().timeIntervalSince1970))])
         var channels: [HomeSection] = []

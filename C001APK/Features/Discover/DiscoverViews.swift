@@ -2086,29 +2086,52 @@ private enum CollectionFilterTab: String, CaseIterable, Identifiable, Hashable {
     }
 }
 
+private struct CollectionDynamicTab: Identifiable, Hashable {
+    let id: String
+    let title: String
+    let url: String?
+    let fallbackFilter: CollectionFilterTab?
+}
+
 public struct CollectionDetailView: View {
     public let collectionID: String
     public let initialTitle: String?
 
     @Environment(AppState.self) private var appState
     @State private var collection: CollectionItem?
-    @State private var rowsByTab: [CollectionFilterTab: [HomeFeedRow]] = [:]
-    @State private var serverTabURLByFilter: [CollectionFilterTab: String] = [:]
-    @State private var loadedTabs: Set<CollectionFilterTab> = []
-    @State private var loadingTabs: Set<CollectionFilterTab> = []
-    @State private var loadingMoreTabs: Set<CollectionFilterTab> = []
-    @State private var pageByTab: [CollectionFilterTab: Int] = [:]
-    @State private var hasMoreByTab: [CollectionFilterTab: Bool] = [:]
+    @State private var serverTabs: [CollectionDynamicTab] = []
+    @State private var rowsByTab: [String: [HomeFeedRow]] = [:]
+    @State private var loadedTabs: Set<String> = []
+    @State private var loadingTabs: Set<String> = []
+    @State private var loadingMoreTabs: Set<String> = []
+    @State private var pageByTab: [String: Int] = [:]
+    @State private var hasMoreByTab: [String: Bool] = [:]
     @State private var isTogglingFollow = false
     @State private var headerHeight: CGFloat = 96
     @State private var stripHeight: CGFloat = 52
     @State private var scrollOffset: CGFloat = 0
-    @State private var scrollOffsetByTab: [CollectionFilterTab: CGFloat] = [:]
-    @State private var selectedFilter: CollectionFilterTab = .all
-    @State private var scrolledFilter: CollectionFilterTab? = .all
+    @State private var scrollOffsetByTab: [String: CGFloat] = [:]
+    @State private var selectedTabID: String = CollectionFilterTab.all.rawValue
+    @State private var scrolledTabID: String? = CollectionFilterTab.all.rawValue
+
+    private static let defaultFallbackTabs: [CollectionDynamicTab] = CollectionFilterTab.allCases.map {
+        CollectionDynamicTab(id: $0.rawValue, title: $0.rawValue, url: nil, fallbackFilter: $0)
+    }
+
+    private var activeTabs: [CollectionDynamicTab] {
+        (!isLocalOnlyRoute && !serverTabs.isEmpty) ? serverTabs : Self.defaultFallbackTabs
+    }
+
+    private var selectedTabItem: CollectionDynamicTab {
+        activeTabs.first { $0.id == selectedTabID } ?? activeTabs[0]
+    }
+
+    private var allTabID: String {
+        activeTabs.first(where: { $0.fallbackFilter == .all || $0.title == "全部" })?.id ?? CollectionFilterTab.all.rawValue
+    }
 
     private var rows: [HomeFeedRow] {
-        rowsByTab[.all] ?? []
+        rowsByTab[allTabID] ?? rowsByTab[CollectionFilterTab.all.rawValue] ?? []
     }
 
     private var showCollapsedNavToolbar: Bool {
@@ -2219,21 +2242,25 @@ public struct CollectionDetailView: View {
             ZStack(alignment: .top) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 0) {
-                        ForEach(CollectionFilterTab.allCases) { tab in
-                            let tabHasServerRows = rowsByTab[tab] != nil
+                        ForEach(activeTabs) { tab in
+                            let isAllTab = (tab.id == allTabID || tab.fallbackFilter == .all || tab.title == "全部")
+                            let tabHasServerRows = rowsByTab[tab.id] != nil
                             let tabRows: [HomeFeedRow] = {
-                                if let direct = rowsByTab[tab] {
+                                if let direct = rowsByTab[tab.id] {
                                     return direct
                                 }
-                                if tab != .all, serverTabURLByFilter[tab] == nil {
+                                if isAllTab {
+                                    return rows
+                                }
+                                if tab.url == nil, let fallback = tab.fallbackFilter {
                                     return rows.filter { row in
                                         switch row {
                                         case .linkBar, .linkList, .columnTabs, .sectionTitle:
                                             return false
                                         case let .feed(feed):
-                                            return tab.matches(feed)
+                                            return fallback.matches(feed)
                                         case .app:
-                                            return tab == .apk
+                                            return fallback == .apk
                                         default:
                                             return false
                                         }
@@ -2242,18 +2269,19 @@ public struct CollectionDetailView: View {
                                 return []
                             }()
                             let filteredLocalOnly = localOnly.filter { entry in
-                                if tab == .all { return true }
-                                if let snap = entry.feed { return tab.matches(snap) }
-                                return tab == .feed
+                                if isAllTab { return true }
+                                guard let fallback = tab.fallbackFilter else { return false }
+                                if let snap = entry.feed { return fallback.matches(snap) }
+                                return fallback == .feed
                             }
-                            let isTabLoading = loadingTabs.contains(tab)
-                            let hasLoadedTab = loadedTabs.contains(tab) || (tab != .all && serverTabURLByFilter[tab] == nil && loadedTabs.contains(.all))
+                            let isTabLoading = loadingTabs.contains(tab.id)
+                            let hasLoadedTab = loadedTabs.contains(tab.id) || (!isAllTab && tab.url == nil && loadedTabs.contains(allTabID))
 
                             ScrollView {
                                 VStack(spacing: 0) {
                                     Color.clear
                                         .frame(height: max(0, topInsetHeight))
-                                        .id("col-top-\(tab.rawValue)")
+                                        .id("col-top-\(tab.id)")
 
                                     LazyVStack(alignment: .leading, spacing: 10) {
                                         if (!hasLoadedTab || isTabLoading) && tabRows.isEmpty && filteredLocalOnly.isEmpty {
@@ -2262,7 +2290,7 @@ public struct CollectionDetailView: View {
                                                 .padding(.vertical, 48)
                                         } else if tabRows.isEmpty && filteredLocalOnly.isEmpty {
                                             ContentUnavailableView(
-                                                tab == .all ? "暂无收藏内容" : "暂无\(tab.rawValue)内容",
+                                                isAllTab ? "暂无收藏内容" : "暂无\(tab.title)内容",
                                                 systemImage: "star"
                                             )
                                             .frame(maxWidth: .infinity, minHeight: 200)
@@ -2304,8 +2332,8 @@ public struct CollectionDetailView: View {
                                                 }
                                                 .onAppear {
                                                     if idx >= tabRows.count - 4 {
-                                                        let targetTab: CollectionFilterTab = tabHasServerRows ? tab : .all
-                                                        Task { await loadMore(for: targetTab) }
+                                                        let loadTabItem = tabHasServerRows ? tab : (activeTabs.first(where: { $0.id == allTabID }) ?? tab)
+                                                        Task { await loadMore(for: loadTabItem) }
                                                     }
                                                 }
                                             }
@@ -2318,14 +2346,14 @@ public struct CollectionDetailView: View {
                             .onScrollGeometryChange(for: CGFloat.self) { geo in
                                 geo.contentOffset.y + geo.contentInsets.top
                             } action: { _, newOffset in
-                                guard tab == selectedFilter else { return }
-                                scrollOffsetByTab[tab] = newOffset
+                                guard tab.id == selectedTabID else { return }
+                                scrollOffsetByTab[tab.id] = newOffset
                                 if abs(newOffset - scrollOffset) > 0.5 || (newOffset <= 0 && scrollOffset > 0) {
                                     scrollOffset = newOffset
                                 }
                             }
                             .refreshable {
-                                if tab == .all {
+                                if isAllTab {
                                     await reload()
                                 } else {
                                     await loadTab(tab, force: true)
@@ -2333,13 +2361,13 @@ public struct CollectionDetailView: View {
                             }
                             .containerRelativeFrame(.horizontal)
                             .frame(maxHeight: .infinity)
-                            .id(tab)
+                            .id(tab.id)
                         }
                     }
                     .scrollTargetLayout()
                 }
                 .scrollTargetBehavior(.paging)
-                .scrollPosition(id: $scrolledFilter)
+                .scrollPosition(id: $scrolledTabID)
                 .scrollClipDisabled()
 
                 PinnedEntityHeaderOverlay(
@@ -2426,33 +2454,36 @@ public struct CollectionDetailView: View {
                     }
                 } tabStrip: {
                     FloatingTabStrip(
-                        items: CollectionFilterTab.allCases,
-                        selection: selectedFilter,
-                        titleProvider: \.rawValue,
-                        onSelect: { selectedFilter = $0 },
+                        items: activeTabs,
+                        selection: selectedTabItem,
+                        titleProvider: \.title,
+                        onSelect: { selectedTabID = $0.id },
                         onReselect: { current in
                             withAnimation(.snappy) {
-                                proxy.scrollTo("col-top-\(current.rawValue)", anchor: .top)
+                                proxy.scrollTo("col-top-\(current.id)", anchor: .top)
                             }
                         }
                     )
                 }
             }
-            .onChange(of: scrolledFilter) { _, next in
-                if let next, next != selectedFilter {
-                    selectedFilter = next
+            .onChange(of: scrolledTabID) { _, next in
+                if let next, next != selectedTabID {
+                    selectedTabID = next
                     scrollOffset = scrollOffsetByTab[next] ?? 0
                 }
             }
-            .onChange(of: selectedFilter) { _, next in
-                if scrolledFilter != next {
+            .onChange(of: selectedTabID) { _, next in
+                if scrolledTabID != next {
                     withAnimation(.snappy(duration: 0.24)) {
-                        scrolledFilter = next
+                        scrolledTabID = next
                     }
                 }
                 scrollOffset = scrollOffsetByTab[next] ?? 0
-                if next != .all && !loadedTabs.contains(next) && !loadingTabs.contains(next) {
-                    Task { await loadTab(next, force: false) }
+                if let targetTab = activeTabs.first(where: { $0.id == next }),
+                   targetTab.id != allTabID,
+                   !loadedTabs.contains(targetTab.id),
+                   !loadingTabs.contains(targetTab.id) {
+                    Task { await loadTab(targetTab, force: false) }
                 }
             }
             .c001PageBackground()
@@ -2471,7 +2502,7 @@ public struct CollectionDetailView: View {
                             fallbackSystemImage: fallbackIcon,
                             fallbackTint: fallbackColor,
                             onTapAvatar: {
-                                withAnimation(.snappy) { proxy.scrollTo("col-top-\(selectedFilter.rawValue)", anchor: .top) }
+                                withAnimation(.snappy) { proxy.scrollTo("col-top-\(selectedTabID)", anchor: .top) }
                             },
                             onTapFollow: {
                                 Task { await toggleFollow(collection) }
@@ -2488,7 +2519,7 @@ public struct CollectionDetailView: View {
                             fallbackSystemImage: fallbackIcon,
                             fallbackTint: fallbackColor,
                             onTapAvatar: {
-                                withAnimation(.snappy) { proxy.scrollTo("col-top-\(selectedFilter.rawValue)", anchor: .top) }
+                                withAnimation(.snappy) { proxy.scrollTo("col-top-\(selectedTabID)", anchor: .top) }
                             },
                             onTapFollow: {}
                         )
@@ -2540,7 +2571,8 @@ public struct CollectionDetailView: View {
     }
 
     private func captureServerTabs(from items: [HomeFeedRow]) {
-        var discovered: [CollectionFilterTab: String] = serverTabURLByFilter
+        var discovered: [CollectionDynamicTab] = []
+        var seenTitles = Set<String>()
         for row in items {
             let sections: [HomeSection]
             switch row {
@@ -2550,35 +2582,47 @@ public struct CollectionDetailView: View {
                 continue
             }
             for sec in sections {
+                let title = sec.title.trimmingCharacters(in: .whitespacesAndNewlines)
                 let url = sec.url.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !url.isEmpty, let matched = Self.filterTab(forSectionTitle: sec.title) else { continue }
-                if discovered[matched] == nil {
-                    discovered[matched] = url
-                }
+                guard !title.isEmpty, seenTitles.insert(title).inserted else { continue }
+                let fallback = Self.filterTab(forSectionTitle: title)
+                let tabID = (fallback == .all || title == "全部") ? CollectionFilterTab.all.rawValue : "srv-\(title)-\(url)"
+                discovered.append(CollectionDynamicTab(id: tabID, title: title, url: url.isEmpty ? nil : url, fallbackFilter: fallback))
             }
         }
-        serverTabURLByFilter = discovered
+        if !discovered.isEmpty {
+            if !discovered.contains(where: { $0.fallbackFilter == .all || $0.title == "全部" }) {
+                discovered.insert(CollectionDynamicTab(id: CollectionFilterTab.all.rawValue, title: "全部", url: nil, fallbackFilter: .all), at: 0)
+            }
+            serverTabs = discovered
+            if !discovered.contains(where: { $0.id == selectedTabID }), let firstID = discovered.first?.id {
+                selectedTabID = firstID
+                scrolledTabID = firstID
+            }
+        }
     }
 
     private func reload() async {
         if isLocalOnlyRoute {
-            for t in CollectionFilterTab.allCases {
-                loadedTabs.insert(t)
-                hasMoreByTab[t] = false
+            for t in activeTabs {
+                loadedTabs.insert(t.id)
+                hasMoreByTab[t.id] = false
             }
             return
         }
-        loadingTabs.insert(.all)
+        let targetAllID = allTabID
+        loadingTabs.insert(targetAllID)
         defer {
-            loadingTabs.remove(.all)
-            loadedTabs.insert(.all)
+            loadingTabs.remove(targetAllID)
+            loadedTabs.insert(targetAllID)
         }
-        pageByTab[.all] = 1
+        pageByTab[targetAllID] = 1
         async let detailTask = try? API.collectionDetail(id: collectionID)
         async let itemsTask = (try? API.collectionItems(id: collectionID, page: 1)) ?? []
         var loadedCol = await detailTask
         let loadedItems = await itemsTask
         captureServerTabs(from: loadedItems)
+        let resolvedAllID = allTabID
         let cleanItems = Self.stripCategoryBars(from: loadedItems)
         if var fetched = loadedCol {
             if !fetched.isFollowed && (collection?.isFollowed == true || appState.isEntityKnownFollowed(kind: "collection", keys: [collectionID, fetched.id, fetched.title])) {
@@ -2589,67 +2633,70 @@ public struct CollectionDetailView: View {
         }
         withAnimation(.smooth(duration: 0.24)) {
             if let loadedCol { collection = loadedCol }
-            rowsByTab[.all] = cleanItems
+            rowsByTab[resolvedAllID] = cleanItems
         }
-        hasMoreByTab[.all] = !cleanItems.isEmpty
-        if selectedFilter != .all && serverTabURLByFilter[selectedFilter] != nil {
-            await loadTab(selectedFilter, force: true)
+        hasMoreByTab[resolvedAllID] = !cleanItems.isEmpty
+        loadedTabs.insert(resolvedAllID)
+        if let currentTab = activeTabs.first(where: { $0.id == selectedTabID }),
+           currentTab.id != resolvedAllID,
+           currentTab.url != nil {
+            await loadTab(currentTab, force: true)
         }
     }
 
-    private func loadTab(_ targetTab: CollectionFilterTab, force: Bool) async {
+    private func loadTab(_ targetTab: CollectionDynamicTab, force: Bool) async {
         guard !isLocalOnlyRoute else {
-            loadedTabs.insert(targetTab)
-            hasMoreByTab[targetTab] = false
+            loadedTabs.insert(targetTab.id)
+            hasMoreByTab[targetTab.id] = false
             return
         }
-        if targetTab == .all {
+        if targetTab.id == allTabID {
             await reload()
             return
         }
-        guard let tabURL = serverTabURLByFilter[targetTab], !tabURL.isEmpty else {
-            loadedTabs.insert(targetTab)
+        guard let tabURL = targetTab.url, !tabURL.isEmpty else {
+            loadedTabs.insert(targetTab.id)
             return
         }
-        if !force && (loadedTabs.contains(targetTab) || loadingTabs.contains(targetTab)) { return }
-        loadingTabs.insert(targetTab)
+        if !force && (loadedTabs.contains(targetTab.id) || loadingTabs.contains(targetTab.id)) { return }
+        loadingTabs.insert(targetTab.id)
         defer {
-            loadingTabs.remove(targetTab)
-            loadedTabs.insert(targetTab)
+            loadingTabs.remove(targetTab.id)
+            loadedTabs.insert(targetTab.id)
         }
-        pageByTab[targetTab] = 1
+        pageByTab[targetTab.id] = 1
         let fetched = (try? await API.linkFeed(link: tabURL, page: 1)) ?? []
         let clean = Self.stripCategoryBars(from: fetched)
         withAnimation(.smooth(duration: 0.24)) {
-            rowsByTab[targetTab] = clean
+            rowsByTab[targetTab.id] = clean
         }
-        hasMoreByTab[targetTab] = !clean.isEmpty
+        hasMoreByTab[targetTab.id] = !clean.isEmpty
     }
 
-    private func loadMore(for targetTab: CollectionFilterTab) async {
+    private func loadMore(for targetTab: CollectionDynamicTab) async {
         guard !isLocalOnlyRoute,
-              hasMoreByTab[targetTab] != false,
-              !loadingTabs.contains(targetTab),
-              !loadingMoreTabs.contains(targetTab) else { return }
-        loadingMoreTabs.insert(targetTab)
-        defer { loadingMoreTabs.remove(targetTab) }
-        let next = (pageByTab[targetTab] ?? 1) + 1
+              hasMoreByTab[targetTab.id] != false,
+              !loadingTabs.contains(targetTab.id),
+              !loadingMoreTabs.contains(targetTab.id) else { return }
+        loadingMoreTabs.insert(targetTab.id)
+        defer { loadingMoreTabs.remove(targetTab.id) }
+        let next = (pageByTab[targetTab.id] ?? 1) + 1
         let fetched: [HomeFeedRow]?
-        if targetTab == .all {
+        if targetTab.id == allTabID {
             fetched = try? await API.collectionItems(id: collectionID, page: next)
-        } else if let tabURL = serverTabURLByFilter[targetTab], !tabURL.isEmpty {
+        } else if let tabURL = targetTab.url, !tabURL.isEmpty {
             fetched = try? await API.linkFeed(link: tabURL, page: next)
         } else {
             fetched = nil
         }
         if let fetched {
             let clean = Self.stripCategoryBars(from: fetched)
-            let current = rowsByTab[targetTab] ?? []
+            let current = rowsByTab[targetTab.id] ?? []
             var seen = Set(current.map(\.id))
             let unique = clean.filter { seen.insert($0.id).inserted }
-            rowsByTab[targetTab] = current + unique
-            hasMoreByTab[targetTab] = !unique.isEmpty
-            if !unique.isEmpty { pageByTab[targetTab] = next }
+            rowsByTab[targetTab.id] = current + unique
+            hasMoreByTab[targetTab.id] = !unique.isEmpty
+            if !unique.isEmpty { pageByTab[targetTab.id] = next }
         }
     }
 
@@ -4256,7 +4303,11 @@ public struct PartitionHubView: View {
         case let .route(route):
             appState.push(route.withTransitionID(sourceID))
         case let .rawLink(link, title):
-            appState.openRawLink(link, title: title, transitionID: sourceID)
+            let resolvedURL = discoverChannels.first(where: {
+                let ct = $0.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                return !ct.isEmpty && (ct == item.title || ct == title || item.title.contains(ct))
+            })?.url ?? link
+            appState.openRawLink(resolvedURL.isEmpty ? link : resolvedURL, title: title, transitionID: sourceID)
         }
     }
 }

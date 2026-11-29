@@ -17,6 +17,8 @@ public final class HomeFeedViewModel {
 
     private var pageByTab: [HomeTabType: Int] = [:]
     private var sessionMarker = -1
+    private var dynamicURLByTab: [HomeTabType: String] = [:]
+    private var didLoadDynamicTabs = false
 
     public init() {}
 
@@ -73,9 +75,30 @@ public final class HomeFeedViewModel {
     }
 
     @discardableResult
+    private func loadDynamicTabsIfNeeded() async {
+        guard !didLoadDynamicTabs else { return }
+        didLoadDynamicTabs = true
+        guard let map = try? await API.homeTabLinks(), !map.isEmpty else { return }
+        var resolved: [HomeTabType: String] = [:]
+        for tab in HomeTabType.allCases where tab != .none {
+            if let url = map[tab.label], !url.isEmpty {
+                resolved[tab] = url
+            }
+        }
+        dynamicURLByTab = resolved
+    }
+
     private func fetch(tab: HomeTabType, page: Int, append: Bool, appState: AppState, expectedSession: Int) async -> Bool {
+        await loadDynamicTabsIfNeeded()
         do {
             let loaded: [HomeFeedRow]
+            if tab != .feed && tab != .follow && tab != .topic && tab != .product && tab != .none,
+               let dynamicURL = dynamicURLByTab[tab], !dynamicURL.isEmpty,
+               let dynamicRows = try? await API.linkFeed(link: dynamicURL, page: page),
+               !dynamicRows.isEmpty {
+                loaded = dynamicRows
+            } else {
+                switch tab {
             switch tab {
             case .feed:
                 loaded = try await API.homeFeed(page: page)
@@ -144,6 +167,7 @@ public final class HomeFeedViewModel {
                 loaded = try await API.pageFeed(pageName: API.followPageName, page: page)
             case .none:
                 loaded = []
+            }
             }
 
             guard expectedSession == appState.sessionVersion else { return false }
