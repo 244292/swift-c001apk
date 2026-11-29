@@ -2023,7 +2023,8 @@ private enum CollectionFilterTab: String, CaseIterable, Identifiable, Hashable {
     case all = "全部"
     case feed = "动态"
     case article = "图文"
-    case question = "问答"
+    case question = "提问"
+    case answer = "回答"
     case video = "视频"
     case comment = "评论"
     case rating = "点评"
@@ -2041,14 +2042,19 @@ private enum CollectionFilterTab: String, CaseIterable, Identifiable, Hashable {
         case .article:
             return feed.kind == .feedArticle || fType == "feedarticle" || feed.feedTypeName.contains("图文")
         case .question:
-            return feed.kind == .question || feed.kind == .answer
-                || fType == "question" || fType == "answer"
-                || fType.contains("question") || fType.contains("answer")
-                || !feed.questionID.isEmpty || !feed.questionTitle.isEmpty || feed.questionAnswerNum > 0
-                || feed.feedTypeName.contains("问答") || feed.feedTypeName.contains("提问") || feed.feedTypeName.contains("回答")
-                || feed.extraURL.lowercased().contains("/question/")
-                || feed.targetURL.lowercased().contains("/question/")
-                || feed.sourceFeed?.feedType.lowercased() == "question"
+            return (feed.kind == .question || fType == "question" || feed.questionAnswerNum > 0 || feed.feedTypeName.contains("提问"))
+                && feed.kind != .answer && fType != "answer" && !feed.feedTypeName.contains("回答")
+        case .answer:
+            return feed.kind == .answer
+                || fType == "answer"
+                || fType.contains("answer")
+                || feed.feedTypeName.contains("回答")
+                || (!CollectionFilterTab.question.matches(feed)
+                    && (!feed.questionID.isEmpty
+                        || !feed.questionTitle.isEmpty
+                        || feed.extraURL.lowercased().contains("/question/")
+                        || feed.targetURL.lowercased().contains("/question/")
+                        || feed.sourceFeed?.feedType.lowercased() == "question"))
         case .video:
             return feed.videoInfo != nil || fType == "video" || feed.feedTypeName.contains("视频")
         case .comment:
@@ -2069,6 +2075,7 @@ private enum CollectionFilterTab: String, CaseIterable, Identifiable, Hashable {
         case .feed:
             return !CollectionFilterTab.article.matches(feed)
                 && !CollectionFilterTab.question.matches(feed)
+                && !CollectionFilterTab.answer.matches(feed)
                 && !CollectionFilterTab.video.matches(feed)
                 && !CollectionFilterTab.comment.matches(feed)
                 && !CollectionFilterTab.rating.matches(feed)
@@ -2509,7 +2516,8 @@ public struct CollectionDetailView: View {
         }
         if title.contains("全部") { return .all }
         if title.contains("图文") { return .article }
-        if title.contains("问答") { return .question }
+        if title.contains("回答") { return .answer }
+        if title.contains("提问") || title.contains("问答") { return .question }
         if title.contains("视频") { return .video }
         if title.contains("点评") { return .rating }
         if title.contains("评论") { return .comment }
