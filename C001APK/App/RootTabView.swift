@@ -59,12 +59,10 @@ public struct RootTabView: View {
                 MediaViewerView(presentation: presentation)
                     .environment(\.zoomNamespace, appZoomNamespace)
             }
-            .fullScreenCover(item: $state.videoPlayer) { presentation in
-                FeedVideoPlayerSheet(url: presentation.url, title: presentation.title)
-                    .applyZoomTransition(sourceID: presentation.sourceID, in: appZoomNamespace)
-            }
 
             ComposeFloatingOverlayHost(composeMode: $state.composeMode)
+
+            FloatingVideoPlayerOverlay(presentation: $state.videoPlayer)
         }
         .overlay(alignment: .bottom) {
             if let toast = appState.toastMessage {

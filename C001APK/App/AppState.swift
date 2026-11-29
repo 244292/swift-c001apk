@@ -866,14 +866,23 @@ public final class AppState {
     public static func isSupportedVideoURL(_ raw: String) -> Bool {
         if isDirectVideoURL(raw) { return true }
         let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lower.hasPrefix("bilibili://video/") { return true }
         guard lower.hasPrefix("http://") || lower.hasPrefix("https://") else { return false }
         return lower.contains("bilibili.com/video/")
+            || lower.contains("bilibili.com/s/video/")
+            || lower.contains("bilibili.com/bangumi/play/")
+            || lower.contains("bilibili.com/festival/")
+            || lower.contains("bilibili.com/medialist/play/")
+            || lower.contains("player.bilibili.com")
             || lower.contains("b23.tv/")
+            || lower.contains("bili2233.cn/")
+            || lower.contains("acg.tv/")
             || lower.contains("video.weibo.com")
             || lower.contains("h5.video.weibo.com")
             || lower.contains("weibo.com/tv/")
             || lower.contains("m.weibo.cn/s/video")
             || lower.contains("miaopai.com/")
+            || (lower.contains("weibo.com") && (lower.contains("1034:") || lower.contains("fid=") || lower.contains("object_id=")))
     }
 
     // MARK: - Error & Captcha Handling
