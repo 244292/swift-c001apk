@@ -28,8 +28,37 @@ public enum API: Sendable {
         return sections
     }
 
+    private actor MainInitCache {
+        static let shared = MainInitCache()
+        private var cachedJSON: JSON?
+        private var cachedAt: Date = .distantPast
+        private var inFlight: Task<JSON, Error>?
+
+        func get(client: CoolapkClient) async throws -> JSON {
+            if let cachedJSON, Date().timeIntervalSince(cachedAt) < 60 {
+                return cachedJSON
+            }
+            if let inFlight {
+                return try await inFlight.value
+            }
+            let task = Task<JSON, Error> {
+                try await client.get("/v6/main/init", ["t": String(Int(Date().timeIntervalSince1970))])
+            }
+            inFlight = task
+            defer { inFlight = nil }
+            let json = try await task.value
+            cachedJSON = json
+            cachedAt = Date()
+            return json
+        }
+    }
+
+    private static func mainInitJSON() async throws -> JSON {
+        try await MainInitCache.shared.get(client: client)
+    }
+
     public static func hotSearchWords() async throws -> [String] {
-        let json = try await client.get("/v6/main/init", ["t": String(Int(Date().timeIntervalSince1970))])
+        let json = try await mainInitJSON()
         var words: [String] = []
         for card in json.data.array {
             if card.entityTemplate.string == "searchWordCard" || card.title.string.contains("热搜") {
@@ -2689,7 +2718,7 @@ public enum API: Sendable {
     }
 
     public static func homeTabChannels() async throws -> [ServerHomeTab] {
-        let json = try await client.get("/v6/main/init", ["t": String(Int(Date().timeIntervalSince1970))])
+        let json = try await mainInitJSON()
         var tabs: [ServerHomeTab] = []
         var seenTitles = Set<String>()
         func collect(from entity: JSON) {
@@ -2723,28 +2752,16 @@ public enum API: Sendable {
     }
 
     public static func homeTabLinks() async throws -> [String: String] {
-        let json = try await client.get("/v6/main/init", ["t": String(Int(Date().timeIntervalSince1970))])
+        let channels = try await homeTabChannels()
         var map: [String: String] = [:]
-        func collect(from entity: JSON) {
-            let title = entity.title.string.trimmingCharacters(in: .whitespacesAndNewlines)
-            let pageName = entity.page_name.string.trimmingCharacters(in: .whitespacesAndNewlines)
-            let rawURL = entity.url.string.trimmingCharacters(in: .whitespacesAndNewlines)
-            let resolvedURL = !rawURL.isEmpty ? rawURL : (!pageName.isEmpty ? "#/page?url=\(pageName)&title=\(title)" : "")
-            if !title.isEmpty && !resolvedURL.isEmpty && map[title] == nil {
-                map[title] = resolvedURL
-            }
-            for sub in entity.entities.array {
-                collect(from: sub)
-            }
-        }
-        for card in json.data.array {
-            collect(from: card)
+        for ch in channels where map[ch.title] == nil {
+            map[ch.title] = ch.url
         }
         return map
     }
 
     public static func discoverChannels() async throws -> [HomeSection] {
-        let json = try await client.get("/v6/main/init", ["t": String(Int(Date().timeIntervalSince1970))])
+        let json = try await mainInitJSON()
         var channels: [HomeSection] = []
         for card in json.data.array {
             for entity in card.entities.array {

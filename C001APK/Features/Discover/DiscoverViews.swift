@@ -577,7 +577,11 @@ public struct TopicDetailView: View {
             let unique = cleaned.filter { seen.insert($0.id).inserted }
             rowsByTab[tabItem.id] = current + unique
             hasMoreByTab[tabItem.id] = !unique.isEmpty
-            if !unique.isEmpty { pageByTab[tabItem.id] = next }
+            if unique.isEmpty {
+                appState.showToast("没有更多内容了")
+            } else {
+                pageByTab[tabItem.id] = next
+            }
         }
     }
 
@@ -1397,7 +1401,11 @@ public struct ProductDetailView: View {
             let unique = cleaned.filter { seen.insert($0.id).inserted }
             rowsByTab[tabID] = current + unique
             hasMoreByTab[tabID] = !unique.isEmpty
-            if !unique.isEmpty { pageByTab[tabID] = next }
+            if unique.isEmpty {
+                appState.showToast("没有更多内容了")
+            } else {
+                pageByTab[tabID] = next
+            }
         }
     }
 
@@ -1670,6 +1678,7 @@ public struct AppDetailView: View {
                     app = cached
                 }
             }
+            .animation(.easeInOut(duration: 0.18), value: showCollapsedNavToolbar)
             .task(id: appID) {
                 if app == nil, let cached = appState.cachedAppDetail(id: appID) {
                     app = cached
@@ -1916,6 +1925,7 @@ public struct DyhDetailView: View {
                     dyh = cached
                 }
             }
+            .animation(.easeInOut(duration: 0.18), value: showCollapsedNavToolbar)
             .task(id: dyhID) {
                 if dyh == nil, let cached = appState.cachedDyhDetail(id: dyhID) {
                     dyh = cached
@@ -2526,6 +2536,7 @@ public struct CollectionDetailView: View {
                     }
                 }
             }
+            .animation(.easeInOut(duration: 0.18), value: showCollapsedNavToolbar)
             .onAppear {
                 if !isLocalOnlyRoute, collection == nil, let cached = appState.cachedCollectionDetail(id: collectionID) {
                     collection = cached
@@ -2696,7 +2707,11 @@ public struct CollectionDetailView: View {
             let unique = clean.filter { seen.insert($0.id).inserted }
             rowsByTab[targetTab.id] = current + unique
             hasMoreByTab[targetTab.id] = !unique.isEmpty
-            if !unique.isEmpty { pageByTab[targetTab.id] = next }
+            if unique.isEmpty {
+                appState.showToast("没有更多内容了")
+            } else {
+                pageByTab[targetTab.id] = next
+            }
         }
     }
 
@@ -3289,7 +3304,11 @@ public struct PageFeedView: View {
             let unique = filtered.filter { seen.insert($0.id).inserted }
             rowsByTab[tabID] = current + unique
             hasMoreByTab[tabID] = !unique.isEmpty
-            if !unique.isEmpty { pageByTab[tabID] = next }
+            if unique.isEmpty {
+                appState.showToast("没有更多内容了")
+            } else {
+                pageByTab[tabID] = next
+            }
         }
     }
 

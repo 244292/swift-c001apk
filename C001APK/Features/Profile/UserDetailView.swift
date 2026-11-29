@@ -1013,7 +1013,11 @@ public struct UserDetailView: View {
                 followers.append(contentsOf: unique)
                 hasMoreByTab[.fans] = !unique.isEmpty
             }
-            if hasMoreByTab[targetTab] == true { pageByTab[targetTab] = next }
+            if hasMoreByTab[targetTab] == true {
+                pageByTab[targetTab] = next
+            } else {
+                appState.showToast("没有更多内容了")
+            }
         } catch {
             _ = await appState.handleAPIError(error, allowCaptchaPrompt: false)
         }
