@@ -936,17 +936,18 @@ public struct FeedVideoCardView: View {
         } label: {
             ZStack(alignment: .bottomTrailing) {
                 ZStack {
-                    if !video.coverURL.isEmpty {
-                        RemoteImageView(url: video.coverURL, maxPixelSize: 960, contentMode: .fill)
-                            .aspectRatio(16.0 / 9.0, contentMode: .fill)
-                            .frame(maxWidth: .infinity, maxHeight: 220)
-                            .clipped()
-                    } else {
-                        Rectangle()
-                            .fill(Color.black.opacity(0.82))
-                            .aspectRatio(16.0 / 9.0, contentMode: .fit)
-                            .frame(maxWidth: .infinity, maxHeight: 220)
-                    }
+                    Color.clear
+                        .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                        .frame(maxWidth: .infinity)
+                        .frame(maxHeight: 220)
+                        .overlay {
+                            if !video.coverURL.isEmpty {
+                                RemoteImageView(url: video.coverURL, maxPixelSize: 960, contentMode: .fill)
+                            } else {
+                                Rectangle().fill(Color.black.opacity(0.82))
+                            }
+                        }
+                        .clipped()
 
                     Circle()
                         .fill(.ultraThinMaterial)
@@ -980,19 +981,56 @@ public struct FeedVideoCardView: View {
         .buttonStyle(.plain)
         .sheet(isPresented: $showFullscreenPlayer) {
             if let streamURL = URL(string: video.url) {
-                NavigationStack {
-                    VideoPlayer(player: AVPlayer(url: streamURL))
+                FeedVideoPlayerSheet(url: streamURL, title: video.title)
+            }
+        }
+    }
+}
+
+private struct FeedVideoPlayerSheet: View {
+    let url: URL
+    let title: String
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var player: AVPlayer?
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let player {
+                    VideoPlayer(player: player)
                         .ignoresSafeArea()
-                        .navigationTitle(video.title.isEmpty ? "视频播放" : video.title)
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button("完成") {
-                                    showFullscreenPlayer = false
-                                }
-                            }
-                        }
+                } else {
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color.black)
                 }
+            }
+            .navigationTitle(title.isEmpty ? "视频播放" : title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") {
+                        dismiss()
+                    }
+                }
+            }
+            .onAppear {
+                if player == nil {
+                    let headers: [String: String] = [
+                        "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+                        "Referer": "https://www.coolapk.com/"
+                    ]
+                    let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+                    let item = AVPlayerItem(asset: asset)
+                    let avPlayer = AVPlayer(playerItem: item)
+                    player = avPlayer
+                    avPlayer.play()
+                }
+            }
+            .onDisappear {
+                player?.pause()
+                player = nil
             }
         }
     }
