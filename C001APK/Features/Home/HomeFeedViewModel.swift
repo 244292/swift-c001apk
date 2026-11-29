@@ -98,7 +98,6 @@ public final class HomeFeedViewModel {
                !dynamicRows.isEmpty {
                 loaded = dynamicRows
             } else {
-                switch tab {
             switch tab {
             case .feed:
                 loaded = try await API.homeFeed(page: page)
