@@ -60,9 +60,12 @@ public struct RootTabView: View {
                     .environment(\.zoomNamespace, appZoomNamespace)
             }
 
-            ComposeFloatingOverlayHost(composeMode: $state.composeMode)
+            .fullScreenCover(item: $state.videoPlayer) { presentation in
+                NativeVideoPlayerSheet(presentation: presentation)
+                    .applyZoomTransition(sourceID: presentation.sourceID, in: appZoomNamespace)
+            }
 
-            FloatingVideoPlayerOverlay(presentation: $state.videoPlayer)
+            ComposeFloatingOverlayHost(composeMode: $state.composeMode)
         }
         .overlay(alignment: .bottom) {
             if let toast = appState.toastMessage {

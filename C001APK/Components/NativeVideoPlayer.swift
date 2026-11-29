@@ -855,51 +855,46 @@ public enum VideoStreamResolver {
     }
 }
 
-// MARK: - Native SwiftUI Video Player Controller (Shared PiP + Fullscreen AVPlayer)
+// MARK: - Native iOS AVPlayerViewController & System PiP Manager
 
 @MainActor
 @Observable
-public final class InAppVideoPlayerController: NSObject {
-    public var player: AVPlayer?
+public final class NativePiPPlayerManager: NSObject, AVPlayerViewControllerDelegate {
+    public static let shared = NativePiPPlayerManager()
+
+    public var playerViewController: AVPlayerViewController?
     public var isResolving = false
-    public var isPlaying = false
-    public var isBuffering = false
-    public var isMuted = false {
-        didSet { player?.isMuted = isMuted }
-    }
-    public var playbackRate: Float = 1.0 {
-        didSet {
-            if isPlaying {
-                player?.rate = playbackRate
-            }
-        }
-    }
-    public var isAspectFill = false
-    public var currentTime: Double = 0
-    public var duration: Double = 0
     public var resolvedTitle: String = ""
     public var errorMessage: String?
-    public var isExpanded = false
-    public var isPiPSupported = AVPictureInPictureController.isPictureInPictureSupported()
+    public var isPiPActive = false
 
-    private var activeURL: URL?
+    private weak var appState: AppState?
+    private var activePresentation: VideoPlayerPresentation?
+    private var player: AVPlayer?
     private var statusObserver: NSKeyValueObservation?
-    private var timeControlObserver: NSKeyValueObservation?
-    private var timeObserverToken: Any?
-    private var endObserver: NSObjectProtocol?
     private var tempLocalFileURL: URL?
     private var loadTask: Task<Void, Never>?
-    private var pipController: AVPictureInPictureController?
 
-    public func load(url: URL, title: String) {
-        if activeURL == url, player != nil {
+    public func bind(appState: AppState) {
+        self.appState = appState
+    }
+
+    public func load(presentation: VideoPlayerPresentation) {
+        // If restoring the exact same video from system PiP, reuse existing AVPlayerViewController seamlessly
+        if activePresentation?.url == presentation.url,
+           let pvc = playerViewController,
+           player != nil {
+            activePresentation = presentation
+            if pvc.delegate == nil {
+                pvc.delegate = self
+            }
             return
         }
+
         cleanup()
-        activeURL = url
-        resolvedTitle = title
+        activePresentation = presentation
+        resolvedTitle = presentation.title
         isResolving = true
-        isExpanded = false // Default to floating Picture-in-Picture mode
         errorMessage = nil
 
         loadTask = Task { [weak self] in
@@ -908,7 +903,7 @@ public final class InAppVideoPlayerController: NSObject {
             try? AVAudioSession.sharedInstance().setActive(true)
 
             do {
-                let resolved = try await VideoStreamResolver.resolve(url: url)
+                let resolved = try await VideoStreamResolver.resolve(url: presentation.url)
                 guard !Task.isCancelled else { return }
                 if let t = resolved.title, !t.isEmpty {
                     self.resolvedTitle = t
@@ -924,47 +919,16 @@ public final class InAppVideoPlayerController: NSObject {
     }
 
     public func retry() {
-        guard let url = activeURL else { return }
-        let title = resolvedTitle
-        activeURL = nil
-        load(url: url, title: title)
+        guard let presentation = activePresentation else { return }
+        activePresentation = nil
+        load(presentation: presentation)
     }
 
-    public func togglePlayPause() {
-        guard let player else { return }
-        if isPlaying {
-            player.pause()
-        } else {
-            if duration > 0, currentTime >= duration - 0.3 {
-                player.seek(to: .zero)
-            }
-            player.play()
-            player.rate = playbackRate
+    public func handleSheetDismissed() {
+        // Keep player alive if iOS native PiP is active; otherwise tear down cleanly
+        if !isPiPActive {
+            cleanup()
         }
-    }
-
-    public func seek(to seconds: Double) {
-        guard let player else { return }
-        let clamped = max(0, min(seconds, max(duration, 0)))
-        let cmTime = CMTime(seconds: clamped, preferredTimescale: 600)
-        player.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero)
-        currentTime = clamped
-    }
-
-    public func skip(by delta: Double) {
-        seek(to: currentTime + delta)
-    }
-
-    public func attachPlayerLayer(_ layer: AVPlayerLayer) {
-        guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
-        if pipController?.playerLayer !== layer {
-            pipController = AVPictureInPictureController(playerLayer: layer)
-        }
-    }
-
-    public func startSystemPiP() {
-        guard let pipController, pipController.isPictureInPicturePossible else { return }
-        pipController.startPictureInPicture()
     }
 
     public func cleanup() {
@@ -972,23 +936,13 @@ public final class InAppVideoPlayerController: NSObject {
         loadTask = nil
         statusObserver?.invalidate()
         statusObserver = nil
-        timeControlObserver?.invalidate()
-        timeControlObserver = nil
-        if let token = timeObserverToken {
-            player?.removeTimeObserver(token)
-            timeObserverToken = nil
-        }
-        if let endObserver {
-            NotificationCenter.default.removeObserver(endObserver)
-            self.endObserver = nil
-        }
-        pipController = nil
         player?.pause()
         player = nil
-        isPlaying = false
-        isBuffering = false
-        currentTime = 0
-        duration = 0
+        playerViewController?.delegate = nil
+        playerViewController?.player = nil
+        playerViewController = nil
+        activePresentation = nil
+        isPiPActive = false
         if let tempLocalFileURL {
             try? FileManager.default.removeItem(at: tempLocalFileURL)
             self.tempLocalFileURL = nil
@@ -1008,86 +962,32 @@ public final class InAppVideoPlayerController: NSObject {
         statusObserver = item.observe(\.status, options: [.new]) { [weak self] observedItem, _ in
             guard let self else { return }
             Task { @MainActor in
-                switch observedItem.status {
-                case .readyToPlay:
-                    let secs = observedItem.duration.seconds
-                    if secs.isFinite && secs > 0 {
-                        self.duration = secs
-                    }
-                case .failed:
+                if observedItem.status == .failed {
                     if allowLocalFallback {
                         await self.downloadAndPlayLocally(streamURL: streamURL, headers: headers)
                     } else {
                         self.player = nil
+                        self.playerViewController = nil
                         self.errorMessage = observedItem.error?.localizedDescription ?? "视频无法播放"
                     }
-                default:
-                    break
                 }
             }
         }
 
         let avPlayer = AVPlayer(playerItem: item)
-        avPlayer.isMuted = isMuted
+        self.player = avPlayer
 
-        timeControlObserver?.invalidate()
-        timeControlObserver = avPlayer.observe(\.timeControlStatus, options: [.new]) { [weak self] p, _ in
-            guard let self else { return }
-            Task { @MainActor in
-                switch p.timeControlStatus {
-                case .playing:
-                    self.isPlaying = true
-                    self.isBuffering = false
-                case .waitingToPlayAtSpecifiedRate:
-                    self.isBuffering = true
-                case .paused:
-                    self.isPlaying = false
-                    self.isBuffering = false
-                @unknown default:
-                    break
-                }
-            }
-        }
+        let pvc = AVPlayerViewController()
+        pvc.player = avPlayer
+        pvc.showsPlaybackControls = true
+        pvc.allowsPictureInPicturePlayback = true
+        pvc.canStartPictureInPictureAutomaticallyFromInline = true
+        pvc.entersFullScreenWhenPlaybackBegins = false
+        pvc.exitsFullScreenWhenPlaybackEnds = false
+        pvc.delegate = self
+        self.playerViewController = pvc
 
-        if let token = timeObserverToken {
-            player?.removeTimeObserver(token)
-            timeObserverToken = nil
-        }
-        timeObserverToken = avPlayer.addPeriodicTimeObserver(
-            forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
-            queue: .main
-        ) { [weak self] cmTime in
-            guard let self else { return }
-            Task { @MainActor in
-                let t = cmTime.seconds
-                if t.isFinite {
-                    self.currentTime = t
-                }
-                if self.duration <= 0,
-                   let d = avPlayer.currentItem?.duration.seconds,
-                   d.isFinite && d > 0 {
-                    self.duration = d
-                }
-            }
-        }
-
-        if let endObserver {
-            NotificationCenter.default.removeObserver(endObserver)
-        }
-        endObserver = NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemDidPlayToEndTime,
-            object: item,
-            queue: .main
-        ) { [weak self] _ in
-            guard let self else { return }
-            Task { @MainActor in
-                self.isPlaying = false
-            }
-        }
-
-        player = avPlayer
         avPlayer.play()
-        avPlayer.rate = playbackRate
     }
 
     private func downloadAndPlayLocally(streamURL: URL, headers: [String: String]) async {
@@ -1109,569 +1009,127 @@ public final class InAppVideoPlayerController: NSObject {
         } catch {
             guard !Task.isCancelled else { return }
             player = nil
+            playerViewController = nil
             errorMessage = "视频加载失败（\(error.localizedDescription)）"
         }
     }
-}
 
-// MARK: - Native AVPlayerLayer Surface
+    // MARK: - AVPlayerViewControllerDelegate
 
-private final class NativePlayerContainerUIView: UIView {
-    override class var layerClass: AnyClass { AVPlayerLayer.self }
-
-    var playerLayer: AVPlayerLayer {
-        // swiftlint:disable:next force_cast
-        layer as! AVPlayerLayer
-    }
-}
-
-private struct NativeVideoSurface: UIViewRepresentable {
-    let player: AVPlayer?
-    let isAspectFill: Bool
-    let onLayerReady: (AVPlayerLayer) -> Void
-
-    func makeUIView(context: Context) -> NativePlayerContainerUIView {
-        let view = NativePlayerContainerUIView()
-        view.backgroundColor = .black
-        view.playerLayer.player = player
-        view.playerLayer.videoGravity = isAspectFill ? .resizeAspectFill : .resizeAspect
-        onLayerReady(view.playerLayer)
-        return view
+    public func playerViewControllerWillStartPictureInPicture(_ playerViewController: AVPlayerViewController) {
+        isPiPActive = true
     }
 
-    func updateUIView(_ uiView: NativePlayerContainerUIView, context: Context) {
-        if uiView.playerLayer.player !== player {
-            uiView.playerLayer.player = player
+    public func playerViewControllerDidStartPictureInPicture(_ playerViewController: AVPlayerViewController) {
+        isPiPActive = true
+        if appState?.videoPlayer != nil {
+            appState?.videoPlayer = nil
         }
-        let targetGravity: AVLayerVideoGravity = isAspectFill ? .resizeAspectFill : .resizeAspect
-        if uiView.playerLayer.videoGravity != targetGravity {
-            uiView.playerLayer.videoGravity = targetGravity
+    }
+
+    public func playerViewControllerDidStopPictureInPicture(_ playerViewController: AVPlayerViewController) {
+        isPiPActive = false
+        if appState?.videoPlayer == nil {
+            cleanup()
         }
-        onLayerReady(uiView.playerLayer)
+    }
+
+    public func playerViewController(
+        _ playerViewController: AVPlayerViewController,
+        restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void
+    ) {
+        if let activePresentation, let appState {
+            appState.videoPlayer = activePresentation
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                completionHandler(true)
+            }
+        } else {
+            completionHandler(false)
+        }
     }
 }
 
-// MARK: - Floating PiP + Expandable Full-Screen Native SwiftUI Player
+private struct NativeAVPlayerViewControllerRepresentable: UIViewControllerRepresentable {
+    let controller: AVPlayerViewController
 
-public struct FloatingVideoPlayerOverlay: View {
-    @Binding public var presentation: VideoPlayerPresentation?
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        controller
+    }
 
-    @State private var controller = InAppVideoPlayerController()
-    @State private var pipOffset: CGSize = .zero
-    @State private var dragTranslation: CGSize = .zero
-    @State private var showControls = true
-    @State private var hideControlsTask: Task<Void, Never>?
-    @State private var isScrubbing = false
-    @State private var scrubTime: Double = 0
+    func updateUIViewController(_ uiViewController: AVPlayerViewController, context: Context) {
+    }
+}
 
-    public init(presentation: Binding<VideoPlayerPresentation?>) {
-        self._presentation = presentation
+// MARK: - Pure Native Video Player Sheet (Seamless Zoom + System PiP)
+
+public struct NativeVideoPlayerSheet: View {
+    public let presentation: VideoPlayerPresentation
+
+    @Environment(AppState.self) private var appState
+    @Environment(\.dismiss) private var dismiss
+    @State private var manager = NativePiPPlayerManager.shared
+
+    public init(presentation: VideoPlayerPresentation) {
+        self.presentation = presentation
     }
 
     public var body: some View {
-        Group {
-            if let presentation {
-                GeometryReader { proxy in
-                    if controller.isExpanded {
-                        fullScreenPlayer(presentation: presentation, size: proxy.size)
-                            .transition(.opacity.combined(with: .scale(scale: 0.94)))
-                    } else {
-                        floatingPiPPlayer(presentation: presentation, proxy: proxy)
-                            .transition(.scale(scale: 0.85).combined(with: .opacity))
+        NavigationStack {
+            ZStack {
+                Color.black.ignoresSafeArea()
+
+                if let pvc = manager.playerViewController {
+                    NativeAVPlayerViewControllerRepresentable(controller: pvc)
+                        .ignoresSafeArea()
+                } else if let errorMessage = manager.errorMessage {
+                    VStack(spacing: 14) {
+                        Image(systemName: "exclamationmark.triangle")
+                            .font(.largeTitle)
+                            .foregroundStyle(.secondary)
+                        Text(errorMessage)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
+                        HStack(spacing: 12) {
+                            Button("重试") {
+                                manager.retry()
+                            }
+                            .buttonStyle(.borderedProminent)
+
+                            Button("在浏览器中打开") {
+                                UIApplication.shared.open(presentation.url)
+                            }
+                            .buttonStyle(.bordered)
+                        }
                     }
-                }
-                .animation(.spring(response: 0.34, dampingFraction: 0.86), value: controller.isExpanded)
-                .task(id: presentation.id) {
-                    controller.load(url: presentation.url, title: presentation.title)
-                    scheduleControlsAutoHide()
-                }
-                .onDisappear {
-                    hideControlsTask?.cancel()
-                    controller.cleanup()
-                }
-            }
-        }
-    }
-
-    // MARK: - Floating PiP Mode (Default)
-
-    @ViewBuilder
-    private func floatingPiPPlayer(presentation: VideoPlayerPresentation, proxy: GeometryProxy) -> some View {
-        let pipWidth: CGFloat = min(224, proxy.size.width * 0.56)
-        let pipHeight: CGFloat = pipWidth * 9.0 / 16.0
-        let safeTop = proxy.safeAreaInsets.top + 12
-        let safeBottom = proxy.safeAreaInsets.bottom + 76
-        let minX = -(proxy.size.width - pipWidth - 28)
-        let maxX: CGFloat = 0
-        let minY = -(proxy.size.height - pipHeight - safeTop - safeBottom)
-        let maxY: CGFloat = 0
-
-        let clampedX = min(maxX, max(minX, pipOffset.width + dragTranslation.width))
-        let clampedY = min(maxY, max(minY, pipOffset.height + dragTranslation.height))
-
-        ZStack {
-            Color.black
-
-            if let player = controller.player {
-                NativeVideoSurface(
-                    player: player,
-                    isAspectFill: true,
-                    onLayerReady: { controller.attachPlayerLayer($0) }
-                )
-            }
-
-            if controller.isResolving || controller.isBuffering {
-                ZStack {
-                    Color.black.opacity(0.35)
-                    VStack(spacing: 6) {
+                } else {
+                    VStack(spacing: 12) {
                         ProgressView()
                             .tint(.white)
-                        if controller.isResolving {
-                            Text("正在解析…")
-                                .font(.caption2.weight(.medium))
-                                .foregroundStyle(.white.opacity(0.9))
-                        }
-                    }
-                }
-            } else if let errorMessage = controller.errorMessage {
-                VStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.subheadline)
-                        .foregroundStyle(.yellow)
-                    Text(errorMessage)
-                        .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.9))
-                        .lineLimit(2)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 8)
-                    HStack(spacing: 8) {
-                        Button("重试") {
-                            controller.retry()
-                        }
-                        .font(.caption2.weight(.semibold))
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.mini)
-
-                        Button("浏览器") {
-                            UIApplication.shared.open(presentation.url)
-                        }
-                        .font(.caption2.weight(.semibold))
-                        .buttonStyle(.bordered)
-                        .tint(.white)
-                        .controlSize(.mini)
-                    }
-                }
-                .padding(8)
-            }
-
-            if showControls && controller.errorMessage == nil {
-                VStack {
-                    HStack {
-                        Button {
-                            closePlayer()
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 26, height: 26)
-                                .background(.black.opacity(0.58), in: Circle())
-                        }
-
-                        Spacer()
-
-                        Button {
-                            withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
-                                controller.isExpanded = true
-                                showControls = true
-                                scheduleControlsAutoHide()
-                            }
-                        } label: {
-                            Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 26, height: 26)
-                                .background(.black.opacity(0.58), in: Circle())
-                        }
-                    }
-                    .padding(7)
-
-                    Spacer()
-
-                    if !controller.isResolving {
-                        HStack {
-                            Button {
-                                controller.togglePlayPause()
-                                scheduleControlsAutoHide()
-                            } label: {
-                                Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
-                                    .font(.caption.weight(.bold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 28, height: 28)
-                                    .background(.black.opacity(0.58), in: Circle())
-                            }
-
-                            Spacer()
-
-                            if controller.duration > 0 {
-                                Text(formatTime(controller.currentTime))
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(.white.opacity(0.92))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(.black.opacity(0.52), in: Capsule())
-                            }
-                        }
-                        .padding(7)
-                    }
-                }
-                .transition(.opacity)
-            }
-        }
-        .frame(width: pipWidth, height: pipHeight)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(.white.opacity(0.22), lineWidth: 0.8)
-        }
-        .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-        .padding(.trailing, 14)
-        .padding(.bottom, safeBottom)
-        .offset(x: clampedX, y: clampedY)
-        .onTapGesture(count: 2) {
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
-                controller.isExpanded = true
-                showControls = true
-                scheduleControlsAutoHide()
-            }
-        }
-        .onTapGesture {
-            withAnimation(.easeInOut(duration: 0.18)) {
-                showControls.toggle()
-            }
-            if showControls {
-                scheduleControlsAutoHide()
-            }
-        }
-        .gesture(
-            DragGesture()
-                .onChanged { value in
-                    dragTranslation = value.translation
-                }
-                .onEnded { value in
-                    let targetX = pipOffset.width + value.translation.width
-                    let targetY = pipOffset.height + value.translation.height
-                    let snapX: CGFloat = targetX < minX / 2 ? minX : maxX
-                    let snapY: CGFloat = targetY < minY / 2 ? minY : maxY
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
-                        pipOffset = CGSize(width: snapX, height: snapY)
-                        dragTranslation = .zero
-                    }
-                }
-        )
-    }
-
-    // MARK: - Full-Screen Native SwiftUI Player
-
-    @ViewBuilder
-    private func fullScreenPlayer(presentation: VideoPlayerPresentation, size: CGSize) -> some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-
-            if let player = controller.player {
-                NativeVideoSurface(
-                    player: player,
-                    isAspectFill: controller.isAspectFill,
-                    onLayerReady: { controller.attachPlayerLayer($0) }
-                )
-                .ignoresSafeArea()
-            }
-
-            if controller.isResolving || controller.isBuffering {
-                VStack(spacing: 12) {
-                    ProgressView()
-                        .tint(.white)
-                        .controlSize(.large)
-                    if controller.isResolving {
                         Text("正在解析视频流…")
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.85))
-                    }
-                }
-            } else if let errorMessage = controller.errorMessage {
-                VStack(spacing: 14) {
-                    Image(systemName: "exclamationmark.triangle")
-                        .font(.largeTitle)
-                        .foregroundStyle(.yellow)
-                    Text(errorMessage)
-                        .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.85))
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 28)
-                    HStack(spacing: 12) {
-                        Button("重试") {
-                            controller.retry()
-                        }
-                        .buttonStyle(.borderedProminent)
-
-                        Button("在浏览器中打开") {
-                            UIApplication.shared.open(presentation.url)
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(.white)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
             }
-
-            // Tap surface to toggle controls
-            Color.clear
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        showControls.toggle()
+            .navigationTitle(manager.resolvedTitle.isEmpty ? (presentation.title.isEmpty ? "视频播放" : presentation.title) : manager.resolvedTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") {
+                        dismiss()
                     }
-                    if showControls {
-                        scheduleControlsAutoHide()
-                    }
-                }
-
-            if showControls {
-                VStack(spacing: 0) {
-                    // Top bar
-                    HStack(spacing: 12) {
-                        Button {
-                            withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
-                                controller.isExpanded = false
-                                showControls = true
-                                scheduleControlsAutoHide()
-                            }
-                        } label: {
-                            Image(systemName: "pip.enter")
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .frame(width: 36, height: 36)
-                                .background(.white.opacity(0.14), in: Circle())
-                        }
-
-                        Text(controller.resolvedTitle.isEmpty ? (presentation.title.isEmpty ? "视频播放" : presentation.title) : controller.resolvedTitle)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-
-                        Spacer()
-
-                        if controller.isPiPSupported {
-                            Button {
-                                controller.startSystemPiP()
-                            } label: {
-                                Image(systemName: "rectangle.inset.bottomright.filled")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 36, height: 36)
-                                    .background(.white.opacity(0.14), in: Circle())
-                            }
-                        }
-
-                        Button {
-                            controller.isAspectFill.toggle()
-                            scheduleControlsAutoHide()
-                        } label: {
-                            Image(systemName: controller.isAspectFill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .frame(width: 36, height: 36)
-                                .background(.white.opacity(0.14), in: Circle())
-                        }
-
-                        Button {
-                            controller.isMuted.toggle()
-                            scheduleControlsAutoHide()
-                        } label: {
-                            Image(systemName: controller.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .frame(width: 36, height: 36)
-                                .background(.white.opacity(0.14), in: Circle())
-                        }
-
-                        Button {
-                            closePlayer()
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.body.weight(.bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 36, height: 36)
-                                .background(.white.opacity(0.18), in: Circle())
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 10)
-                    .padding(.bottom, 16)
-                    .background(
-                        LinearGradient(
-                            colors: [.black.opacity(0.75), .clear],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-
-                    Spacer()
-
-                    // Center transport controls
-                    if controller.player != nil && controller.errorMessage == nil {
-                        HStack(spacing: 40) {
-                            Button {
-                                controller.skip(by: -10)
-                                scheduleControlsAutoHide()
-                            } label: {
-                                Image(systemName: "gobackward.10")
-                                    .font(.title2.weight(.semibold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 48, height: 48)
-                                    .background(.black.opacity(0.45), in: Circle())
-                            }
-
-                            Button {
-                                controller.togglePlayPause()
-                                scheduleControlsAutoHide()
-                            } label: {
-                                Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
-                                    .font(.title.weight(.bold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 64, height: 64)
-                                    .background(.black.opacity(0.55), in: Circle())
-                            }
-
-                            Button {
-                                controller.skip(by: 10)
-                                scheduleControlsAutoHide()
-                            } label: {
-                                Image(systemName: "goforward.10")
-                                    .font(.title2.weight(.semibold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 48, height: 48)
-                                    .background(.black.opacity(0.45), in: Circle())
-                            }
-                        }
-                    }
-
-                    Spacer()
-
-                    // Bottom seek bar + speed menu
-                    if controller.player != nil && controller.errorMessage == nil {
-                        VStack(spacing: 10) {
-                            HStack(spacing: 10) {
-                                Text(formatTime(isScrubbing ? scrubTime : controller.currentTime))
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.white.opacity(0.92))
-                                    .frame(width: 48, alignment: .leading)
-
-                                Slider(
-                                    value: Binding(
-                                        get: { isScrubbing ? scrubTime : controller.currentTime },
-                                        set: { newVal in
-                                            scrubTime = newVal
-                                        }
-                                    ),
-                                    in: 0...max(controller.duration, 1),
-                                    onEditingChanged: { editing in
-                                        isScrubbing = editing
-                                        if !editing {
-                                            controller.seek(to: scrubTime)
-                                            scheduleControlsAutoHide()
-                                        } else {
-                                            hideControlsTask?.cancel()
-                                        }
-                                    }
-                                )
-                                .tint(.white)
-
-                                Text(formatTime(controller.duration))
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.white.opacity(0.75))
-                                    .frame(width: 48, alignment: .trailing)
-
-                                Menu {
-                                    ForEach([Float(0.5), 1.0, 1.25, 1.5, 2.0], id: \.self) { rate in
-                                        Button {
-                                            controller.playbackRate = rate
-                                            scheduleControlsAutoHide()
-                                        } label: {
-                                            HStack {
-                                                Text(rate == 1.0 ? "1.0x" : String(format: "%.2gx", rate))
-                                                if controller.playbackRate == rate {
-                                                    Image(systemName: "checkmark")
-                                                }
-                                            }
-                                        }
-                                    }
-                                } label: {
-                                    Text(controller.playbackRate == 1.0 ? "倍速" : String(format: "%.2gx", controller.playbackRate))
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .background(.white.opacity(0.16), in: Capsule())
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 14)
-                        .padding(.bottom, 16)
-                        .background(
-                            LinearGradient(
-                                colors: [.clear, .black.opacity(0.78)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                    }
-                }
-                .transition(.opacity)
-            }
-        }
-        .gesture(
-            DragGesture(minimumDistance: 32)
-                .onEnded { value in
-                    if value.translation.height > 90 && abs(value.translation.width) < 80 {
-                        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
-                            controller.isExpanded = false
-                            showControls = true
-                            scheduleControlsAutoHide()
-                        }
-                    }
-                }
-        )
-    }
-
-    private func closePlayer() {
-        hideControlsTask?.cancel()
-        controller.cleanup()
-        presentation = nil
-    }
-
-    private func scheduleControlsAutoHide() {
-        hideControlsTask?.cancel()
-        hideControlsTask = Task {
-            try? await Task.sleep(for: .seconds(3.5))
-            guard !Task.isCancelled else { return }
-            if controller.isPlaying && !isScrubbing {
-                withAnimation(.easeOut(duration: 0.22)) {
-                    showControls = false
                 }
             }
+            .task(id: presentation.id) {
+                manager.bind(appState: appState)
+                manager.load(presentation: presentation)
+            }
+            .onDisappear {
+                manager.handleSheetDismissed()
+            }
         }
-    }
-
-    private func formatTime(_ seconds: Double) -> String {
-        guard seconds.isFinite && seconds >= 0 else { return "00:00" }
-        let total = Int(seconds)
-        let hours = total / 3600
-        let mins = (total % 3600) / 60
-        let secs = total % 60
-        if hours > 0 {
-            return String(format: "%d:%02d:%02d", hours, mins, secs)
-        }
-        return String(format: "%02d:%02d", mins, secs)
     }
 }

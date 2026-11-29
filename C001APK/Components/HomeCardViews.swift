@@ -845,28 +845,26 @@ struct LinkBarRowView: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            GlassEffectContainer(spacing: 8) {
-                HStack(spacing: 8) {
-                    ForEach(sections) { item in
-                        let sourceID = "linkbar-\(transitionSeed)-\(item.id)"
-                        Button {
-                            let target = item.url.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if !target.isEmpty {
-                                appState.openRawLink(target, title: item.title, transitionID: sourceID)
-                            } else if !item.title.isEmpty {
-                                appState.openSearch(query: TopicItem.cleanTitle(item.title))
-                            }
-                        } label: {
-                            Text(item.title)
-                                .font(.subheadline)
-                                .padding(.horizontal, 13)
-                                .padding(.vertical, 7)
-                                .contentShape(Capsule())
-                                .glassEffect(.regular.interactive(), in: .capsule)
-                                .applyZoomCapsuleSource(id: sourceID, in: zoomNamespace)
+            HStack(spacing: 8) {
+                ForEach(Array(sections.enumerated()), id: \.offset) { idx, item in
+                    let sourceID = "linkbar-\(transitionSeed)-\(idx)"
+                    Button {
+                        let target = item.url.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !target.isEmpty {
+                            appState.openRawLink(target, title: item.title, transitionID: sourceID)
+                        } else if !item.title.isEmpty {
+                            appState.openSearch(query: TopicItem.cleanTitle(item.title))
                         }
-                        .buttonStyle(.plain)
+                    } label: {
+                        Text(item.title)
+                            .font(.subheadline)
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 7)
+                            .contentShape(Capsule())
+                            .glassEffect(.regular.interactive(), in: .capsule)
+                            .applyZoomSource(id: sourceID, in: zoomNamespace, cornerRadius: 16)
                     }
+                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 14)
