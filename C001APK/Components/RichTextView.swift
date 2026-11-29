@@ -346,12 +346,10 @@ public struct RichTextView: UIViewRepresentable {
             _ textView: UITextView,
             menuConfigurationFor textItem: UITextItem,
             defaultMenu: UIMenu
-        ) -> UITextView.MenuConfiguration? {
+        ) -> UITextItem.MenuConfiguration? {
             if case let .link(url) = textItem.content {
                 let rect = rectForRange(textItem.range, in: textView)
-                return UITextView.MenuConfiguration(preview: .default) { [weak self] _ in
-                    self?.makeLinkMenu(for: url, rect: rect) ?? defaultMenu
-                }
+                return UITextItem.MenuConfiguration(preview: .default, menu: makeLinkMenu(for: url, rect: rect))
             }
             return nil
         }
