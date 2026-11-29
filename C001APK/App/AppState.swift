@@ -49,6 +49,7 @@ public final class AppState {
     public var showOnboarding = false
     public var composeMode: ComposeMode?
     public var mediaViewer: MediaViewerPresentation?
+    public var videoPlayer: VideoPlayerPresentation?
     public var activeCaptchaRequest: CaptchaSessionRequest?
     private var captchaContinuations: [CheckedContinuation<String?, Never>] = []
 
@@ -736,6 +737,10 @@ public final class AppState {
             openRawLink(child.url, title: child.title, transitionID: transitionID)
             return
         }
+        if case let .web(url, _) = route, Self.isSupportedVideoURL(url.absoluteString) {
+            openVideo(url: url, title: title ?? "", sourceID: transitionID)
+            return
+        }
         if case let .web(url, _) = route, settings.openInBrowser {
             UIApplication.shared.open(url)
             return
@@ -840,6 +845,34 @@ public final class AppState {
     public func openMedia(_ items: [FeedMedia], at index: Int, sourcePrefix: String? = nil) {
         guard !items.isEmpty else { return }
         mediaViewer = MediaViewerPresentation(items: items, initialIndex: index, sourcePrefix: sourcePrefix)
+    }
+
+    public func openVideo(url: URL, title: String = "", sourceID: String? = nil) {
+        videoPlayer = VideoPlayerPresentation(url: url, title: title, sourceID: sourceID)
+    }
+
+    public static func isDirectVideoURL(_ raw: String) -> Bool {
+        let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard lower.hasPrefix("http://") || lower.hasPrefix("https://") else { return false }
+        return lower.contains(".mp4")
+            || lower.contains(".m3u8")
+            || lower.contains(".mov")
+            || lower.contains("video-qc.coolapk.com")
+            || lower.contains("video.coolapk.com")
+            || lower.contains("f.video.weibocdn.com")
+            || lower.contains("mime=video")
+    }
+
+    public static func isSupportedVideoURL(_ raw: String) -> Bool {
+        if isDirectVideoURL(raw) { return true }
+        let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard lower.hasPrefix("http://") || lower.hasPrefix("https://") else { return false }
+        return lower.contains("bilibili.com/video/")
+            || lower.contains("b23.tv/")
+            || lower.contains("video.weibo.com")
+            || lower.contains("h5.video.weibo.com")
+            || lower.contains("weibo.com/tv/show")
+            || lower.contains("m.weibo.cn/s/video")
     }
 
     // MARK: - Error & Captcha Handling

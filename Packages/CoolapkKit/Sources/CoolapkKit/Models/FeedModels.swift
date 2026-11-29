@@ -581,6 +581,17 @@ public struct FeedVideoInfo: Hashable, Sendable, Codable {
             || !json.videoUrl.string.isEmpty
             || !videoInfo.url.string.isEmpty
 
+        let directExtraVideo = [json.extra_url.string, json.media_url.string, mediaInfo.url.string, extraData.url.string]
+            .first { candidate in
+                let lower = candidate.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                return lower.contains(".mp4") || lower.contains(".m3u8") || lower.contains(".mov")
+                    || lower.contains("video-qc.coolapk.com") || lower.contains("video.coolapk.com")
+                    || lower.contains("f.video.weibocdn.com") || lower.contains("video.weibo.com")
+                    || lower.contains("h5.video.weibo.com") || lower.contains("weibo.com/tv/show")
+                    || lower.contains("m.weibo.cn/s/video") || lower.contains("bilibili.com/video/")
+                    || lower.contains("b23.tv/")
+            } ?? ""
+
         var rawVideoURL = [
             json.video_url.string,
             json.videoUrl.string,
@@ -592,7 +603,8 @@ public struct FeedVideoInfo: Hashable, Sendable, Codable {
             extraData.video_url.string,
             extraData.videoUrl.string,
             isVideoContext ? json.media_url.string : "",
-            isVideoContext ? mediaInfo.url.string : ""
+            isVideoContext ? mediaInfo.url.string : "",
+            directExtraVideo
         ].first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? ""
 
         if rawVideoURL.isEmpty {
@@ -616,9 +628,15 @@ public struct FeedVideoInfo: Hashable, Sendable, Codable {
         let isPlayableStream = lower.contains(".mp4")
             || lower.contains(".m3u8")
             || lower.contains(".mov")
+            || lower.contains("video-qc.coolapk.com")
+            || lower.contains("video.coolapk.com")
+            || lower.contains("mime=video")
             || lower.contains("video")
         let isKnownVideoSite = lower.contains("bilibili.com")
             || lower.contains("b23.tv")
+            || lower.contains("weibo.com")
+            || lower.contains("weibo.cn")
+            || lower.contains("weibocdn.com")
             || lower.contains("douyin.com")
             || lower.contains("youtu.be")
             || lower.contains("youtube.com")

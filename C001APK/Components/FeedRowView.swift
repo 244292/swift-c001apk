@@ -920,18 +920,21 @@ public struct FeedVideoCardView: View {
     public let video: FeedVideoInfo
 
     @Environment(AppState.self) private var appState
-    @State private var showFullscreenPlayer = false
+    @Environment(\.zoomNamespace) private var zoomNamespace
+    @State private var transitionSeed = UUID().uuidString
 
     public init(video: FeedVideoInfo) {
         self.video = video
     }
 
     public var body: some View {
-        Button {
-            if video.isExternalPage {
-                appState.openRawLink(video.url, title: video.title)
+        let sourceID = "video-\(transitionSeed)"
+        return Button {
+            if (!video.isExternalPage || AppState.isSupportedVideoURL(video.url)),
+               let streamURL = URL(string: video.url) {
+                appState.openVideo(url: streamURL, title: video.title, sourceID: sourceID)
             } else {
-                showFullscreenPlayer = true
+                appState.openRawLink(video.url, title: video.title, transitionID: sourceID)
             }
         } label: {
             ZStack(alignment: .bottomTrailing) {
@@ -977,36 +980,62 @@ public struct FeedVideoCardView: View {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
             }
+            .applyZoomSource(id: sourceID, in: zoomNamespace, cornerRadius: 16)
         }
         .buttonStyle(.plain)
-        .sheet(isPresented: $showFullscreenPlayer) {
-            if let streamURL = URL(string: video.url) {
-                FeedVideoPlayerSheet(url: streamURL, title: video.title)
-            }
-        }
     }
 }
 
-private struct FeedVideoPlayerSheet: View {
-    let url: URL
-    let title: String
+public struct FeedVideoPlayerSheet: View {
+    public let url: URL
+    public let title: String
 
     @Environment(\.dismiss) private var dismiss
     @State private var player: AVPlayer?
+    @State private var statusObserver: NSKeyValueObservation?
+    @State private var isResolving = true
+    @State private var resolvedTitle: String = ""
+    @State private var errorMessage: String?
+    @State private var tempLocalFileURL: URL?
 
-    var body: some View {
+    public init(url: URL, title: String = "") {
+        self.url = url
+        self.title = title
+    }
+
+    public var body: some View {
         NavigationStack {
-            Group {
+            ZStack {
+                Color.black.ignoresSafeArea()
                 if let player {
                     VideoPlayer(player: player)
                         .ignoresSafeArea()
+                } else if let errorMessage {
+                    VStack(spacing: 14) {
+                        Image(systemName: "exclamationmark.triangle")
+                            .font(.largeTitle)
+                            .foregroundStyle(.secondary)
+                        Text(errorMessage)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
+                        Button("在浏览器中打开") {
+                            UIApplication.shared.open(url)
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
                 } else {
-                    ProgressView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Color.black)
+                    VStack(spacing: 12) {
+                        ProgressView()
+                            .tint(.white)
+                        Text("正在解析视频流…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
-            .navigationTitle(title.isEmpty ? "视频播放" : title)
+            .navigationTitle(resolvedTitle.isEmpty ? (title.isEmpty ? "视频播放" : title) : resolvedTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -1015,23 +1044,260 @@ private struct FeedVideoPlayerSheet: View {
                     }
                 }
             }
-            .onAppear {
-                if player == nil {
-                    let headers: [String: String] = [
-                        "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
-                        "Referer": "https://www.coolapk.com/"
-                    ]
-                    let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
-                    let item = AVPlayerItem(asset: asset)
-                    let avPlayer = AVPlayer(playerItem: item)
-                    player = avPlayer
-                    avPlayer.play()
-                }
+            .task(id: url) {
+                await prepareAndPlay()
             }
             .onDisappear {
+                statusObserver?.invalidate()
+                statusObserver = nil
                 player?.pause()
                 player = nil
+                if let tempLocalFileURL {
+                    try? FileManager.default.removeItem(at: tempLocalFileURL)
+                    self.tempLocalFileURL = nil
+                }
             }
         }
+    }
+
+    private func prepareAndPlay() async {
+        isResolving = true
+        errorMessage = nil
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        try? AVAudioSession.sharedInstance().setActive(true)
+
+        do {
+            let resolved = try await VideoStreamResolver.resolve(url: url)
+            guard !Task.isCancelled else { return }
+            if let t = resolved.title, !t.isEmpty {
+                resolvedTitle = t
+            }
+            startPlayer(streamURL: resolved.streamURL, headers: resolved.headers, allowLocalFallback: true)
+            isResolving = false
+        } catch {
+            guard !Task.isCancelled else { return }
+            isResolving = false
+            errorMessage = "视频解析失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func startPlayer(streamURL: URL, headers: [String: String], allowLocalFallback: Bool) {
+        let asset: AVURLAsset
+        if headers.isEmpty {
+            asset = AVURLAsset(url: streamURL)
+        } else {
+            asset = AVURLAsset(url: streamURL, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+        }
+        let item = AVPlayerItem(asset: asset)
+        statusObserver?.invalidate()
+        statusObserver = item.observe(\.status, options: [.new]) { observedItem, _ in
+            if observedItem.status == .failed {
+                Task { @MainActor in
+                    if allowLocalFallback {
+                        await downloadAndPlayLocally(streamURL: streamURL, headers: headers)
+                    } else {
+                        player = nil
+                        errorMessage = observedItem.error?.localizedDescription ?? "视频无法播放"
+                    }
+                }
+            }
+        }
+        let avPlayer = AVPlayer(playerItem: item)
+        player = avPlayer
+        avPlayer.play()
+    }
+
+    private func downloadAndPlayLocally(streamURL: URL, headers: [String: String]) async {
+        do {
+            var request = URLRequest(url: streamURL)
+            request.timeoutInterval = 25
+            for (k, v) in headers {
+                request.setValue(v, forHTTPHeaderField: k)
+            }
+            let (dataURL, response) = try await URLSession.shared.download(for: request)
+            guard !Task.isCancelled else { return }
+            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                throw URLError(.badServerResponse)
+            }
+            let dest = FileManager.default.temporaryDirectory.appendingPathComponent("c001vid-\(UUID().uuidString).mp4")
+            try FileManager.default.moveItem(at: dataURL, to: dest)
+            tempLocalFileURL = dest
+            startPlayer(streamURL: dest, headers: [:], allowLocalFallback: false)
+        } catch {
+            guard !Task.isCancelled else { return }
+            player = nil
+            errorMessage = "视频加载失败（\(error.localizedDescription)）"
+        }
+    }
+}
+
+private enum VideoStreamResolver {
+    struct ResolvedStream: Sendable {
+        let streamURL: URL
+        let headers: [String: String]
+        let title: String?
+    }
+
+    private static let mobileUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+
+    static func resolve(url: URL) async throws -> ResolvedStream {
+        let raw = url.absoluteString
+        let lower = raw.lowercased()
+
+        // 1. Bilibili (b23.tv / bilibili.com/video/...)
+        if lower.contains("b23.tv/") || lower.contains("bilibili.com/video/") {
+            return try await resolveBilibili(url: url)
+        }
+
+        // 2. Weibo video (video.weibo.com / h5.video.weibo.com / weibo.com/tv/show / m.weibo.cn/s/video)
+        if lower.contains("video.weibo.com") || lower.contains("h5.video.weibo.com")
+            || lower.contains("weibo.com/tv/show") || lower.contains("m.weibo.cn/s/video") {
+            return try await resolveWeibo(url: url)
+        }
+        if lower.contains("f.video.weibocdn.com") {
+            return ResolvedStream(streamURL: url, headers: ["Referer": "https://weibo.com/"], title: nil)
+        }
+
+        // 3. Coolapk or direct stream: resolve redirects cleanly without injecting mismatched Referer
+        let finalURL = await resolveRedirectsIfNeeded(url: url)
+        return ResolvedStream(streamURL: finalURL, headers: [:], title: nil)
+    }
+
+    private static func resolveRedirectsIfNeeded(url: URL) async -> URL {
+        var req = URLRequest(url: url)
+        req.httpMethod = "HEAD"
+        req.timeoutInterval = 10
+        if let (_, resp) = try? await URLSession.shared.data(for: req),
+           let final = resp.url {
+            return final
+        }
+        return url
+    }
+
+    private static func resolveBilibili(url: URL) async throws -> ResolvedStream {
+        var targetURL = url
+        if targetURL.absoluteString.lowercased().contains("b23.tv") {
+            var req = URLRequest(url: targetURL)
+            req.httpMethod = "GET"
+            req.timeoutInterval = 12
+            req.setValue(mobileUA, forHTTPHeaderField: "User-Agent")
+            let (_, resp) = try await URLSession.shared.data(for: req)
+            if let redirected = resp.url {
+                targetURL = redirected
+            }
+        }
+        let path = targetURL.absoluteString
+        var queryParam = ""
+        if let bvRange = path.range(of: "BV[0-9A-Za-z]+", options: .regularExpression) {
+            queryParam = "bvid=\(path[bvRange])"
+        } else if let avRange = path.range(of: "(?i)av([0-9]+)", options: .regularExpression) {
+            let digits = String(path[avRange]).dropFirst(2)
+            queryParam = "aid=\(digits)"
+        }
+        guard !queryParam.isEmpty,
+              let viewURL = URL(string: "https://api.bilibili.com/x/web-interface/view?\(queryParam)") else {
+            throw URLError(.badURL)
+        }
+        var viewReq = URLRequest(url: viewURL)
+        viewReq.timeoutInterval = 12
+        viewReq.setValue(mobileUA, forHTTPHeaderField: "User-Agent")
+        viewReq.setValue("https://www.bilibili.com/", forHTTPHeaderField: "Referer")
+        let (viewData, _) = try await URLSession.shared.data(for: viewReq)
+        guard let viewJSON = try JSONSerialization.jsonObject(with: viewData) as? [String: Any],
+              let dataObj = viewJSON["data"] as? [String: Any],
+              let cid = dataObj["cid"] as? Int else {
+            throw URLError(.cannotParseResponse)
+        }
+        let title = dataObj["title"] as? String
+        guard let playURL = URL(string: "https://api.bilibili.com/x/player/playurl?\(queryParam)&cid=\(cid)&qn=80&fnval=1&platform=html5&high_quality=1") else {
+            throw URLError(.badURL)
+        }
+        var playReq = URLRequest(url: playURL)
+        playReq.timeoutInterval = 12
+        playReq.setValue(mobileUA, forHTTPHeaderField: "User-Agent")
+        playReq.setValue("https://www.bilibili.com/", forHTTPHeaderField: "Referer")
+        let (playData, _) = try await URLSession.shared.data(for: playReq)
+        guard let playJSON = try JSONSerialization.jsonObject(with: playData) as? [String: Any],
+              let pData = playJSON["data"] as? [String: Any],
+              let durl = pData["durl"] as? [[String: Any]],
+              let firstURLStr = durl.first?["url"] as? String,
+              let streamURL = URL(string: firstURLStr) else {
+            throw URLError(.cannotParseResponse)
+        }
+        return ResolvedStream(
+            streamURL: streamURL,
+            headers: ["Referer": "https://www.bilibili.com/"],
+            title: title
+        )
+    }
+
+    private static func resolveWeibo(url: URL) async throws -> ResolvedStream {
+        let raw = url.absoluteString
+        var oid: String?
+        if let range = raw.range(of: "1034:[0-9]+", options: .regularExpression) {
+            oid = String(raw[range])
+        } else if let comp = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                  let items = comp.queryItems {
+            oid = items.first(where: { $0.name == "fid" || $0.name == "object_id" })?.value
+        }
+        if oid == nil {
+            var req = URLRequest(url: url)
+            req.timeoutInterval = 12
+            req.setValue(mobileUA, forHTTPHeaderField: "User-Agent")
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            if let final = resp.url?.absoluteString,
+               let range = final.range(of: "1034:[0-9]+", options: .regularExpression) {
+                oid = String(final[range])
+            } else if let html = String(data: data, encoding: .utf8),
+                      let range = html.range(of: "1034:[0-9]+", options: .regularExpression) {
+                oid = String(html[range])
+            }
+        }
+        guard let oid, !oid.isEmpty,
+              let apiURL = URL(string: "https://h5.video.weibo.com/api/component?page=/show/\(oid)") else {
+            throw URLError(.cannotParseResponse)
+        }
+        var apiReq = URLRequest(url: apiURL)
+        apiReq.httpMethod = "POST"
+        apiReq.timeoutInterval = 12
+        apiReq.setValue(mobileUA, forHTTPHeaderField: "User-Agent")
+        apiReq.setValue("https://h5.video.weibo.com/show/\(oid)", forHTTPHeaderField: "Referer")
+        apiReq.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        apiReq.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
+        let payload = "data=%7B%22Component_Play_Playinfo%22%3A%7B%22oid%22%3A%22\(oid)%22%7D%7D"
+        apiReq.httpBody = payload.data(using: .utf8)
+
+        let (respData, _) = try await URLSession.shared.data(for: apiReq)
+        guard let root = try JSONSerialization.jsonObject(with: respData) as? [String: Any],
+              let dataObj = root["data"] as? [String: Any],
+              let playInfo = dataObj["Component_Play_Playinfo"] as? [String: Any],
+              let urls = playInfo["urls"] as? [String: String] else {
+            throw URLError(.cannotParseResponse)
+        }
+        let title = playInfo["title"] as? String
+        let preferredKeys = ["高清 1080P", "超清 720P", "高清 720P", "标清 480P", "流畅 360P"]
+        var chosen: String?
+        for key in preferredKeys {
+            if let u = urls[key], !u.isEmpty {
+                chosen = u
+                break
+            }
+        }
+        if chosen == nil {
+            chosen = urls.values.first { !$0.isEmpty }
+        }
+        guard var streamStr = chosen else {
+            throw URLError(.cannotParseResponse)
+        }
+        if streamStr.hasPrefix("//") { streamStr = "https:" + streamStr }
+        if streamStr.hasPrefix("http://") { streamStr = "https://" + streamStr.dropFirst("http://".count) }
+        guard let streamURL = URL(string: streamStr) else {
+            throw URLError(.badURL)
+        }
+        return ResolvedStream(
+            streamURL: streamURL,
+            headers: ["Referer": "https://weibo.com/"],
+            title: title
+        )
     }
 }

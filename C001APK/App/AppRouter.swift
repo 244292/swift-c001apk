@@ -380,6 +380,19 @@ public enum AppRoute: Hashable, Sendable {
     }
 }
 
+public struct VideoPlayerPresentation: Identifiable, Hashable, Sendable {
+    public let id = UUID()
+    public let url: URL
+    public let title: String
+    public let sourceID: String?
+
+    public init(url: URL, title: String = "", sourceID: String? = nil) {
+        self.url = url
+        self.title = title
+        self.sourceID = sourceID
+    }
+}
+
 public struct MediaViewerPresentation: Identifiable, Hashable, Sendable {
     public let id = UUID()
     public let items: [FeedMedia]
