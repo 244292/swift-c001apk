@@ -241,19 +241,20 @@ public struct FeedRowView: View {
         }
 
         if !feed.message.isEmpty {
-            let bodyLinkSourceID = "bodylink-\(transitionSeed)"
-            RichTextView(
+            ZoomableRichTextView(
                 html: feed.message,
                 fontSize: baseFontSize,
                 maxLines: 6,
                 showEmoji: appState.settings.showEmoji,
                 isSelectableText: false,
-                onLinkTap: { link in
-                    appState.openRawLink(link, transitionID: bodyLinkSourceID)
+                onLinkTap: { link, tid in
+                    appState.openRawLink(link, transitionID: tid)
+                },
+                onCopyLink: { link in
+                    appState.copyLinkToPasteboard(link)
                 },
                 onCardTap: { openFeedDetail() }
             )
-            .applyZoomSource(id: bodyLinkSourceID, in: zoomNamespace)
         }
     }
 
@@ -296,15 +297,18 @@ public struct FeedRowView: View {
                     .foregroundStyle(.secondary)
             }
             if !source.message.isEmpty {
-                RichTextView(
+                ZoomableRichTextView(
                     html: source.message,
                     fontSize: 14 * appState.settings.fontScale,
                     textColor: .secondaryLabel,
                     maxLines: 4,
                     showEmoji: appState.settings.showEmoji,
                     isSelectableText: false,
-                    onLinkTap: { link in
-                        appState.openRawLink(link, transitionID: "quotelink-\(transitionSeed)")
+                    onLinkTap: { link, tid in
+                        appState.openRawLink(link, transitionID: tid)
+                    },
+                    onCopyLink: { link in
+                        appState.copyLinkToPasteboard(link)
                     },
                     onCardTap: {
                         if !source.id.isEmpty {
@@ -312,7 +316,6 @@ public struct FeedRowView: View {
                         }
                     }
                 )
-                .applyZoomSource(id: "quotelink-\(transitionSeed)", in: zoomNamespace)
             }
             if !source.mediaItems.isEmpty {
                 MediaGridView(items: source.mediaItems)

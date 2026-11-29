@@ -244,14 +244,17 @@ public struct FeedDetailView: View {
                             } else {
                                 VStack(alignment: .leading, spacing: 12) {
                                     if !feed.message.isEmpty {
-                                        RichTextView(
+                                        ZoomableRichTextView(
                                             html: feed.message,
                                             fontSize: 16 * appState.settings.fontScale,
-                                            showEmoji: appState.settings.showEmoji
-                                        ) { link in
-                                            appState.openRawLink(link, transitionID: "detail-bodylink-\(detailSeed)")
-                                        }
-                                        .applyZoomSource(id: "detail-bodylink-\(detailSeed)", in: zoomNamespace)
+                                            showEmoji: appState.settings.showEmoji,
+                                            onLinkTap: { link, tid in
+                                                appState.openRawLink(link, transitionID: tid)
+                                            },
+                                            onCopyLink: { link in
+                                                appState.copyLinkToPasteboard(link)
+                                            }
+                                        )
                                     }
                                     if let videoInfo = feed.videoInfo {
                                         FeedVideoCardView(video: videoInfo)
@@ -311,15 +314,18 @@ public struct FeedDetailView: View {
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
                             if !source.message.isEmpty {
-                                RichTextView(
+                                ZoomableRichTextView(
                                     html: source.message,
                                     fontSize: 14.5 * appState.settings.fontScale,
                                     textColor: .secondaryLabel,
-                                    showEmoji: appState.settings.showEmoji
-                                ) { link in
-                                    appState.openRawLink(link, transitionID: "detail-quotelink-\(detailSeed)")
-                                }
-                                .applyZoomSource(id: "detail-quotelink-\(detailSeed)", in: zoomNamespace)
+                                    showEmoji: appState.settings.showEmoji,
+                                    onLinkTap: { link, tid in
+                                        appState.openRawLink(link, transitionID: tid)
+                                    },
+                                    onCopyLink: { link in
+                                        appState.copyLinkToPasteboard(link)
+                                    }
+                                )
                             }
                             if !source.mediaItems.isEmpty {
                                 MediaGridView(items: source.mediaItems)
@@ -564,14 +570,17 @@ public struct FeedDetailView: View {
                 }
             case "text":
                 if !part.message.isEmpty {
-                    RichTextView(
+                    ZoomableRichTextView(
                         html: part.message,
                         fontSize: 16 * appState.settings.fontScale,
-                        showEmoji: appState.settings.showEmoji
-                    ) { link in
-                        appState.openRawLink(link, transitionID: "artlink-\(detailSeed)-\(part.id)")
-                    }
-                    .applyZoomSource(id: "artlink-\(detailSeed)-\(part.id)", in: zoomNamespace)
+                        showEmoji: appState.settings.showEmoji,
+                        onLinkTap: { link, tid in
+                            appState.openRawLink(link, transitionID: tid)
+                        },
+                        onCopyLink: { link in
+                            appState.copyLinkToPasteboard(link)
+                        }
+                    )
                 }
             case "image":
                 if !part.url.isEmpty {

@@ -1369,6 +1369,9 @@ struct HorizontalDeckPanOverlay: UIViewRepresentable {
         view.backgroundColor = .clear
         view.isOpaque = false
         view.isMultipleTouchEnabled = false
+        if let accent = previewConfig?.appState.settings.accentColor {
+            view.tintColor = UIColor(accent)
+        }
         view.activeCardSize = activeCardSize
         view.cardBackingView.frame = CGRect(origin: .zero, size: activeCardSize)
         view.cardBackingView.layer.cornerRadius = previewConfig?.cornerRadius ?? 18
@@ -1882,10 +1885,14 @@ struct HorizontalDeckPanOverlay: UIViewRepresentable {
                 self?.activePreviewController = controller
                 return controller
             } actionProvider: { [weak self] _ in
+                let accentUIColor = UIColor(appState.settings.accentColor)
+                let tintedSymbol: (String) -> UIImage? = { name in
+                    UIImage(systemName: name)?.withTintColor(accentUIColor, renderingMode: .alwaysOriginal)
+                }
                 var actions: [UIAction] = [
                     UIAction(
                         title: "查看大图",
-                        image: UIImage(systemName: "arrow.up.left.and.arrow.down.right")
+                        image: tintedSymbol("arrow.up.left.and.arrow.down.right")
                     ) { [weak self] _ in
                         Task { @MainActor [weak self] in
                             self?.overlayView?.cardBackingView.allowsVisibility = false
@@ -1894,7 +1901,7 @@ struct HorizontalDeckPanOverlay: UIViewRepresentable {
                     },
                     UIAction(
                         title: "保存到相册",
-                        image: UIImage(systemName: "square.and.arrow.down")
+                        image: tintedSymbol("square.and.arrow.down")
                     ) { _ in
                         Task { @MainActor in
                             await MediaActionsContextMenu.saveImageToPhotos(item, appState: appState)
@@ -1902,7 +1909,7 @@ struct HorizontalDeckPanOverlay: UIViewRepresentable {
                     },
                     UIAction(
                         title: "复制图片",
-                        image: UIImage(systemName: "doc.on.doc")
+                        image: tintedSymbol("doc.on.doc")
                     ) { _ in
                         Task { @MainActor in
                             await MediaActionsContextMenu.copyImageToPasteboard(item, appState: appState)
@@ -1910,7 +1917,7 @@ struct HorizontalDeckPanOverlay: UIViewRepresentable {
                     },
                     UIAction(
                         title: "复制图片链接",
-                        image: UIImage(systemName: "link")
+                        image: tintedSymbol("link")
                     ) { _ in
                         Task { @MainActor in
                             appState.copyLinkToPasteboard(item.sourceUrl, toastMessage: "已复制图片链接")
@@ -1921,7 +1928,7 @@ struct HorizontalDeckPanOverlay: UIViewRepresentable {
                     actions.append(
                         UIAction(
                             title: "分享图片",
-                            image: UIImage(systemName: "square.and.arrow.up")
+                            image: tintedSymbol("square.and.arrow.up")
                         ) { [weak self] _ in
                             Task { @MainActor [weak self] in
                                 guard let self, let share = self.previewConfig?.onShareFile else { return }
