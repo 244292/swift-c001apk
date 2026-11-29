@@ -1,4 +1,3 @@
-import CoolapkKit
 import SwiftUI
 import UIKit
 
@@ -10,7 +9,6 @@ public struct RichTextView: UIViewRepresentable {
     public var showEmoji: Bool = true
     public var isSelectableText: Bool = true
     public var onLinkTap: ((String) -> Void)?
-    public var onCopyLink: ((String) -> Void)?
     public var onCardTap: (() -> Void)?
 
     public init(
@@ -21,7 +19,6 @@ public struct RichTextView: UIViewRepresentable {
         showEmoji: Bool = true,
         isSelectableText: Bool = true,
         onLinkTap: ((String) -> Void)? = nil,
-        onCopyLink: ((String) -> Void)? = nil,
         onCardTap: (() -> Void)? = nil
     ) {
         self.html = html
@@ -31,12 +28,11 @@ public struct RichTextView: UIViewRepresentable {
         self.showEmoji = showEmoji
         self.isSelectableText = isSelectableText
         self.onLinkTap = onLinkTap
-        self.onCopyLink = onCopyLink
         self.onCardTap = onCardTap
     }
 
     public func makeCoordinator() -> Coordinator {
-        Coordinator(onLinkTap: onLinkTap, onCopyLink: onCopyLink, onCardTap: onCardTap)
+        Coordinator(onLinkTap: onLinkTap, onCardTap: onCardTap)
     }
 
     public func makeUIView(context: Context) -> UITextView {
@@ -61,7 +57,6 @@ public struct RichTextView: UIViewRepresentable {
     public func updateUIView(_ uiView: UITextView, context: Context) {
         uiView.isSelectable = isSelectableText
         context.coordinator.onLinkTap = onLinkTap
-        context.coordinator.onCopyLink = onCopyLink
         context.coordinator.onCardTap = onCardTap
         let coord = context.coordinator
         let needsTextUpdate = coord.lastHTML != html
@@ -105,14 +100,12 @@ public struct RichTextView: UIViewRepresentable {
         uiView.delegate = nil
         uiView.attributedText = nil
         coordinator.onLinkTap = nil
-        coordinator.onCopyLink = nil
         coordinator.onCardTap = nil
     }
 
     @MainActor
     public final class Coordinator: NSObject, UITextViewDelegate {
         var onLinkTap: ((String) -> Void)?
-        var onCopyLink: ((String) -> Void)?
         var onCardTap: (() -> Void)?
         weak var tapRecognizer: UITapGestureRecognizer?
         var lastHTML: String = ""
@@ -123,9 +116,8 @@ public struct RichTextView: UIViewRepresentable {
         var cachedSizeWidth: CGFloat = 0
         var cachedSize: CGSize?
 
-        init(onLinkTap: ((String) -> Void)?, onCopyLink: ((String) -> Void)?, onCardTap: (() -> Void)?) {
+        init(onLinkTap: ((String) -> Void)?, onCardTap: (() -> Void)?) {
             self.onLinkTap = onLinkTap
-            self.onCopyLink = onCopyLink
             self.onCardTap = onCardTap
         }
 
@@ -174,45 +166,6 @@ public struct RichTextView: UIViewRepresentable {
                 }
             }
             return defaultAction
-        }
-
-        public func textView(
-            _ textView: UITextView,
-            menuConfigurationFor textItem: UITextItem,
-            defaultMenu: UIMenu
-        ) -> UITextItem.MenuConfiguration? {
-            if case let .link(url) = textItem.content {
-                let raw = url.absoluteString
-                let isInAppRoute: Bool = {
-                    if let resolved = FeedLink.resolve(raw) {
-                        if case .web = resolved { return false }
-                        return true
-                    }
-                    return url.scheme == nil
-                }()
-                // For in-app routes (topics, users, boards, etc.), route "打开" into the app instead of Safari;
-                // for external web URLs, keep iOS's native webpage preview & menu untouched.
-                if isInAppRoute {
-                    let menu = UIMenu(title: "", children: [
-                        UIAction(title: "打开", image: UIImage(systemName: "arrow.up.right.square")) { [weak self] _ in
-                            Task { @MainActor [weak self] in
-                                self?.onLinkTap?(raw)
-                            }
-                        },
-                        UIAction(title: "复制链接", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
-                            Task { @MainActor [weak self] in
-                                if let onCopyLink = self?.onCopyLink {
-                                    onCopyLink(raw)
-                                } else {
-                                    UIPasteboard.general.string = raw
-                                }
-                            }
-                        }
-                    ])
-                    return UITextItem.MenuConfiguration(preview: .default, menu: menu)
-                }
-            }
-            return nil
         }
     }
 }

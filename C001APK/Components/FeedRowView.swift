@@ -251,9 +251,6 @@ public struct FeedRowView: View {
                 onLinkTap: { link in
                     appState.openRawLink(link, transitionID: bodyLinkSourceID)
                 },
-                onCopyLink: { link in
-                    appState.copyLinkToPasteboard(link)
-                },
                 onCardTap: { openFeedDetail() }
             )
             .applyZoomSource(id: bodyLinkSourceID, in: zoomNamespace)
@@ -308,9 +305,6 @@ public struct FeedRowView: View {
                     isSelectableText: false,
                     onLinkTap: { link in
                         appState.openRawLink(link, transitionID: "quotelink-\(transitionSeed)")
-                    },
-                    onCopyLink: { link in
-                        appState.copyLinkToPasteboard(link)
                     },
                     onCardTap: {
                         if !source.id.isEmpty {
@@ -595,8 +589,6 @@ public struct SecondHandOrExtraCard: View {
                                     Label("分享", systemImage: "square.and.arrow.up")
                                 }
                             }
-                        } preview: {
-                            LinkCardContextMenuPreview(rawURL: link.url, title: link.title)
                         }
                     }
                 }
@@ -1045,35 +1037,3 @@ public struct FeedVideoCardView: View {
 }
 
 
-public struct LinkCardContextMenuPreview: View {
-    public let rawURL: String
-    public let title: String
-    @Environment(AppState.self) private var appState
-
-    public init(rawURL: String, title: String = "") {
-        self.rawURL = rawURL
-        self.title = title
-    }
-
-    public var body: some View {
-        Group {
-            if let resolved = FeedLink.resolve(rawURL) {
-                let route = AppRoute.from(feedLink: resolved, preferredTitle: title)
-                switch route {
-                case let .web(url, _):
-                    InAppWebView(url: url)
-                default:
-                    AppRouteDestinationView(route: route, zoomNamespace: nil)
-                }
-            } else if let url = URL(string: rawURL) {
-                InAppWebView(url: url)
-            } else {
-                Text(title.isEmpty ? rawURL : title)
-                    .font(.subheadline)
-                    .padding(16)
-            }
-        }
-        .environment(appState)
-        .frame(width: 340, height: 480)
-    }
-}

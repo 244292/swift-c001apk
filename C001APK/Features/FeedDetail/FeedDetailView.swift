@@ -250,9 +250,6 @@ public struct FeedDetailView: View {
                                             showEmoji: appState.settings.showEmoji,
                                             onLinkTap: { link in
                                                 appState.openRawLink(link, transitionID: "detail-bodylink-\(detailSeed)")
-                                            },
-                                            onCopyLink: { link in
-                                                appState.copyLinkToPasteboard(link)
                                             }
                                         )
                                         .applyZoomSource(id: "detail-bodylink-\(detailSeed)", in: zoomNamespace)
@@ -322,9 +319,6 @@ public struct FeedDetailView: View {
                                     showEmoji: appState.settings.showEmoji,
                                     onLinkTap: { link in
                                         appState.openRawLink(link, transitionID: "detail-quotelink-\(detailSeed)")
-                                    },
-                                    onCopyLink: { link in
-                                        appState.copyLinkToPasteboard(link)
                                     }
                                 )
                                 .applyZoomSource(id: "detail-quotelink-\(detailSeed)", in: zoomNamespace)
@@ -578,9 +572,6 @@ public struct FeedDetailView: View {
                         showEmoji: appState.settings.showEmoji,
                         onLinkTap: { link in
                             appState.openRawLink(link, transitionID: "artlink-\(detailSeed)-\(part.id)")
-                        },
-                        onCopyLink: { link in
-                            appState.copyLinkToPasteboard(link)
                         }
                     )
                     .applyZoomSource(id: "artlink-\(detailSeed)-\(part.id)", in: zoomNamespace)
@@ -662,8 +653,6 @@ public struct FeedDetailView: View {
                                     Label("分享", systemImage: "square.and.arrow.up")
                                 }
                             }
-                        } preview: {
-                            LinkCardContextMenuPreview(rawURL: part.url, title: part.title)
                         }
                 }
             default:

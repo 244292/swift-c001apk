@@ -210,15 +210,15 @@ public struct AppRouteDestinationView: View {
                 .applyZoomTransition(sourceID: transitionID, in: zoomNamespace)
         case let .user(uid, initialUsername, initialAvatar, transitionID, initialTab):
             UserDetailView(uid: uid, initialUsername: initialUsername, initialAvatar: initialAvatar, initialTab: initialTab)
-                .c001NativeTopBar()
+                .scrollEdgeEffectHidden(true, for: .top)
                 .applyZoomTransition(sourceID: transitionID, in: zoomNamespace)
         case let .topic(tag, transitionID):
             TopicDetailView(tag: tag)
-                .c001NativeTopBar()
+                .scrollEdgeEffectHidden(true, for: .top)
                 .applyZoomTransition(sourceID: transitionID, in: zoomNamespace)
         case let .product(id, initialTitle, transitionID):
             ProductDetailView(productID: id, initialTitle: initialTitle)
-                .c001NativeTopBar()
+                .scrollEdgeEffectHidden(true, for: .top)
                 .applyZoomTransition(sourceID: transitionID, in: zoomNamespace)
         case let .app(id, initialTitle, transitionID):
             AppDetailView(appID: id, initialTitle: initialTitle)
@@ -226,7 +226,7 @@ public struct AppRouteDestinationView: View {
                 .applyZoomTransition(sourceID: transitionID, in: zoomNamespace)
         case let .collection(id, initialTitle, transitionID):
             CollectionDetailView(collectionID: id, initialTitle: initialTitle)
-                .c001NativeTopBar()
+                .scrollEdgeEffectHidden(true, for: .top)
                 .applyZoomTransition(sourceID: transitionID, in: zoomNamespace)
         case let .dyh(id, initialTitle, transitionID):
             DyhDetailView(dyhID: id, initialTitle: initialTitle)
