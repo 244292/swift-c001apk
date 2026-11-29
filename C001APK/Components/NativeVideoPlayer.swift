@@ -859,7 +859,7 @@ public enum VideoStreamResolver {
 
 @MainActor
 @Observable
-public final class NativePiPPlayerManager: NSObject, AVPlayerViewControllerDelegate {
+public final class NativePiPPlayerManager: NSObject, @preconcurrency AVPlayerViewControllerDelegate {
     public static let shared = NativePiPPlayerManager()
 
     public var playerViewController: AVPlayerViewController?
