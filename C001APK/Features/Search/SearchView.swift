@@ -87,6 +87,24 @@ public struct SearchView: View {
                 .accessibilityLabel("搜索类型与排序")
             }
         }
+        .onAppear {
+            if let pending = appState.pendingSearchQuery, !pending.isEmpty {
+                appState.pendingSearchQuery = nil
+                appState.searchQuery = pending
+                Task {
+                    await viewModel.submitSearch(pending, category: viewModel.category, appState: appState, force: true)
+                }
+            }
+        }
+        .onChange(of: appState.pendingSearchQuery) { _, pending in
+            if let pending, !pending.isEmpty {
+                appState.pendingSearchQuery = nil
+                appState.searchQuery = pending
+                Task {
+                    await viewModel.submitSearch(pending, category: viewModel.category, appState: appState, force: true)
+                }
+            }
+        }
         .onChange(of: appState.searchQuery) { _, newValue in
             if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 viewModel.submittedKeyword = ""

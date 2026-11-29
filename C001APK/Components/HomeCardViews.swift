@@ -847,7 +847,7 @@ struct LinkBarRowView: View {
                             if !target.isEmpty {
                                 appState.openRawLink(target, title: item.title)
                             } else if !item.title.isEmpty {
-                                appState.openRawLink("/t/\(TopicItem.cleanTitle(item.title))", title: item.title)
+                                appState.openSearch(query: TopicItem.cleanTitle(item.title))
                             }
                         } label: {
                             Text(item.title)

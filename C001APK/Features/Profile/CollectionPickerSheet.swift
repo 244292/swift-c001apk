@@ -171,12 +171,17 @@ public struct CollectionPickerSheet: View {
         let fetched = (try? await API.collectionList(uid: uid, feedID: feed.id, page: 1)) ?? []
         var merged: [CollectionItem] = []
         var seenIDs = Set<String>()
-        for col in fetched where !col.id.isEmpty && seenIDs.insert(col.id).inserted {
+        var seenTitles = Set<String>()
+        func appendIfUnique(_ col: CollectionItem) {
+            guard !col.id.isEmpty, seenIDs.insert(col.id).inserted else { return }
+            let normTitle = HistoryAndFavStore.normalizedFolderTitle(col.title)
+            if !normTitle.isEmpty && !seenTitles.insert(normTitle).inserted {
+                return
+            }
             merged.append(col)
         }
-        for col in cached where !col.id.isEmpty && seenIDs.insert(col.id).inserted {
-            merged.append(col)
-        }
+        for col in fetched { appendIfUnique(col) }
+        for col in cached { appendIfUnique(col) }
         merged.sort { lhs, rhs in
             let lDefault = lhs.title.contains("默认")
             let rDefault = rhs.title.contains("默认")

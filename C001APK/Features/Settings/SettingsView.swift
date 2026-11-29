@@ -253,8 +253,12 @@ public struct SettingsView: View {
         defer { isCheckingUpdate = false }
         do {
             if let release = try await UpdateChecker.fetchLatestRelease() {
-                latestRelease = release
-                showReleaseAlert = true
+                if UpdateChecker.isNewerThanCurrent(release.tagName) {
+                    latestRelease = release
+                    showReleaseAlert = true
+                } else {
+                    appState.showToast("当前已经是最新版本（\(release.tagName)）")
+                }
             } else {
                 appState.showToast("未获取到新版本信息")
             }

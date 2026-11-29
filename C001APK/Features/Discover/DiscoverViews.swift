@@ -2038,8 +2038,14 @@ private enum CollectionFilterTab: String, CaseIterable, Identifiable, Hashable {
         case .article:
             return feed.kind == .feedArticle || fType == "feedarticle" || feed.feedTypeName.contains("图文")
         case .question:
-            return fType == "question" || fType == "answer" || !feed.questionID.isEmpty
+            return feed.kind == .question || feed.kind == .answer
+                || fType == "question" || fType == "answer"
+                || fType.contains("question") || fType.contains("answer")
+                || !feed.questionID.isEmpty || !feed.questionTitle.isEmpty || feed.questionAnswerNum > 0
                 || feed.feedTypeName.contains("问答") || feed.feedTypeName.contains("提问") || feed.feedTypeName.contains("回答")
+                || feed.extraURL.lowercased().contains("/question/")
+                || feed.targetURL.lowercased().contains("/question/")
+                || feed.sourceFeed?.feedType.lowercased() == "question"
         case .rating:
             return feed.ratingInfo != nil || fType == "rating" || feed.feedTypeName.contains("点评") || feed.feedTypeName.contains("评分")
         case .coolpic:
@@ -2261,9 +2267,14 @@ public struct CollectionDetailView: View {
                         return selectedFilter == .feed
                     }
                     let filteredRows = rows.filter { row in
-                        if selectedFilter == .all { return true }
-                        if case let .feed(feed) = row { return selectedFilter.matches(feed) }
-                        return false
+                        switch row {
+                        case .linkBar, .linkList, .columnTabs, .sectionTitle:
+                            return false
+                        case let .feed(feed):
+                            return selectedFilter == .all || selectedFilter.matches(feed)
+                        default:
+                            return selectedFilter == .all
+                        }
                     }
 
                     if (!hasLoaded || isLoading) && rows.isEmpty && localOnly.isEmpty {

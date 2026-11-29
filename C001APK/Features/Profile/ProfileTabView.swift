@@ -267,12 +267,9 @@ public struct ProfileTabView: View {
             .padding(.horizontal, 4)
             .padding(.vertical, 2)
             .contentShape(Rectangle())
-            .applyZoomSource(id: sourceID, in: zoomNamespace)
         }
         .buttonStyle(.plain)
-        .alignmentGuide(.listRowSeparatorLeading) { d in
-            d[.leading] + 36
-        }
+        .applyZoomSource(id: sourceID, in: zoomNamespace)
     }
 
     private func zoomRouteRow(

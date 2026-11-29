@@ -53,6 +53,7 @@ public final class AppState {
     private var captchaContinuations: [CheckedContinuation<String?, Never>] = []
 
     public var searchQuery: String = ""
+    public var pendingSearchQuery: String?
     public var homeDoubleTapTrigger: Int = 0
     public var followDoubleTapTrigger: Int = 0
     public var swipeDoubleTapTrigger: Int = 0
@@ -673,6 +674,24 @@ public final class AppState {
     }
 
     public func replaceTopProductCategoryBrowser(with raw: String, title: String? = nil) {
+        let trimmedRaw = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lowerRaw = trimmedRaw.lowercased()
+        if lowerRaw.hasPrefix("/search") || lowerRaw.hasPrefix("#/search") || lowerRaw.hasPrefix("search?") || lowerRaw.contains("://search") {
+            let normalizedSearch = trimmedRaw.hasPrefix("#/") ? String(trimmedRaw.dropFirst(1)) : trimmedRaw
+            let comp = URLComponents(string: normalizedSearch)
+                ?? normalizedSearch.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed).flatMap(URLComponents.init(string:))
+            let keyword = ["q", "keyword", "searchValue", "key", "title"]
+                .compactMap { key in
+                    comp?.queryItems?.first(where: { $0.name.caseInsensitiveCompare(key) == .orderedSame })?.value
+                }
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty }
+                ?? title?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let keyword, !keyword.isEmpty {
+                openSearch(query: keyword)
+                return
+            }
+        }
         guard let resolved = FeedLink.resolve(raw) else { return }
         let newRoute = AppRoute.from(feedLink: resolved, preferredTitle: title, transitionID: nil)
         func replaceLast(in path: inout [AppRoute]) -> Bool {
@@ -689,6 +708,15 @@ public final class AppState {
         case .search: if replaceLast(in: &searchNavigationPath) { return }
         }
         push(newRoute)
+    }
+
+    public func openSearch(query: String) {
+        let cleaned = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return }
+        searchQuery = cleaned
+        pendingSearchQuery = cleaned
+        searchNavigationPath = []
+        selectedTab = .search
     }
 
     public func openRawLink(_ raw: String, title: String? = nil, transitionID: String? = nil) {
