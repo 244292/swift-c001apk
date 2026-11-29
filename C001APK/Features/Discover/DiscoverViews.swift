@@ -444,7 +444,7 @@ public struct TopicDetailView: View {
                 .padding(.bottom, 16)
             }
         }
-        .scrollEdgeEffectHidden(true, for: .top)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .onScrollGeometryChange(for: CGFloat.self) { geo in
             geo.contentOffset.y + geo.contentInsets.top
         } action: { _, newOffset in
@@ -962,7 +962,7 @@ public struct ProductDetailView: View {
                 .padding(.bottom, 16)
             }
         }
-        .scrollEdgeEffectHidden(true, for: .top)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .onScrollGeometryChange(for: CGFloat.self) { geo in
             geo.contentOffset.y + geo.contentInsets.top
         } action: { _, newOffset in
@@ -2246,7 +2246,7 @@ public struct CollectionDetailView: View {
         let fallbackColor = CollectionCoverView.fallbackTint(hasCloud: hasCloudFolder)
 
         let hasHeader = collection != nil || hasLocalFolder
-        let topInsetHeight: CGFloat = 6
+        let topInsetHeight = (hasHeader ? headerHeight : 0) + max(stripHeight, 52)
 
         ScrollViewReader { proxy in
             ZStack(alignment: .top) {
@@ -2352,7 +2352,7 @@ public struct CollectionDetailView: View {
                                     .padding(.bottom, 16)
                                 }
                             }
-                            .scrollEdgeEffectHidden(true, for: .top)
+                            .scrollEdgeEffectStyle(.soft, for: .top)
                             .onScrollGeometryChange(for: CGFloat.self) { geo in
                                 geo.contentOffset.y + geo.contentInsets.top
                             } action: { _, newOffset in

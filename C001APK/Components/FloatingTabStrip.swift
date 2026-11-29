@@ -235,63 +235,32 @@ public struct PinnedEntityHeaderOverlay<Header: View, TabStrip: View>: View {
         return min(1, max(0, scrollOffset / maxCollapseDistance))
     }
 
-    private var blurOpacity: Double {
-        guard scrollOffset > 1, stripHeight > 1 else { return 0 }
-        return Double(min(1, max(0, (scrollOffset - 1) / 22)))
-    }
-
     public var body: some View {
-        let visibleHeaderHeight = max(0, effectiveHeaderHeight - max(0, collapseOffset))
-        let blurCoverHeight = visibleHeaderHeight + stripHeight + 120
-
-        ZStack(alignment: .top) {
-            if blurOpacity > 0.001 {
-                Rectangle()
-                    .fill(.ultraThinMaterial)
-                    .frame(height: blurCoverHeight)
-                    .mask(
-                        LinearGradient(
-                            stops: [
-                                .init(color: .black, location: 0.0),
-                                .init(color: .black.opacity(0.90), location: 0.72),
-                                .init(color: .black.opacity(0.42), location: 0.88),
-                                .init(color: .clear, location: 1.0)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .offset(y: -120)
-                    .opacity(blurOpacity)
-                    .allowsHitTesting(false)
-            }
-
-            VStack(spacing: 0) {
-                if hasHeader {
-                    header
-                        .onGeometryChange(for: CGFloat.self) { geo in
-                            geo.size.height
-                        } action: { _, h in
-                            if h > 1, abs(h - headerHeight) > 0.5 {
-                                headerHeight = h
-                            }
-                        }
-                        .scaleEffect(1 - 0.04 * progress, anchor: .top)
-                        .opacity(Double(max(0, 1 - progress * 1.25)))
-                        .allowsHitTesting(progress < 0.75)
-                }
-
-                tabStrip
+        VStack(spacing: 0) {
+            if hasHeader {
+                header
                     .onGeometryChange(for: CGFloat.self) { geo in
                         geo.size.height
                     } action: { _, h in
-                        let clamped = max(0, h)
-                        if abs(clamped - stripHeight) > 0.5 {
-                            stripHeight = clamped
+                        if h > 1, abs(h - headerHeight) > 0.5 {
+                            headerHeight = h
                         }
                     }
+                    .scaleEffect(1 - 0.04 * progress, anchor: .top)
+                    .opacity(Double(max(0, 1 - progress * 1.25)))
+                    .allowsHitTesting(progress < 0.75)
             }
-            .offset(y: -collapseOffset)
+
+            tabStrip
+                .onGeometryChange(for: CGFloat.self) { geo in
+                    geo.size.height
+                } action: { _, h in
+                    let clamped = max(0, h)
+                    if abs(clamped - stripHeight) > 0.5 {
+                        stripHeight = clamped
+                    }
+                }
         }
+        .offset(y: -collapseOffset)
     }
 }
