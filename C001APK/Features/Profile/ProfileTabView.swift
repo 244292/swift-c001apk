@@ -264,6 +264,8 @@ public struct ProfileTabView: View {
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 2)
             .contentShape(Rectangle())
             .applyZoomSource(id: sourceID, in: zoomNamespace)
         }
@@ -299,6 +301,8 @@ public struct ProfileTabView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.tertiary)
             }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 2)
             .contentShape(Rectangle())
             .applyZoomSource(id: sourceID, in: zoomNamespace)
         }

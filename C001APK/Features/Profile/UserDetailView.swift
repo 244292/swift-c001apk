@@ -142,7 +142,6 @@ public struct UserDetailView: View {
                     )
                 }
             }
-            .ignoresSafeArea(.container, edges: .bottom)
             .c001PageBackground()
             .navigationTitle(displayTitle)
             .navigationBarTitleDisplayMode(.inline)
@@ -288,7 +287,7 @@ public struct UserDetailView: View {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     tabBody(for: item)
                 }
-                .padding(.bottom, 88)
+                .padding(.bottom, 16)
             }
         }
         .scrollEdgeEffectHidden(true, for: .top)
@@ -739,7 +738,7 @@ public struct UserDetailView: View {
                             .contentShape(Capsule())
                             .glassEffect(.regular.interactive(), in: .capsule)
                             .foregroundStyle(Color.accentColor)
-                            .applyZoomSource(id: moreSourceID, in: zoomNamespace)
+                            .applyZoomCapsuleSource(id: moreSourceID, in: zoomNamespace)
                         }
                         .buttonStyle(.plain)
                     }

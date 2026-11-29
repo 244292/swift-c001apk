@@ -33,7 +33,6 @@ public struct HomeView: View {
             .scrollTargetBehavior(.paging)
             .scrollPosition(id: $scrolledTab)
             .scrollClipDisabled()
-            .ignoresSafeArea(.container, edges: .bottom)
             .c001PageBackground()
             .safeAreaBar(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
@@ -280,7 +279,7 @@ public struct HomeView: View {
                                 .padding(.vertical, 16)
                         }
                     }
-                    .padding(.bottom, 92)
+                    .padding(.bottom, 16)
                 }
             }
             .onScrollGeometryChange(for: CGFloat.self) { geo in

@@ -185,18 +185,8 @@ public struct ChatThreadView: View {
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var lastObservedTailID: String?
     @State private var showEmojiPanel = false
-    @State private var keyboardHeight: CGFloat = 0
-    @State private var lastKnownKeyboardHeight: CGFloat = 290
-    @State private var isHoldingSlotForKeyboard = false
+    @State private var isKeyboardVisible = false
     @FocusState private var isComposerFocused: Bool
-
-    private var activeBottomSlotHeight: CGFloat {
-        if showEmojiPanel && keyboardHeight > 40 {
-            return 210 + keyboardHeight
-        }
-        let emojiHeight = (showEmojiPanel || isHoldingSlotForKeyboard) ? max(260, lastKnownKeyboardHeight) : 0
-        return max(keyboardHeight, emojiHeight)
-    }
 
     private let bottomAnchorID = "chat-bottom-anchor"
 
@@ -266,9 +256,10 @@ public struct ChatThreadView: View {
                     .frame(maxWidth: .infinity, minHeight: 200, alignment: .bottom)
                 }
                 .defaultScrollAnchor(.bottom)
+                .scrollDismissesKeyboard(.interactively)
                 .contentShape(Rectangle())
                 .onTapGesture {
-                    if isComposerFocused || showEmojiPanel || isHoldingSlotForKeyboard || keyboardHeight > 0 {
+                    if isComposerFocused || showEmojiPanel || isKeyboardVisible {
                         dismissKeyboardAndEmoji()
                     }
                 }
@@ -287,8 +278,9 @@ public struct ChatThreadView: View {
                 .onChange(of: isComposerFocused) { _, focused in
                     if focused {
                         if showEmojiPanel {
-                            isHoldingSlotForKeyboard = true
-                            showEmojiPanel = false
+                            withAnimation(.snappy(duration: 0.22)) {
+                                showEmojiPanel = false
+                            }
                         }
                         Task { @MainActor in
                             try? await Task.sleep(nanoseconds: 60_000_000)
@@ -308,16 +300,16 @@ public struct ChatThreadView: View {
                         }
                     }
                 }
+                .safeAreaBar(edge: .bottom, spacing: 0) {
+                    composerBar
+                }
             }
-
-            composerBar
         }
-        .ignoresSafeArea(.keyboard, edges: .bottom)
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
-            handleKeyboardFrameNotification(note, isHiding: false)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            isKeyboardVisible = true
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { note in
-            handleKeyboardFrameNotification(note, isHiding: true)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            isKeyboardVisible = false
         }
         .c001PageBackground()
         .navigationTitle(peerName.isEmpty ? "私信" : peerName)
@@ -542,87 +534,24 @@ public struct ChatThreadView: View {
         }
     }
 
-    private func currentBottomSafeAreaInset() -> CGFloat {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        for scene in scenes {
-            if let keyWindow = scene.windows.first(where: { $0.isKeyWindow }) {
-                return keyWindow.safeAreaInsets.bottom
-            }
-        }
-        return scenes.first?.windows.first?.safeAreaInsets.bottom ?? 0
-    }
-
     private func dismissKeyboardAndEmoji() {
         isComposerFocused = false
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        withAnimation(.interpolatingSpring(stiffness: 340, damping: 34)) {
+        withAnimation(.snappy(duration: 0.22)) {
             showEmojiPanel = false
-            isHoldingSlotForKeyboard = false
-            keyboardHeight = 0
-        }
-    }
-
-    private func handleKeyboardFrameNotification(_ note: Notification, isHiding: Bool) {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let keyWindow = scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? scenes.flatMap(\.windows).first
-        let screenHeight = keyWindow?.bounds.height ?? scenes.first?.screen.bounds.height ?? 852
-        let bottomSafe = keyWindow?.safeAreaInsets.bottom ?? currentBottomSafeAreaInset()
-        let endFrame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .zero
-        let isHidden = isHiding || endFrame.height <= 0 || endFrame.minY >= screenHeight - 20
-        let rawOverlap = isHidden ? 0 : max(0, screenHeight - endFrame.minY - bottomSafe)
-        let nextHeight = rawOverlap > 40 ? rawOverlap : 0
-
-        if nextHeight > 180 {
-            lastKnownKeyboardHeight = nextHeight
-        }
-
-        if nextHeight > 40 {
-            if isHoldingSlotForKeyboard && abs(nextHeight - lastKnownKeyboardHeight) < 6 {
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    keyboardHeight = nextHeight
-                    isHoldingSlotForKeyboard = false
-                }
-            } else {
-                withAnimation(.interpolatingSpring(stiffness: 340, damping: 34)) {
-                    keyboardHeight = nextHeight
-                    isHoldingSlotForKeyboard = false
-                }
-            }
-        } else {
-            if showEmojiPanel || isHoldingSlotForKeyboard {
-                withAnimation(.interpolatingSpring(stiffness: 340, damping: 34)) {
-                    keyboardHeight = 0
-                }
-            } else {
-                withAnimation(.interpolatingSpring(stiffness: 340, damping: 34)) {
-                    keyboardHeight = 0
-                    isHoldingSlotForKeyboard = false
-                }
-            }
         }
     }
 
     private func toggleEmojiAndKeyboard() {
         if showEmojiPanel {
-            isHoldingSlotForKeyboard = true
-            showEmojiPanel = false
+            withAnimation(.snappy(duration: 0.22)) {
+                showEmojiPanel = false
+            }
             isComposerFocused = true
-        } else if isComposerFocused || keyboardHeight > 40 {
-            if keyboardHeight > 180 {
-                lastKnownKeyboardHeight = keyboardHeight
-            }
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                showEmojiPanel = true
-                keyboardHeight = 0
-            }
+        } else {
             isComposerFocused = false
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        } else {
-            withAnimation(.interpolatingSpring(stiffness: 340, damping: 34)) {
+            withAnimation(.snappy(duration: 0.22)) {
                 showEmojiPanel = true
             }
         }
@@ -630,7 +559,6 @@ public struct ChatThreadView: View {
 
     private var composerBar: some View {
         let canSend = !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let slotHeight = activeBottomSlotHeight
 
         return VStack(spacing: 0) {
             GlassEffectContainer(spacing: 10) {
@@ -689,32 +617,18 @@ public struct ChatThreadView: View {
             }
             .padding(.bottom, 8)
 
-            if slotHeight > 0 {
-                let isEmojiKeyboardActive = showEmojiPanel && keyboardHeight > 40
-                let pickerHeight: CGFloat = isEmojiKeyboardActive ? 204 : max(252, slotHeight - 6)
-                VStack(spacing: 0) {
-                    if showEmojiPanel || isHoldingSlotForKeyboard {
-                        EmojiPickerView(height: pickerHeight) { name in
-                            draftText += name
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.06), lineWidth: 0.5)
-                        }
-                        .padding(.bottom, 6)
-
-                        if isEmojiKeyboardActive {
-                            Color.clear
-                                .frame(height: keyboardHeight)
-                        }
-                    } else {
-                        Color.clear
-                            .frame(height: slotHeight)
-                    }
+            if showEmojiPanel {
+                let pickerHeight: CGFloat = isKeyboardVisible ? 204 : 260
+                EmojiPickerView(height: pickerHeight) { name in
+                    draftText += name
                 }
-                .frame(height: slotHeight, alignment: .top)
-                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.06), lineWidth: 0.5)
+                }
+                .padding(.bottom, 6)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .padding(.horizontal, 14)

@@ -28,7 +28,6 @@ public struct MessagesView: View {
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $scrolledSegment)
         .scrollClipDisabled()
-        .ignoresSafeArea(.container, edges: .bottom)
         .c001PageBackground()
         .safeAreaBar(edge: .top, spacing: 0) {
             floatingMessageSegmentStrip
@@ -259,7 +258,7 @@ public struct MessagesView: View {
                                 }
                             }
                         }
-                        .padding(.bottom, 42)
+                        .padding(.bottom, 16)
                     }
                 }
                 .refreshable {
@@ -419,7 +418,7 @@ public struct MessagesView: View {
                                 }
                             }
                         }
-                        .padding(.bottom, 42)
+                        .padding(.bottom, 16)
                     }
                 }
                 .refreshable {

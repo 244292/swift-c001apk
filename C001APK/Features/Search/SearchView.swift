@@ -386,7 +386,6 @@ public struct SearchView: View {
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $scrolledCategory)
         .scrollClipDisabled()
-        .ignoresSafeArea(.container, edges: .bottom)
         .onChange(of: scrolledCategory) { _, newCat in
             if let newCat, newCat != viewModel.category {
                 viewModel.category = newCat
@@ -444,7 +443,7 @@ public struct SearchView: View {
                         ProgressView().padding(.vertical, 16)
                     }
                 }
-                .padding(.bottom, 88)
+                .padding(.bottom, 16)
             }
             .refreshable {
                 await viewModel.submitSearch(viewModel.submittedKeyword, category: cat, appState: appState, force: true)

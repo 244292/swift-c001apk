@@ -24,7 +24,6 @@ public struct FollowView: View {
             .scrollTargetBehavior(.paging)
             .scrollPosition(id: $scrolledSegment)
             .scrollClipDisabled()
-            .ignoresSafeArea(.container, edges: .bottom)
             .c001PageBackground()
             .safeAreaBar(edge: .top, spacing: 0) {
                 floatingSegmentStrip
@@ -148,7 +147,7 @@ public struct FollowView: View {
                         }
                     }
                     .padding(.top, 2)
-                    .padding(.bottom, 88)
+                    .padding(.bottom, 16)
                 }
             }
             .refreshable {

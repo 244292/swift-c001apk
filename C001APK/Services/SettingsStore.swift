@@ -27,22 +27,6 @@ public enum AppearanceMode: Int, CaseIterable, Codable, Identifiable, Sendable {
     }
 }
 
-public enum SplitReadingMode: Int, CaseIterable, Codable, Identifiable, Sendable {
-    case automatic = 0
-    case alwaysOn = 1
-    case alwaysOff = 2
-
-    public var id: Int { rawValue }
-
-    public var label: String {
-        switch self {
-        case .automatic: return "自动"
-        case .alwaysOn: return "开启"
-        case .alwaysOff: return "关闭"
-        }
-    }
-}
-
 public enum MediaAutoLoadMode: Int, CaseIterable, Codable, Identifiable, Sendable {
     case always = 0
     case wifiOnly = 1
@@ -145,8 +129,8 @@ public final class SettingsStore {
     public var hideHomePublishButton: Bool {
         didSet { defaults.set(hideHomePublishButton, forKey: "settings.hideHomePublishButton") }
     }
-    public var splitReadingMode: SplitReadingMode {
-        didSet { defaults.set(splitReadingMode.rawValue, forKey: "settings.splitReadingMode") }
+    public var minimizeTabBarOnScroll: Bool {
+        didSet { defaults.set(minimizeTabBarOnScroll, forKey: "settings.minimizeTabBarOnScroll") }
     }
     public var fontScale: Double {
         didSet { defaults.set(fontScale, forKey: "settings.fontScale") }
@@ -268,7 +252,7 @@ public final class SettingsStore {
         }
 
         self.hideHomePublishButton = defaults.bool(forKey: "settings.hideHomePublishButton")
-        self.splitReadingMode = SplitReadingMode(rawValue: defaults.integer(forKey: "settings.splitReadingMode")) ?? .automatic
+        self.minimizeTabBarOnScroll = defaults.object(forKey: "settings.minimizeTabBarOnScroll") as? Bool ?? true
         let savedScale = defaults.double(forKey: "settings.fontScale")
         self.fontScale = savedScale > 0 ? savedScale : 1.0
 

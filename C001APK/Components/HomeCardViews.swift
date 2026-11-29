@@ -129,12 +129,16 @@ struct BannerCarouselView: View {
         return ((rounded % count) + count) % count
     }
 
-    private let bannerCropAspectRatio: CGFloat = 4.5
-
     private func cardSize(at index: Int, maxStageWidth: CGFloat) -> CGSize {
+        let url = banners.indices.contains(index) ? banners[index].image : ""
+        let rawRatio = detectedRatios[index]
+            ?? MediaGridView.inferredAspectRatio(from: url)
+            ?? 2.2
+        let clamped = max(0.45, min(rawRatio, 4.8))
         let width = max(160, round(maxStageWidth))
-        let height = max(56, round(width / bannerCropAspectRatio))
-        return CGSize(width: width, height: height)
+        let height = min(360, max(56, round(width / clamped)))
+        let adjustedWidth = min(maxStageWidth, round(height * clamped))
+        return CGSize(width: adjustedWidth, height: height)
     }
 
     private func updateDetectedRatio(index: Int, size: CGSize) {
@@ -169,7 +173,7 @@ struct BannerCarouselView: View {
                     Color(.secondarySystemGroupedBackground)
                         .frame(width: itemSize.width, height: itemSize.height)
                         .overlay {
-                            RemoteImageView(url: banner.image, maxPixelSize: 1200, contentMode: .fill) { size in
+                            RemoteImageView(url: banner.image, maxPixelSize: 1200, contentMode: .fit) { size in
                                 updateDetectedRatio(index: idx, size: size)
                             }
                             .frame(width: itemSize.width, height: itemSize.height)
@@ -327,6 +331,7 @@ struct BannerCarouselView: View {
             }
             .frame(maxWidth: .infinity)
             .frame(height: visibleLayers > 1 ? maxCardHeight + bottomInset + 2 : maxCardHeight)
+            .animation(.interpolatingSpring(stiffness: 220, damping: 24), value: activeCardSize)
             .animation(.interpolatingSpring(stiffness: 220, damping: 24), value: maxCardHeight)
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.width
@@ -435,7 +440,7 @@ public struct IconLinksScrollView: View {
         let raw = detectedRatios[link.id]
             ?? MediaGridView.inferredAspectRatio(from: link.image)
             ?? 1.0
-        return max(1.0, min(raw, 2.8))
+        return max(0.55, min(raw, 3.2))
     }
 
     public static func isWideIconURL(_ url: String) -> Bool {
@@ -458,9 +463,9 @@ public struct IconLinksScrollView: View {
                 LazyHStack(spacing: 14) {
                     ForEach(links) { link in
                         let ratio = aspectRatio(for: link)
-                        let isWidePNGLogo = link.image.lowercased().contains(".png") && (ratio >= 1.45 || Self.isWideIconURL(link.image))
                         let iconHeight: CGFloat = 46
-                        let iconWidth: CGFloat = isWidePNGLogo ? round(iconHeight * ratio) : 46
+                        let iconWidth: CGFloat = max(32, min(140, round(iconHeight * ratio)))
+                        let isNonSquareLogo = abs(ratio - 1.0) > 0.08
                         let labelWidth: CGFloat = max(62, iconWidth)
                         let sourceID = "iconlink-\(transitionSeed)-\(link.id)"
                         Button {
@@ -474,7 +479,7 @@ public struct IconLinksScrollView: View {
                                         RemoteImageView(
                                             url: link.image,
                                             maxPixelSize: 260,
-                                            contentMode: isWidePNGLogo ? .fit : .fill
+                                            contentMode: isNonSquareLogo ? .fit : .fill
                                         ) { size in
                                             guard size.width > 0, size.height > 0 else { return }
                                             let r = size.width / size.height
@@ -514,14 +519,17 @@ public struct IconLinksScrollView: View {
                                         .frame(width: labelWidth)
                                 }
                             }
-                            .padding(.vertical, 2)
+                            .padding(.top, 5)
+                            .padding(.bottom, 2)
+                            .padding(.horizontal, 4)
                             .applyZoomSource(id: sourceID, in: zoomNamespace, cornerRadius: 12)
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                .padding(.horizontal, 10)
+                .padding(.top, 6)
+                .padding(.bottom, 10)
             }
             .c001CardStyle(cornerRadius: 20)
             .padding(.horizontal, 12)
@@ -758,6 +766,7 @@ struct ImageTextSectionsView: View {
             }
             .frame(maxWidth: .infinity)
             .frame(height: visibleLayers > 1 ? maxCardHeight + bottomInset + 2 : maxCardHeight)
+            .animation(.interpolatingSpring(stiffness: 220, damping: 24), value: activeCardSize)
             .animation(.interpolatingSpring(stiffness: 220, damping: 24), value: maxCardHeight)
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.width
@@ -813,7 +822,7 @@ struct SectionHeaderRow: View {
                     .contentShape(Capsule())
                     .glassEffect(.regular.interactive(), in: .capsule)
                     .foregroundStyle(Color.accentColor)
-                    .applyZoomSource(id: sourceID, in: zoomNamespace)
+                    .applyZoomCapsuleSource(id: sourceID, in: zoomNamespace)
                 }
                 .buttonStyle(.plain)
             }

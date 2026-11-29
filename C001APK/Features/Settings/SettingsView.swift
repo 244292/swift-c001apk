@@ -47,16 +47,12 @@ public struct SettingsView: View {
                     showRootTabEditor = true
                 }
 
+                Toggle("底栏随页面滑动自动收起", isOn: $settings.minimizeTabBarOnScroll)
                 Toggle("不写东西（隐藏主页发布按钮）", isOn: $settings.hideHomePublishButton)
                 Toggle("触感反馈", isOn: $settings.enableHapticFeedback)
             }
 
             Section("阅读与评论") {
-                Picker("分栏阅读", selection: $settings.splitReadingMode) {
-                    ForEach(SplitReadingMode.allCases) { mode in
-                        Text(mode.label).tag(mode)
-                    }
-                }
 
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
@@ -220,6 +216,11 @@ public struct SettingsView: View {
             Button("取消", role: .cancel) {}
         }
         .alert("发现版本 \(latestRelease?.tagName ?? "")", isPresented: $showReleaseAlert) {
+            if let directURL = latestRelease?.downloadURL ?? latestRelease?.htmlURL {
+                Button("直接下载") {
+                    UIApplication.shared.open(directURL)
+                }
+            }
             if let url = latestRelease?.htmlURL {
                 Button("前往 GitHub 查看") {
                     UIApplication.shared.open(url)

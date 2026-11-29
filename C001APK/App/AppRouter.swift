@@ -113,6 +113,19 @@ public extension View {
     }
 
     @ViewBuilder
+    func applyZoomCapsuleSource(id: String?, in namespace: Namespace.ID?) -> some View {
+        if let id, let namespace {
+            self.matchedTransitionSource(id: id, in: namespace) { configuration in
+                configuration
+                    .background(Color.clear)
+                    .clipShape(RoundedRectangle(cornerRadius: 999, style: .continuous))
+            }
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder
     func applyZoomTransition(sourceID: String?, in namespace: Namespace.ID?) -> some View {
         if let sourceID, let namespace {
             self.navigationTransition(.zoom(sourceID: sourceID, in: namespace))
@@ -238,7 +251,7 @@ public enum AppRoute: Hashable, Sendable {
     case page(link: String, title: String, transitionID: String? = nil)
     case partitionHub(transitionID: String? = nil)
     case followFeed(transitionID: String? = nil)
-    case productCategoryBrowser(transitionID: String? = nil)
+    case productCategoryBrowser(initialCategory: String? = nil, transitionID: String? = nil)
     case coolpic(tag: String, transitionID: String? = nil)
     case messages
     case chat(ukey: String, uid: String, username: String, avatar: String, transitionID: String? = nil)
@@ -270,7 +283,7 @@ public enum AppRoute: Hashable, Sendable {
              let .page(_, _, id),
              let .partitionHub(id),
              let .followFeed(id),
-             let .productCategoryBrowser(id),
+             let .productCategoryBrowser(_, id),
              let .coolpic(_, id),
              let .chat(_, _, _, _, id),
              let .history(id),
@@ -306,7 +319,7 @@ public enum AppRoute: Hashable, Sendable {
         case let .page(link, title, _): return .page(link: link, title: title, transitionID: id)
         case .partitionHub: return .partitionHub(transitionID: id)
         case .followFeed: return .followFeed(transitionID: id)
-        case .productCategoryBrowser: return .productCategoryBrowser(transitionID: id)
+        case let .productCategoryBrowser(initialCategory, _): return .productCategoryBrowser(initialCategory: initialCategory, transitionID: id)
         case let .coolpic(tag, _): return .coolpic(tag: tag, transitionID: id)
         case .messages: return .messages
         case let .chat(ukey, uid, username, avatar, _): return .chat(ukey: ukey, uid: uid, username: username, avatar: avatar, transitionID: id)
@@ -343,7 +356,20 @@ public enum AppRoute: Hashable, Sendable {
         case let .vote(id): return .feed(id: id, transitionID: transitionID)
         case let .page(link):
             if link.lowercased().contains("/product/categorylist") {
-                return .productCategoryBrowser(transitionID: transitionID)
+                let queryTitle: String? = {
+                    guard let comp = URLComponents(string: link),
+                          let items = comp.queryItems else { return nil }
+                    for key in ["title", "category", "name", "tab", "id", "categoryId"] {
+                        if let val = items.first(where: { $0.name.caseInsensitiveCompare(key) == .orderedSame })?.value?
+                            .trimmingCharacters(in: .whitespacesAndNewlines),
+                           !val.isEmpty {
+                            return val
+                        }
+                    }
+                    return nil
+                }()
+                let initialCat = titleArg ?? queryTitle
+                return .productCategoryBrowser(initialCategory: initialCat, transitionID: transitionID)
             }
             let resolvedTitle = titleArg
                 ?? FeedLink.inferredPageTitle(from: link)

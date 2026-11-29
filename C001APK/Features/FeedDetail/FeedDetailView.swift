@@ -17,7 +17,7 @@ public struct FeedDetailView: View {
     @State private var showExportWarningAlert = false
     @State private var shareURL: URL?
     @State private var articleShareImageURL: URL?
-    @State private var compactNavProgress: CGFloat = 0
+    @State private var showCollapsedNavToolbar = false
     @State private var scrollToTopTrigger = 0
     @State private var articleCoverRatio: CGFloat?
 
@@ -84,7 +84,7 @@ public struct FeedDetailView: View {
         .c001PageBackground()
         .toolbar {
             if let feed = viewModel.feed {
-                if compactNavProgress > 0.08 {
+                if showCollapsedNavToolbar {
                     let isFollowed = (appState.accounts.isLoggedIn && appState.settings.enableCloudFollowLoad && feed.isAuthorFollowed)
                         || appState.localFollow.contains(uid: feed.uid)
                     let primaryStatus = feed.authorLoginTime.map { "活跃 · \(Formatting.relativeTime($0))" }
@@ -166,6 +166,7 @@ public struct FeedDetailView: View {
                 }
             }
         }
+        .animation(.easeInOut(duration: 0.18), value: showCollapsedNavToolbar)
         .safeAreaInset(edge: .bottom) {
             if let feed = viewModel.feed {
                 bottomInteractionBar(feed)
@@ -222,7 +223,6 @@ public struct FeedDetailView: View {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     VStack(alignment: .leading, spacing: 14) {
                         authorBar(feed)
-                            .opacity(max(0.25, 1.0 - compactNavProgress * 0.65))
 
                         if !feed.subTabBadgeText.isEmpty {
                             FeedSubTabBadgeView(feed: feed)
@@ -423,12 +423,10 @@ public struct FeedDetailView: View {
                 if offset > 16, !viewModel.didCheckScrollDetail {
                     Task { await viewModel.checkDetailConsistencyOnScrollIfNeeded(appState: appState) }
                 }
-                let raw = min(1, max(0, (offset - 36) / 60))
-                let progress = raw <= 0.04 ? 0 : (raw >= 0.96 ? 1 : raw)
-                if abs(progress - compactNavProgress) > 0.08 || (progress == 0 && compactNavProgress != 0) || (progress == 1 && compactNavProgress != 1) {
-                    withAnimation(.easeOut(duration: 0.16)) {
-                        compactNavProgress = progress
-                    }
+                if !showCollapsedNavToolbar && offset > 60 {
+                    showCollapsedNavToolbar = true
+                } else if showCollapsedNavToolbar && offset < 36 {
+                    showCollapsedNavToolbar = false
                 }
             }
             .onChange(of: scrollToTopTrigger) { _, _ in

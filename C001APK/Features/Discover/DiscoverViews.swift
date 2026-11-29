@@ -180,7 +180,6 @@ public struct TopicDetailView: View {
                     }
                 }
             }
-            .ignoresSafeArea(.container, edges: .bottom)
             .c001PageBackground()
             .navigationTitle(topic?.title.isEmpty == false ? TopicItem.cleanTitle(topic!.title) : TopicItem.cleanTitle(tag))
             .navigationBarTitleDisplayMode(.inline)
@@ -442,7 +441,7 @@ public struct TopicDetailView: View {
                         }
                     }
                 }
-                .padding(.bottom, 88)
+                .padding(.bottom, 16)
             }
         }
         .scrollEdgeEffectHidden(true, for: .top)
@@ -817,7 +816,6 @@ public struct ProductDetailView: View {
                     }
                 }
             }
-            .ignoresSafeArea(.container, edges: .bottom)
             .c001PageBackground()
             .navigationTitle(product?.title.isEmpty == false ? product!.title : (initialTitle ?? ""))
             .navigationBarTitleDisplayMode(.inline)
@@ -957,7 +955,7 @@ public struct ProductDetailView: View {
                         }
                     }
                 }
-                .padding(.bottom, 88)
+                .padding(.bottom, 16)
             }
         }
         .scrollEdgeEffectHidden(true, for: .top)
@@ -1475,7 +1473,7 @@ public struct AppDetailView: View {
     @State private var isLoading = true
     @State private var isLoadingMore = false
     @State private var isTogglingFollow = false
-    @State private var compactNavProgress: CGFloat = 0
+    @State private var showCollapsedNavToolbar = false
     @State private var page = 1
     @State private var hasMore = true
 
@@ -1581,7 +1579,6 @@ public struct AppDetailView: View {
                         .padding(14)
                         .c001CardStyle(cornerRadius: 22)
                         .padding(.horizontal, 12)
-                        .opacity(max(0.25, 1.0 - compactNavProgress * 0.65))
                     }
 
                     if (!hasLoaded || isLoading) && comments.isEmpty {
@@ -1605,23 +1602,21 @@ public struct AppDetailView: View {
             .onScrollGeometryChange(for: CGFloat.self) { geo in
                 geo.contentOffset.y + geo.contentInsets.top
             } action: { _, offset in
-                let progress = min(1, max(0, (offset - 36) / 70))
-                if abs(progress - compactNavProgress) > 0.02 {
-                    withAnimation(.easeOut(duration: 0.16)) {
-                        compactNavProgress = progress
-                    }
+                if !showCollapsedNavToolbar && offset > 60 {
+                    showCollapsedNavToolbar = true
+                } else if showCollapsedNavToolbar && offset < 36 {
+                    showCollapsedNavToolbar = false
                 }
             }
             .refreshable {
                 await reload()
             }
             .scrollClipDisabled()
-            .ignoresSafeArea(.container, edges: .bottom)
             .c001PageBackground()
             .navigationTitle(app?.title.isEmpty == false ? app!.title : (initialTitle ?? ""))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if let app, compactNavProgress > 0.08 {
+                if let app, showCollapsedNavToolbar {
                     let primaryText = !app.score.isEmpty ? "\(app.score) 分" : (app.version.isEmpty ? app.title : app.version)
                     let secondaryText = app.followNum > 0
                         ? "\(Formatting.count(app.followNum)) 关注"
@@ -1815,7 +1810,7 @@ public struct DyhDetailView: View {
     @State private var isLoading = true
     @State private var isLoadingMore = false
     @State private var isTogglingFollow = false
-    @State private var compactNavProgress: CGFloat = 0
+    @State private var showCollapsedNavToolbar = false
     @State private var page = 1
     @State private var hasMore = true
 
@@ -1861,7 +1856,6 @@ public struct DyhDetailView: View {
                         .padding(14)
                         .c001CardStyle(cornerRadius: 22)
                         .padding(.horizontal, 12)
-                        .opacity(max(0.25, 1.0 - compactNavProgress * 0.65))
                     }
 
                     if (!hasLoaded || isLoading) && rows.isEmpty {
@@ -1885,23 +1879,21 @@ public struct DyhDetailView: View {
             .onScrollGeometryChange(for: CGFloat.self) { geo in
                 geo.contentOffset.y + geo.contentInsets.top
             } action: { _, offset in
-                let progress = min(1, max(0, (offset - 36) / 70))
-                if abs(progress - compactNavProgress) > 0.02 {
-                    withAnimation(.easeOut(duration: 0.16)) {
-                        compactNavProgress = progress
-                    }
+                if !showCollapsedNavToolbar && offset > 60 {
+                    showCollapsedNavToolbar = true
+                } else if showCollapsedNavToolbar && offset < 36 {
+                    showCollapsedNavToolbar = false
                 }
             }
             .refreshable {
                 await reload()
             }
             .scrollClipDisabled()
-            .ignoresSafeArea(.container, edges: .bottom)
             .c001PageBackground()
             .navigationTitle(dyh?.title.isEmpty == false ? dyh!.title : (initialTitle ?? ""))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if let dyh, compactNavProgress > 0.08 {
+                if let dyh, showCollapsedNavToolbar {
                     CollapsedNavEntityToolbar(
                         avatarURL: dyh.logo,
                         primaryLine: "\(Formatting.count(dyh.followNum)) 订阅",
@@ -2038,7 +2030,7 @@ public struct CollectionDetailView: View {
     @State private var isLoading = true
     @State private var isLoadingMore = false
     @State private var isTogglingFollow = false
-    @State private var compactNavProgress: CGFloat = 0
+    @State private var showCollapsedNavToolbar = false
     @State private var page = 1
     @State private var hasMore = true
 
@@ -2190,7 +2182,6 @@ public struct CollectionDetailView: View {
                         .padding(14)
                         .c001CardStyle(cornerRadius: 22)
                         .padding(.horizontal, 12)
-                        .opacity(max(0.25, 1.0 - compactNavProgress * 0.65))
                     } else if hasLocalFolder {
                         HStack(spacing: 12) {
                             CollectionCoverView(
@@ -2217,7 +2208,6 @@ public struct CollectionDetailView: View {
                         .padding(14)
                         .c001CardStyle(cornerRadius: 22)
                         .padding(.horizontal, 12)
-                        .opacity(max(0.25, 1.0 - compactNavProgress * 0.65))
                     }
 
                     if (!hasLoaded || isLoading) && rows.isEmpty && localOnly.isEmpty {
@@ -2274,23 +2264,21 @@ public struct CollectionDetailView: View {
             .onScrollGeometryChange(for: CGFloat.self) { geo in
                 geo.contentOffset.y + geo.contentInsets.top
             } action: { _, offset in
-                let progress = min(1, max(0, (offset - 36) / 70))
-                if abs(progress - compactNavProgress) > 0.02 {
-                    withAnimation(.easeOut(duration: 0.16)) {
-                        compactNavProgress = progress
-                    }
+                if !showCollapsedNavToolbar && offset > 60 {
+                    showCollapsedNavToolbar = true
+                } else if showCollapsedNavToolbar && offset < 36 {
+                    showCollapsedNavToolbar = false
                 }
             }
             .refreshable {
                 await reload()
             }
             .scrollClipDisabled()
-            .ignoresSafeArea(.container, edges: .bottom)
             .c001PageBackground()
             .navigationTitle(effectiveTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if compactNavProgress > 0.08 {
+                if showCollapsedNavToolbar {
                     if let collection {
                         CollapsedNavEntityToolbar(
                             avatarURL: coverURL,
@@ -2564,7 +2552,6 @@ public struct EventDetailView: View {
             await reload()
         }
         .scrollClipDisabled()
-        .ignoresSafeArea(.container, edges: .bottom)
         .c001PageBackground()
         .navigationTitle(event?.title.isEmpty == false ? event!.title : "活动详情")
         .navigationBarTitleDisplayMode(.inline)
@@ -2704,7 +2691,6 @@ public struct PageFeedView: View {
                 }
             }
             .scrollClipDisabled()
-            .ignoresSafeArea(.container, edges: .bottom)
             .c001PageBackground()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
@@ -2789,7 +2775,7 @@ public struct PageFeedView: View {
                                 }
                         }
                     }
-                    .padding(.bottom, 88)
+                    .padding(.bottom, 16)
                 }
             }
             .refreshable {
@@ -3051,7 +3037,6 @@ public struct CoolPicView: View {
             .scrollTargetBehavior(.paging)
             .scrollPosition(id: $scrolledSort)
             .scrollClipDisabled()
-            .ignoresSafeArea(.container, edges: .bottom)
             .c001PageBackground()
             .safeAreaBar(edge: .top, spacing: 0) {
                 FloatingTabStrip(
@@ -3137,7 +3122,7 @@ public struct CoolPicView: View {
                                 }
                         }
                     }
-                    .padding(.bottom, 88)
+                    .padding(.bottom, 16)
                 }
             }
             .refreshable {
@@ -3815,7 +3800,7 @@ public struct PartitionHubView: View {
                     }
                 }
                 .padding(.vertical, 10)
-                .padding(.bottom, 72)
+                .padding(.bottom, 16)
             }
             .contentShape(Rectangle())
             .simultaneousGesture(
@@ -3849,7 +3834,6 @@ public struct PartitionHubView: View {
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $scrolledChannelID)
         .scrollClipDisabled()
-        .ignoresSafeArea(.container, edges: .bottom)
         .onChange(of: scrolledChannelID) { _, next in
             if let next, next != selectedChannelID {
                 selectedChannelID = next
@@ -3904,7 +3888,7 @@ public struct PartitionHubView: View {
                         }
                     }
                     .padding(.vertical, 8)
-                    .padding(.bottom, 88)
+                    .padding(.bottom, 16)
                 }
             }
             .refreshable {
@@ -4002,16 +3986,76 @@ public struct PartitionHubView: View {
 public struct ProductCategoryBrowserView: View {
     @MainActor private static var cachedGroups: [ProductCategoryGroup] = []
 
+    public let initialCategory: String?
+
     @Environment(AppState.self) private var appState
     @Environment(\.zoomNamespace) private var zoomNamespace
     @State private var transitionSeed = UUID().uuidString
-    @State private var groups: [ProductCategoryGroup] = ProductCategoryBrowserView.cachedGroups
-    @State private var selectedGroupID: String = ProductCategoryBrowserView.cachedGroups.first?.id ?? ""
-    @State private var scrolledGroupID: String? = ProductCategoryBrowserView.cachedGroups.first?.id
+    @State private var groups: [ProductCategoryGroup]
+    @State private var selectedGroupID: String
+    @State private var scrolledGroupID: String?
     @State private var searchText = ""
-    @State private var isLoading: Bool = ProductCategoryBrowserView.cachedGroups.isEmpty
+    @State private var isLoading: Bool
 
-    public init() {}
+    public init(initialCategory: String? = nil) {
+        self.initialCategory = initialCategory
+        let cached = Self.cachedGroups
+        let initialGroup = Self.matchingGroup(in: cached, for: initialCategory) ?? cached.first
+        _groups = State(initialValue: cached)
+        _selectedGroupID = State(initialValue: initialGroup?.id ?? "")
+        _scrolledGroupID = State(initialValue: initialGroup?.id)
+        _isLoading = State(initialValue: cached.isEmpty)
+    }
+
+    private static func matchingGroup(in groups: [ProductCategoryGroup], for target: String?) -> ProductCategoryGroup? {
+        guard let raw = target?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else { return nil }
+        let clean = TopicItem.cleanTitle(raw).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !clean.isEmpty else { return nil }
+
+        // 1. Exact top-level group title match (e.g. "手机", "平板", "智能家居")
+        if let exactGroup = groups.first(where: {
+            $0.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == clean
+        }) {
+            return exactGroup
+        }
+
+        // 2. Top-level group ID match
+        if let byGroupID = groups.first(where: {
+            let gid = $0.id.lowercased()
+            return gid == clean || gid.hasSuffix("-\(clean)") || gid.contains("-\(clean)-")
+        }) {
+            return byGroupID
+        }
+
+        // 3. Exact child item title or URL tag match inside a group (e.g. "路由器" under "智能家居")
+        if let byExactChildItem = groups.first(where: { grp in
+            grp.items.contains { item in
+                let itemTitle = TopicItem.cleanTitle(item.title).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if itemTitle == clean { return true }
+                let itemURL = item.url.removingPercentEncoding?.lowercased() ?? item.url.lowercased()
+                return itemURL.hasSuffix("/t/\(clean)") || itemURL.contains("title=\(clean)") || itemURL.contains("tag=\(clean)")
+            }
+        }) {
+            return byExactChildItem
+        }
+
+        // 4. Partial top-level group title match
+        if let partialGroup = groups.first(where: {
+            let title = $0.title.lowercased()
+            return title.contains(clean) || clean.contains(title)
+        }) {
+            return partialGroup
+        }
+
+        // 5. Partial child item title match inside a group
+        return groups.first(where: { grp in
+            grp.items.contains { item in
+                let itemTitle = TopicItem.cleanTitle(item.title).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                return !itemTitle.isEmpty && (itemTitle.contains(clean) || clean.contains(itemTitle))
+            }
+        })
+    }
 
     private var activeGroup: ProductCategoryGroup {
         groups.first { $0.id == selectedGroupID }
@@ -4068,7 +4112,7 @@ public struct ProductCategoryBrowserView: View {
                             }
                         }
                         .padding(.vertical, 10)
-                        .padding(.bottom, 76)
+                        .padding(.bottom, 16)
                         .contentShape(Rectangle())
                         .simultaneousGesture(
                             TapGesture().onEnded {
@@ -4097,7 +4141,7 @@ public struct ProductCategoryBrowserView: View {
                                             }
                                         }
                                         .padding(.vertical, 10)
-                                        .padding(.bottom, 76)
+                                        .padding(.bottom, 16)
                                     }
                                     .contentShape(Rectangle())
                                     .simultaneousGesture(
@@ -4120,7 +4164,6 @@ public struct ProductCategoryBrowserView: View {
                     .scrollClipDisabled()
                 }
             }
-            .ignoresSafeArea(.container, edges: .bottom)
             .c001PageBackground()
             .safeAreaBar(edge: .top, spacing: 0) {
                 if !isSearching && !groups.isEmpty {
@@ -4163,23 +4206,29 @@ public struct ProductCategoryBrowserView: View {
             .task {
                 if groups.isEmpty && !Self.cachedGroups.isEmpty {
                     groups = Self.cachedGroups
-                    if selectedGroupID.isEmpty, let first = Self.cachedGroups.first?.id {
-                        selectedGroupID = first
-                        scrolledGroupID = first
+                    if let target = Self.matchingGroup(in: Self.cachedGroups, for: initialCategory) ?? Self.cachedGroups.first {
+                        selectedGroupID = target.id
+                        scrolledGroupID = target.id
                     }
                     isLoading = false
                     return
                 }
-                guard groups.isEmpty else { return }
+                guard groups.isEmpty else {
+                    if let target = Self.matchingGroup(in: groups, for: initialCategory), selectedGroupID != target.id {
+                        selectedGroupID = target.id
+                        scrolledGroupID = target.id
+                    }
+                    return
+                }
                 isLoading = true
                 let loaded = (try? await API.productCategoryGroups()) ?? []
                 if !loaded.isEmpty {
                     Self.cachedGroups = loaded
                 }
                 groups = loaded
-                if selectedGroupID.isEmpty, let first = loaded.first?.id {
-                    selectedGroupID = first
-                    scrolledGroupID = first
+                if let target = Self.matchingGroup(in: loaded, for: initialCategory) ?? loaded.first {
+                    selectedGroupID = target.id
+                    scrolledGroupID = target.id
                 }
                 isLoading = false
             }
@@ -4189,65 +4238,67 @@ public struct ProductCategoryBrowserView: View {
     private func categoryCardRow(_ item: HomeIconLink) -> some View {
         let isWide = IconLinksScrollView.isWideIconURL(item.image)
         let sourceID = "pcat-card-\(transitionSeed)-\(item.id)"
+        let subtitleText: String = {
+            let parts = [item.subtitle, item.hotText]
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            var unique: [String] = []
+            for p in parts where !unique.contains(p) {
+                unique.append(p)
+            }
+            return unique.joined(separator: " · ")
+        }()
+
         return Button {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             appState.openRawLink(item.url, title: item.title, transitionID: sourceID)
         } label: {
             HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color(.tertiarySystemGroupedBackground))
-                    if !item.image.isEmpty {
-                        if isWide {
-                            RemoteImageView(url: item.image, maxPixelSize: 220, contentMode: .fit)
-                                .frame(width: 48, height: 24)
-                        } else {
-                            RemoteImageView(url: item.image, maxPixelSize: 160, contentMode: .fit)
-                                .frame(width: 38, height: 38)
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        }
-                    } else {
-                        Image(systemName: "cpu")
-                            .font(.body)
-                            .foregroundStyle(Color.accentColor)
+                if !item.image.isEmpty {
+                    RemoteImageView(
+                        url: item.image,
+                        maxPixelSize: 160,
+                        contentMode: isWide ? .fit : .fill
+                    )
+                    .frame(width: 46, height: 46)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
                     }
-                }
-                .frame(width: 56, height: 48)
-                .overlay {
+                } else {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5)
+                        .fill(Color.accentColor.opacity(0.14))
+                        .frame(width: 46, height: 46)
+                        .overlay {
+                            Image(systemName: "cpu")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.accentColor)
+                        }
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(item.title)
+                    Text(TopicItem.cleanTitle(item.title))
                         .font(.body.weight(.medium))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
-                    if !item.subtitle.isEmpty {
-                        Text(item.subtitle)
+                    if !subtitleText.isEmpty {
+                        Text(subtitleText)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                 }
-                Spacer(minLength: 8)
-                if !item.hotText.isEmpty {
-                    Text(item.hotText)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+                Spacer()
                 Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
+                    .font(.caption)
                     .foregroundStyle(.tertiary)
             }
             .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
             .c001CardStyle(cornerRadius: 20)
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(.horizontal, 12)
             .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .applyZoomSource(id: sourceID, in: zoomNamespace, cornerRadius: 20)
-            .padding(.horizontal, 12)
         }
         .buttonStyle(.plain)
     }

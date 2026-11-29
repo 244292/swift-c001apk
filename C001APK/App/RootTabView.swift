@@ -4,6 +4,9 @@ import SwiftUI
 public struct RootTabView: View {
     @Environment(AppState.self) private var appState
     @Namespace private var appZoomNamespace
+    @State private var startupRelease: AppReleaseInfo?
+    @State private var showStartupUpdateAlert = false
+    @State private var didRunStartupUpdateCheck = false
 
     public init() {}
 
@@ -24,7 +27,7 @@ public struct RootTabView: View {
                 }
             }
             .tabViewStyle(.sidebarAdaptable)
-            .tabBarMinimizeBehavior(.onScrollDown)
+            .tabBarMinimizeBehavior(appState.settings.minimizeTabBarOnScroll ? .onScrollDown : .never)
             .ignoresSafeArea(state.composeMode != nil ? .keyboard : [], edges: .bottom)
             .environment(\.zoomNamespace, appZoomNamespace)
             .environment(\.oledPureBlack, appState.settings.useOledPureBlackDarkMode)
@@ -71,6 +74,32 @@ public struct RootTabView: View {
             }
         }
         .animation(.snappy(duration: 0.22), value: appState.toastMessage)
+        .alert("发现新版本 \(startupRelease?.tagName ?? "")", isPresented: $showStartupUpdateAlert) {
+            if let directURL = startupRelease?.downloadURL ?? startupRelease?.htmlURL {
+                Button("直接下载") {
+                    UIApplication.shared.open(directURL)
+                }
+            }
+            if let url = startupRelease?.htmlURL {
+                Button("前往 GitHub 查看") {
+                    UIApplication.shared.open(url)
+                }
+            }
+            Button("暂不更新", role: .cancel) {}
+        } message: {
+            Text(startupRelease?.name ?? "")
+        }
+        .task {
+            guard !didRunStartupUpdateCheck else { return }
+            didRunStartupUpdateCheck = true
+            guard appState.settings.autoCheckUpdate else { return }
+            try? await Task.sleep(for: .seconds(1.2))
+            if let release = try? await UpdateChecker.fetchLatestRelease(),
+               UpdateChecker.isNewerThanCurrent(release.tagName) {
+                startupRelease = release
+                showStartupUpdateAlert = true
+            }
+        }
     }
 
     @ViewBuilder
@@ -213,9 +242,10 @@ public struct AppRouteDestinationView: View {
             FollowView()
                 .c001NativeTopBar()
                 .applyZoomTransition(sourceID: transitionID, in: zoomNamespace)
-        case .productCategoryBrowser:
-            ProductCategoryBrowserView()
+        case let .productCategoryBrowser(initialCategory, transitionID):
+            ProductCategoryBrowserView(initialCategory: initialCategory)
                 .c001NativeTopBar()
+                .applyZoomTransition(sourceID: transitionID, in: zoomNamespace)
         case let .coolpic(tag, transitionID):
             CoolPicView(initialTag: tag)
                 .c001NativeTopBar()

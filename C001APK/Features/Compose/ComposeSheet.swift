@@ -17,7 +17,7 @@ public struct ComposeFloatingOverlayHost: View {
 
     private func dismissWithSlide() {
         resignComposeKeyboardImmediately()
-        withAnimation(.interpolatingSpring(stiffness: 300, damping: 32)) {
+        withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
             composeMode = nil
         }
     }
@@ -38,13 +38,19 @@ public struct ComposeFloatingOverlayHost: View {
                     dismissWithSlide()
                 }
                 .contentShape(Rectangle())
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(
+                    .asymmetric(
+                        insertion: .move(edge: .bottom).combined(with: .opacity),
+                        removal: .offset(y: 42).combined(with: .opacity)
+                    )
+                )
                 .zIndex(1)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .ignoresSafeArea(.container, edges: .bottom)
         .scrollEdgeEffectHidden(true)
+        .animation(.snappy(duration: 0.24, extraBounce: 0), value: composeMode?.id)
     }
 }
 
@@ -136,23 +142,23 @@ public struct ComposeSheet: View {
             }
             .onChange(of: isInputFocused) { _, focused in
                 if focused, showEmojiPanel {
-                    showEmojiPanel = false
+                    withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
+                        showEmojiPanel = false
+                    }
                 }
             }
             .onChange(of: isPickerSearchFocused) { _, focused in
                 if focused, showEmojiPanel {
-                    showEmojiPanel = false
+                    withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
+                        showEmojiPanel = false
+                    }
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-                withAnimation(.snappy(duration: 0.25)) {
-                    isKeyboardVisible = true
-                }
+                isKeyboardVisible = true
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-                withAnimation(.snappy(duration: 0.25)) {
-                    isKeyboardVisible = false
-                }
+                isKeyboardVisible = false
             }
             .onChange(of: photoItems) { _, items in
                 handleSelectedPhotoItems(items)
@@ -206,7 +212,12 @@ public struct ComposeSheet: View {
                 .strokeBorder(strokeColor, lineWidth: 0.5)
         }
         .padding(.horizontal, 12)
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .transition(
+            .asymmetric(
+                insertion: .move(edge: .bottom).combined(with: .opacity),
+                removal: .offset(y: 28).combined(with: .opacity)
+            )
+        )
     }
 
     private func handleSelectedPhotoItems(_ items: [PhotosPickerItem]) {
@@ -233,7 +244,7 @@ public struct ComposeSheet: View {
 
     private func toggleEmojiAndKeyboard() {
         if showEmojiPanel {
-            withAnimation(.snappy(duration: 0.24)) {
+            withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
                 showEmojiPanel = false
             }
             if activePanel == .compose {
@@ -245,7 +256,7 @@ public struct ComposeSheet: View {
             isInputFocused = false
             isPickerSearchFocused = false
             resignComposeKeyboardImmediately()
-            withAnimation(.snappy(duration: 0.24)) {
+            withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
                 showEmojiPanel = true
             }
         }
@@ -573,8 +584,8 @@ public struct ComposeSheet: View {
         searchedUsers = []
         searchedTopics = []
         isSearchingPicker = false
-        showEmojiPanel = false
-        withAnimation(.snappy(duration: 0.20)) {
+        withAnimation(.snappy(duration: 0.20, extraBounce: 0)) {
+            showEmojiPanel = false
             activePanel = panel
         }
         // Directly transfer focus to the already-mounted picker search TextField without resigning
@@ -583,8 +594,8 @@ public struct ComposeSheet: View {
     }
 
     private func switchToCompose() {
-        showEmojiPanel = false
-        withAnimation(.snappy(duration: 0.20)) {
+        withAnimation(.snappy(duration: 0.20, extraBounce: 0)) {
+            showEmojiPanel = false
             activePanel = .compose
         }
         // Directly transfer focus back to the already-mounted compose TextField without closing the keyboard.

@@ -1570,7 +1570,6 @@ public struct UserRepliesListView: View {
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $scrolledTab)
         .scrollClipDisabled()
-        .ignoresSafeArea(.container, edges: .bottom)
         .c001PageBackground()
         .safeAreaBar(edge: .top, spacing: 0) {
             FloatingTabStrip(
@@ -1667,7 +1666,7 @@ private struct LoggedInPagedActivityPage: View {
                         }
                     }
                     .padding(.top, 2)
-                    .padding(.bottom, 42)
+                    .padding(.bottom, 16)
                 }
                 .refreshable {
                     await reload(force: true)
