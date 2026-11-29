@@ -6,8 +6,8 @@ public struct HomeView: View {
     @Environment(\.zoomNamespace) private var zoomNamespace
     @Namespace private var fallbackNamespace
     @State private var viewModel = HomeFeedViewModel()
-    @State private var selectedTab: HomeTabType = .feed
-    @State private var scrolledTab: HomeTabType? = .feed
+    @State private var selectedDisplayTab: HomeDisplayTab = .builtin(.feed)
+    @State private var scrolledDisplayTab: HomeDisplayTab? = .builtin(.feed)
     @State private var showTabEditor = false
     @State private var fabState = HomeFabState()
     @State private var navAvatarSeed = UUID().uuidString
@@ -15,30 +15,40 @@ public struct HomeView: View {
     public init() {}
 
     public var body: some View {
-        let visibleTabs = appState.settings.homeTabConfig.visibleTabs
-        let activeTab = visibleTabs.contains(selectedTab) ? selectedTab : .feed
+        let visibleBuiltins = appState.settings.homeTabConfig.visibleTabs
+        let visibleServer = appState.settings.homeTabConfig.visibleServerTabs
+        let displayTabs: [HomeDisplayTab] = visibleBuiltins.map { .builtin($0) } + visibleServer.map { .server($0) }
+        let activeDisplayTab = displayTabs.contains(selectedDisplayTab) ? selectedDisplayTab : .builtin(.feed)
 
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 0) {
-                    ForEach(visibleTabs) { tab in
-                        tabContent(for: tab)
-                            .containerRelativeFrame(.horizontal)
-                            .frame(maxHeight: .infinity)
-                            .id(tab)
+                    ForEach(displayTabs) { dTab in
+                        Group {
+                            switch dTab {
+                            case let .builtin(tab):
+                                tabContent(for: tab)
+                            case let .server(sTab):
+                                serverTabContent(for: sTab)
+                            }
+                        }
+                        .containerRelativeFrame(.horizontal)
+                        .frame(maxHeight: .infinity)
+                        .id(dTab)
                     }
                 }
                 .scrollTargetLayout()
             }
             .scrollTargetBehavior(.paging)
-            .scrollPosition(id: $scrolledTab)
+            .scrollPosition(id: $scrolledDisplayTab)
             .scrollClipDisabled()
             .c001PageBackground()
             .safeAreaBar(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
-                    floatingCategoryStrip(visibleTabs: visibleTabs, activeTab: activeTab, proxy: proxy)
-                    if let subCategories = viewModel.subCategoriesByTab[activeTab], !subCategories.isEmpty {
-                        subCategoryStrip(categories: subCategories, for: activeTab)
+                    floatingCategoryStrip(displayTabs: displayTabs, activeTab: activeDisplayTab, proxy: proxy)
+                    if case let .builtin(builtinTab) = activeDisplayTab,
+                       let subCategories = viewModel.subCategoriesByTab[builtinTab], !subCategories.isEmpty {
+                        subCategoryStrip(categories: subCategories, for: builtinTab)
                     }
                 }
             }
@@ -121,23 +131,25 @@ public struct HomeView: View {
             .sheet(isPresented: $showTabEditor) {
                 HomeTabsEditorSheet()
             }
-            .onChange(of: visibleTabs) { _, newTabs in
-                if !newTabs.contains(selectedTab) {
-                    let fallback = newTabs.first ?? .feed
-                    selectedTab = fallback
-                    scrolledTab = fallback
+            .onChange(of: displayTabs) { _, newTabs in
+                if !newTabs.contains(selectedDisplayTab) {
+                    let fallback = newTabs.first ?? .builtin(.feed)
+                    selectedDisplayTab = fallback
+                    scrolledDisplayTab = fallback
                 }
             }
-            .onChange(of: scrolledTab) { _, newTab in
-                if let newTab, newTab != selectedTab, visibleTabs.contains(newTab) {
-                    selectedTab = newTab
+            .onChange(of: scrolledDisplayTab) { _, newTab in
+                if let newTab, newTab != selectedDisplayTab, displayTabs.contains(newTab) {
+                    selectedDisplayTab = newTab
                 }
             }
-            .onChange(of: activeTab) { _, newTab in
-                appState.homeSelectedTab = newTab
-                if scrolledTab != newTab {
+            .onChange(of: activeDisplayTab) { _, newTab in
+                if case let .builtin(builtin) = newTab {
+                    appState.homeSelectedTab = builtin
+                }
+                if scrolledDisplayTab != newTab {
                     withAnimation(.snappy(duration: 0.25)) {
-                        scrolledTab = newTab
+                        scrolledDisplayTab = newTab
                     }
                 }
                 if fabState.isCollapsed {
@@ -146,32 +158,50 @@ public struct HomeView: View {
                     }
                 }
                 withAnimation(.snappy(duration: 0.25)) {
-                    proxy.scrollTo("tab-chip-\(newTab.rawValue)", anchor: .center)
+                    proxy.scrollTo("tab-chip-\(newTab.id)", anchor: .center)
                 }
             }
             .onAppear {
-                if visibleTabs.contains(appState.homeSelectedTab), selectedTab != appState.homeSelectedTab {
-                    selectedTab = appState.homeSelectedTab
-                    scrolledTab = appState.homeSelectedTab
+                if visibleBuiltins.contains(appState.homeSelectedTab) {
+                    let target: HomeDisplayTab = .builtin(appState.homeSelectedTab)
+                    if selectedDisplayTab != target {
+                        selectedDisplayTab = target
+                        scrolledDisplayTab = target
+                    }
                 }
             }
-            .task(id: "\(appState.isSessionBootstrapped)|\(appState.settings.onboardingCompleted)|\(appState.sessionVersion)|\(activeTab.rawValue)") {
+            .task(id: "\(appState.isSessionBootstrapped)|\(appState.settings.onboardingCompleted)|\(appState.sessionVersion)|\(activeDisplayTab.id)") {
                 guard appState.isSessionBootstrapped, appState.settings.onboardingCompleted else { return }
-                await viewModel.loadInitial(tab: activeTab, appState: appState)
+                switch activeDisplayTab {
+                case let .builtin(tab):
+                    await viewModel.loadInitial(tab: tab, appState: appState)
+                case let .server(sTab):
+                    await viewModel.loadInitialServerTab(sTab, appState: appState)
+                }
             }
             .onChange(of: appState.feedRefreshTrigger) { _, _ in
                 guard appState.settings.onboardingCompleted else { return }
                 Task {
-                    await viewModel.loadInitial(tab: activeTab, appState: appState, force: true)
+                    switch activeDisplayTab {
+                    case let .builtin(tab):
+                        await viewModel.loadInitial(tab: tab, appState: appState, force: true)
+                    case let .server(sTab):
+                        await viewModel.loadInitialServerTab(sTab, appState: appState, force: true)
+                    }
                 }
             }
             .onChange(of: appState.homeDoubleTapTrigger) { _, _ in
                 withAnimation(.snappy) {
-                    proxy.scrollTo("home-top-\(activeTab.rawValue)", anchor: .top)
+                    proxy.scrollTo("home-top-\(activeDisplayTab.id)", anchor: .top)
                     fabState.isCollapsed = false
                 }
                 Task {
-                    await viewModel.loadInitial(tab: activeTab, appState: appState, force: true)
+                    switch activeDisplayTab {
+                    case let .builtin(tab):
+                        await viewModel.loadInitial(tab: tab, appState: appState, force: true)
+                    case let .server(sTab):
+                        await viewModel.loadInitialServerTab(sTab, appState: appState, force: true)
+                    }
                 }
             }
         }
@@ -211,21 +241,21 @@ public struct HomeView: View {
     }
 
     private func floatingCategoryStrip(
-        visibleTabs: [HomeTabType],
-        activeTab: HomeTabType,
+        displayTabs: [HomeDisplayTab],
+        activeTab: HomeDisplayTab,
         proxy: ScrollViewProxy
     ) -> some View {
         FloatingTabStrip(
-            items: visibleTabs,
+            items: displayTabs,
             selection: activeTab,
-            titleProvider: { $0.label },
+            titleProvider: \.title,
             onSelect: { tab in
-                selectedTab = tab
-                scrolledTab = tab
+                selectedDisplayTab = tab
+                scrolledDisplayTab = tab
             },
             onReselect: { tab in
                 withAnimation(.snappy) {
-                    proxy.scrollTo("home-top-\(tab.rawValue)", anchor: .top)
+                    proxy.scrollTo("home-top-\(tab.id)", anchor: .top)
                     fabState.isCollapsed = false
                 }
             }
@@ -257,7 +287,7 @@ public struct HomeView: View {
         } else {
             ScrollView {
                 VStack(spacing: 0) {
-                    Color.clear.frame(height: 0).id("home-top-\(tab.rawValue)")
+                    Color.clear.frame(height: 0).id("home-top-\(HomeDisplayTab.builtin(tab).id)")
                     LazyVStack(spacing: 10) {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                             HomeRowRenderer(row: row)
@@ -280,7 +310,7 @@ public struct HomeView: View {
             .onScrollGeometryChange(for: CGFloat.self) { geo in
                 geo.contentOffset.y + geo.contentInsets.top
             } action: { oldOffset, newOffset in
-                guard tab == selectedTab else { return }
+                guard HomeDisplayTab.builtin(tab) == selectedDisplayTab else { return }
                 let delta = newOffset - oldOffset
                 if newOffset <= 12 {
                     if fabState.isCollapsed { fabState.isCollapsed = false }
@@ -296,6 +326,69 @@ public struct HomeView: View {
             .scrollEdgeEffectStyle(.soft, for: .top)
         }
     }
+    @ViewBuilder
+    private func serverTabContent(for tab: ServerHomeTab) -> some View {
+        let rows = viewModel.serverRowsByID[tab.id] ?? []
+        let isLoading = viewModel.loadingServerTabIDs.contains(tab.id)
+        let errorMessage = viewModel.errorByServerTabID[tab.id]
+
+        if isLoading && rows.isEmpty {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let errorMessage, rows.isEmpty {
+            ContentUnavailableView {
+                Label("加载失败", systemImage: "wifi.exclamationmark")
+            } description: {
+                Text(errorMessage)
+            } actions: {
+                Button("重试") {
+                    Task { await viewModel.loadInitialServerTab(tab, appState: appState, force: true) }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        } else if rows.isEmpty {
+            ContentUnavailableView("暂无内容", systemImage: "tray")
+        } else {
+            ScrollView {
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: 0).id("home-top-\(HomeDisplayTab.server(tab).id)")
+                    LazyVStack(spacing: 10) {
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                            HomeRowRenderer(row: row)
+                                .onAppear {
+                                    preheatUpcomingMedia(in: rows, from: index)
+                                    if index >= rows.count - 4 {
+                                        Task { await viewModel.loadMoreServerTab(tab, appState: appState) }
+                                    }
+                                }
+                        }
+                        if viewModel.loadingMoreServerTabIDs.contains(tab.id) {
+                            ProgressView()
+                                .padding(.vertical, 16)
+                        }
+                    }
+                    .padding(.bottom, 16)
+                }
+            }
+            .onScrollGeometryChange(for: CGFloat.self) { geo in
+                geo.contentOffset.y + geo.contentInsets.top
+            } action: { oldOffset, newOffset in
+                guard HomeDisplayTab.server(tab) == selectedDisplayTab else { return }
+                let delta = newOffset - oldOffset
+                if newOffset <= 12 {
+                    if fabState.isCollapsed { fabState.isCollapsed = false }
+                } else if delta > 8 && newOffset > 40 {
+                    if !fabState.isCollapsed { fabState.isCollapsed = true }
+                } else if delta < -8 {
+                    if fabState.isCollapsed { fabState.isCollapsed = false }
+                }
+            }
+            .refreshable {
+                await viewModel.loadInitialServerTab(tab, appState: appState, force: true)
+            }
+            .scrollEdgeEffectStyle(.soft, for: .top)
+        }
+    }
 }
 
 struct HomeTabsEditorSheet: View {
@@ -303,6 +396,9 @@ struct HomeTabsEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draftOrder: [HomeTabType] = []
     @State private var draftHidden: Set<HomeTabType> = []
+    @State private var draftServerTabs: [ServerHomeTab] = []
+    @State private var draftHiddenServerIDs: Set<String> = []
+    @State private var isFetchingServerTabs = false
 
     var body: some View {
         NavigationStack {
@@ -336,11 +432,60 @@ struct HomeTabsEditorSheet: View {
                     Text("勾选显示分类，拖动右侧手柄调整顺序")
                 }
 
+                if !draftServerTabs.isEmpty {
+                    Section {
+                        ForEach(draftServerTabs) { sTab in
+                            let isVisible = !draftHiddenServerIDs.contains(sTab.id)
+                            HStack {
+                                Image(systemName: isVisible ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(isVisible ? Color.accentColor : Color.secondary)
+                                    .onTapGesture {
+                                        if draftHiddenServerIDs.contains(sTab.id) {
+                                            draftHiddenServerIDs.remove(sTab.id)
+                                        } else {
+                                            draftHiddenServerIDs.insert(sTab.id)
+                                        }
+                                    }
+                                Text(sTab.title)
+                                Spacer()
+                                Text("服务端")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .onMove { indices, newOffset in
+                            draftServerTabs.move(fromOffsets: indices, toOffset: newOffset)
+                        }
+                        .onDelete { indices in
+                            let removedIDs = indices.map { draftServerTabs[$0].id }
+                            draftServerTabs.remove(atOffsets: indices)
+                            for id in removedIDs { draftHiddenServerIDs.remove(id) }
+                        }
+                    } header: {
+                        Text("服务端获取的分类（可勾选显示与拖动排序）")
+                    }
+                }
+
                 Section {
+                    Button {
+                        Task { await fetchServerTabs() }
+                    } label: {
+                        HStack {
+                            Text("手动从服务端获取分类列表")
+                            Spacer()
+                            if isFetchingServerTabs {
+                                ProgressView()
+                            }
+                        }
+                    }
+                    .disabled(isFetchingServerTabs)
+
                     Button("恢复默认顺序") {
                         let def = HomeTabConfiguration()
                         draftOrder = def.order
                         draftHidden = def.hidden
+                        draftServerTabs = []
+                        draftHiddenServerIDs = []
                     }
                 }
             }
@@ -353,7 +498,12 @@ struct HomeTabsEditorSheet: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") {
-                        appState.settings.homeTabConfig = HomeTabConfiguration(order: draftOrder, hidden: draftHidden)
+                        appState.settings.homeTabConfig = HomeTabConfiguration(
+                            order: draftOrder,
+                            hidden: draftHidden,
+                            serverTabs: draftServerTabs,
+                            hiddenServerTabIDs: draftHiddenServerIDs
+                        )
                         dismiss()
                     }
                     .fontWeight(.semibold)
@@ -362,7 +512,32 @@ struct HomeTabsEditorSheet: View {
             .onAppear {
                 draftOrder = appState.settings.homeTabConfig.order
                 draftHidden = appState.settings.homeTabConfig.hidden
+                draftServerTabs = appState.settings.homeTabConfig.serverTabs
+                draftHiddenServerIDs = appState.settings.homeTabConfig.hiddenServerTabIDs
             }
+        }
+    }
+    private func fetchServerTabs() async {
+        isFetchingServerTabs = true
+        defer { isFetchingServerTabs = false }
+        do {
+            let fetched = try await API.homeTabChannels()
+            let builtinTitles = Set(HomeTabType.allCases.map { $0.label.trimmingCharacters(in: .whitespacesAndNewlines) })
+            var existingTitles = Set(draftServerTabs.map { $0.title.trimmingCharacters(in: .whitespacesAndNewlines) })
+            var addedCount = 0
+            for tab in fetched {
+                let norm = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !norm.isEmpty, !builtinTitles.contains(norm), existingTitles.insert(norm).inserted else { continue }
+                draftServerTabs.append(tab)
+                addedCount += 1
+            }
+            if addedCount > 0 {
+                appState.showToast("已获取 \(addedCount) 个新分类，请在上方勾选显示")
+            } else {
+                appState.showToast("当前已是最新，无新增服务端分类")
+            }
+        } catch {
+            _ = await appState.handleAPIError(error)
         }
     }
 }

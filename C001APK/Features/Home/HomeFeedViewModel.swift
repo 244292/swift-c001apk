@@ -15,6 +15,14 @@ public final class HomeFeedViewModel {
     public private(set) var hasMoreByTab: [HomeTabType: Bool] = [:]
     public private(set) var errorByTab: [HomeTabType: String] = [:]
 
+    public private(set) var serverRowsByID: [String: [HomeFeedRow]] = [:]
+    public private(set) var loadingServerTabIDs: Set<String> = []
+    public private(set) var loadedServerTabIDs: Set<String> = []
+    public private(set) var loadingMoreServerTabIDs: Set<String> = []
+    public private(set) var hasMoreByServerTabID: [String: Bool] = [:]
+    public private(set) var errorByServerTabID: [String: String] = [:]
+    private var pageByServerTabID: [String: Int] = [:]
+
     private var pageByTab: [HomeTabType: Int] = [:]
     private var sessionMarker = -1
     private var dynamicURLByTab: [HomeTabType: String] = [:]
@@ -33,6 +41,13 @@ public final class HomeFeedViewModel {
             loadingMoreTabs.removeAll()
             hasMoreByTab.removeAll()
             errorByTab.removeAll()
+            serverRowsByID.removeAll()
+            loadingServerTabIDs.removeAll()
+            loadedServerTabIDs.removeAll()
+            loadingMoreServerTabIDs.removeAll()
+            hasMoreByServerTabID.removeAll()
+            errorByServerTabID.removeAll()
+            pageByServerTabID.removeAll()
             pageByTab.removeAll()
         }
     }
@@ -75,6 +90,62 @@ public final class HomeFeedViewModel {
     }
 
     @discardableResult
+    public func loadInitialServerTab(_ tab: ServerHomeTab, appState: AppState, force: Bool = false) async {
+        syncSessionIfNeeded(appState: appState)
+        if !force && (loadedServerTabIDs.contains(tab.id) || loadingServerTabIDs.contains(tab.id)) {
+            return
+        }
+        loadingServerTabIDs.insert(tab.id)
+        errorByServerTabID[tab.id] = nil
+        let expectedSession = appState.sessionVersion
+        defer {
+            loadingServerTabIDs.remove(tab.id)
+            loadedServerTabIDs.insert(tab.id)
+        }
+        do {
+            let loaded = try await API.linkFeed(link: tab.url, page: 1)
+            guard expectedSession == appState.sessionVersion else { return }
+            withAnimation(.smooth(duration: 0.24)) {
+                serverRowsByID[tab.id] = loaded
+            }
+            pageByServerTabID[tab.id] = 1
+            hasMoreByServerTabID[tab.id] = !loaded.isEmpty
+        } catch {
+            guard expectedSession == appState.sessionVersion else { return }
+            _ = await appState.handleAPIError(error)
+            errorByServerTabID[tab.id] = error.localizedDescription
+        }
+    }
+
+    public func loadMoreServerTab(_ tab: ServerHomeTab, appState: AppState) async {
+        guard !loadingServerTabIDs.contains(tab.id),
+              !loadingMoreServerTabIDs.contains(tab.id),
+              hasMoreByServerTabID[tab.id] != false else { return }
+        loadingMoreServerTabIDs.insert(tab.id)
+        defer { loadingMoreServerTabIDs.remove(tab.id) }
+        let nextPage = (pageByServerTabID[tab.id] ?? 1) + 1
+        let expectedSession = appState.sessionVersion
+        do {
+            let loaded = try await API.linkFeed(link: tab.url, page: nextPage)
+            guard expectedSession == appState.sessionVersion else { return }
+            let current = serverRowsByID[tab.id] ?? []
+            var seen = Set(current.map(\.id))
+            let unique = loaded.filter { seen.insert($0.id).inserted }
+            withAnimation(.smooth(duration: 0.24)) {
+                serverRowsByID[tab.id] = current + unique
+            }
+            if unique.isEmpty {
+                hasMoreByServerTabID[tab.id] = false
+                appState.showToast("没有更多新帖子了")
+            } else {
+                pageByServerTabID[tab.id] = nextPage
+            }
+        } catch {
+            guard expectedSession == appState.sessionVersion else { return }
+            _ = await appState.handleAPIError(error)
+        }
+    }
+
     private func loadDynamicTabsIfNeeded() async {
         guard !didLoadDynamicTabs else { return }
         didLoadDynamicTabs = true

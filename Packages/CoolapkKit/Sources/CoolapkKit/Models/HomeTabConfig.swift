@@ -59,8 +59,19 @@ public struct HomeTabConfiguration: Codable, Equatable, Sendable {
 
     public var order: [HomeTabType]
     public var hidden: Set<HomeTabType>
+    public var serverTabs: [ServerHomeTab]
+    public var hiddenServerTabIDs: Set<String>
 
-    public init(order: [HomeTabType] = HomeTabConfiguration.defaultOrder, hidden: Set<HomeTabType> = []) {
+    enum CodingKeys: String, CodingKey {
+        case order, hidden, serverTabs, hiddenServerTabIDs
+    }
+
+    public init(
+        order: [HomeTabType] = HomeTabConfiguration.defaultOrder,
+        hidden: Set<HomeTabType> = [],
+        serverTabs: [ServerHomeTab] = [],
+        hiddenServerTabIDs: Set<String> = []
+    ) {
         var resolved: [HomeTabType] = []
         for tab in order where Self.defaultOrder.contains(tab) && !resolved.contains(tab) {
             resolved.append(tab)
@@ -71,9 +82,62 @@ public struct HomeTabConfiguration: Codable, Equatable, Sendable {
         self.order = resolved
         // Keep `.feed` always visible so Home never ends up empty.
         self.hidden = hidden.subtracting([.feed])
+        var uniqueServer: [ServerHomeTab] = []
+        var seenIDs = Set<String>()
+        for tab in serverTabs where !tab.title.isEmpty && !tab.url.isEmpty && seenIDs.insert(tab.id).inserted {
+            uniqueServer.append(tab)
+        }
+        self.serverTabs = uniqueServer
+        self.hiddenServerTabIDs = hiddenServerTabIDs
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let order = try c.decodeIfPresent([HomeTabType].self, forKey: .order) ?? Self.defaultOrder
+        let hidden = try c.decodeIfPresent(Set<HomeTabType>.self, forKey: .hidden) ?? []
+        let serverTabs = try c.decodeIfPresent([ServerHomeTab].self, forKey: .serverTabs) ?? []
+        let hiddenServerTabIDs = try c.decodeIfPresent(Set<String>.self, forKey: .hiddenServerTabIDs) ?? []
+        self.init(order: order, hidden: hidden, serverTabs: serverTabs, hiddenServerTabIDs: hiddenServerTabIDs)
     }
 
     public var visibleTabs: [HomeTabType] {
         order.filter { !hidden.contains($0) }
+    }
+
+    public var visibleServerTabs: [ServerHomeTab] {
+        serverTabs.filter { !hiddenServerTabIDs.contains($0.id) }
+    }
+}
+
+public struct ServerHomeTab: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public let id: String
+    public let title: String
+    public let url: String
+
+    public init(id: String? = nil, title: String, url: String) {
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.title = cleanTitle
+        self.url = cleanURL
+        self.id = id ?? "srv-\(cleanTitle)-\(cleanURL)"
+    }
+}
+
+public enum HomeDisplayTab: Identifiable, Hashable, Sendable {
+    case builtin(HomeTabType)
+    case server(ServerHomeTab)
+
+    public var id: String {
+        switch self {
+        case let .builtin(tab): return "builtin-\(tab.rawValue)"
+        case let .server(tab): return "server-\(tab.id)"
+        }
+    }
+
+    public var title: String {
+        switch self {
+        case let .builtin(tab): return tab.label
+        case let .server(tab): return tab.title
+        }
     }
 }
