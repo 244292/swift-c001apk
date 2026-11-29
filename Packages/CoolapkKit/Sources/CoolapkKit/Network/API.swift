@@ -278,19 +278,26 @@ public enum API: Sendable {
             return try await userEquipmentFeed(uid: targetUID, type: pType, page: page)
         }
         if trimmed.hasPrefix("/v6/") {
-            let parsed = parsePageLink(trimmed)
-            var params = parsed.extra
-            params["page"] = String(page)
-            let json = try await client.get(parsed.url, params)
-            return rows(from: json.data.array)
+            if let directRows = try await directV6GetFallback(target: trimmed, page: page) {
+                return directRows
+            }
         }
         let parsed = parsePageLink(trimmed)
-        let items = try await dataListFollowingFlexList(url: parsed.url, page: page, extra: parsed.extra)
-        let mapped = rows(from: items)
-        if parsed.url.uppercased().contains("COOLPIC") || lower.contains("coolpic") || lower.contains("picture/list") {
-            return normalizeCoolPicTopCards(mapped)
+        do {
+            let items = try await dataListFollowingFlexList(url: parsed.url, page: page, extra: parsed.extra)
+            let mapped = rows(from: items)
+            if parsed.url.uppercased().contains("COOLPIC") || lower.contains("coolpic") || lower.contains("picture/list") {
+                return normalizeCoolPicTopCards(mapped)
+            }
+            return mapped
+        } catch let error as APIError {
+            if case .captchaRequired = error { throw error }
+            if let fallbackRows = try? await directV6GetFallback(target: parsed.url, page: page, extra: parsed.extra),
+               !fallbackRows.isEmpty {
+                return fallbackRows
+            }
+            throw error
         }
-        return mapped
     }
 
     public static func topicVerticalTabs() async throws -> [HomeSection] {
@@ -540,6 +547,38 @@ public enum API: Sendable {
         }
 
         return (resolvedTarget, extra)
+    }
+
+    private static func directV6GetFallback(
+        target: String,
+        page: Int,
+        extra: [String: String] = [:]
+    ) async throws -> [HomeFeedRow]? {
+        var clean = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.hasPrefix("#") { clean.removeFirst() }
+        var params = extra
+        if clean.hasPrefix("/page?") || clean.hasPrefix("page?") {
+            let parsed = parsePageLink(clean)
+            clean = parsed.url
+            for (k, v) in parsed.extra where params[k] == nil {
+                params[k] = v
+            }
+        }
+        guard clean.hasPrefix("/") else { return nil }
+        let comp = URLComponents(string: clean)
+            ?? clean.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed).flatMap(URLComponents.init(string:))
+        let rawPath = comp?.path ?? clean
+        let v6Path = rawPath.hasPrefix("/v6/") ? rawPath : "/v6" + rawPath
+        if let qItems = comp?.queryItems {
+            for item in qItems {
+                if let val = item.value, !val.isEmpty {
+                    params[item.name] = val
+                }
+            }
+        }
+        params["page"] = String(page)
+        let json = try await client.get(v6Path, params, clearProofOnCaptcha: false)
+        return rows(from: json.data.array)
     }
 
     private static func dataListFollowingFlexList(
@@ -1851,11 +1890,12 @@ public enum API: Sendable {
             return try await topicFeeds(tag: tag, page: page, listType: listType)
         }
         if trimmedURL.hasPrefix("/v6/") {
-            var params: [String: String] = ["page": String(page), "tag": tag]
+            var params: [String: String] = ["tag": tag]
             if let topicID, !topicID.isEmpty { params["id"] = topicID }
             if !listType.isEmpty { params["listType"] = listType }
-            let json = try await client.get(trimmedURL, params)
-            return rows(from: json.data.array)
+            if let directRows = try await directV6GetFallback(target: trimmedURL, page: page, extra: params) {
+                return directRows
+            }
         }
         let parsed = parsePageLink(trimmedURL)
         var extra = parsed.extra
@@ -1865,8 +1905,20 @@ public enum API: Sendable {
         if !listType.isEmpty, tab.title == "讨论", extra["listType"] == nil {
             extra["listType"] = listType
         }
-        let items = try await client.dataList(url: parsed.url, page: page, extra: extra)
-        return rows(from: items)
+        do {
+            let items = try await dataListFollowingFlexList(url: parsed.url, page: page, extra: extra)
+            return rows(from: items)
+        } catch let error as APIError {
+            if case .captchaRequired = error { throw error }
+            var fallbackExtra = extra
+            if fallbackExtra["tag"] == nil { fallbackExtra["tag"] = tag }
+            if let topicID, !topicID.isEmpty, fallbackExtra["id"] == nil { fallbackExtra["id"] = topicID }
+            if let fallbackRows = try? await directV6GetFallback(target: parsed.url, page: page, extra: fallbackExtra),
+               !fallbackRows.isEmpty {
+                return fallbackRows
+            }
+            throw error
+        }
     }
 
     public static func topicDetail(tag: String) async throws -> TopicItem {
