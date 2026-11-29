@@ -1,6 +1,8 @@
 <div align="center">
 
-<!-- ===================================================================== --> <!-- 预留 App 图标位置：将下方 src 替换为你的 App 图标路径，例如 docs/assets/logo.png --> <!-- ===================================================================== --> <p align="center"> <a href="https://raw.githubusercontent.com/AsrielXuwu/swift-c001apk/main/C001APK/Resources/Assets.xcassets/AppIcon.appiconset/icon.png" alt="Swift C001APK (S001) App Icon" width="128" height="128" style="border-radius: 28px;" /> </a> </p>
+<p align="center">
+  <img src="https://raw.githubusercontent.com/AsrielXuwu/swift-c001apk/main/C001APK/Resources/Assets.xcassets/AppIcon.appiconset/icon.png" alt="Swift C001APK (S001) App Icon" width="128" height="128" />
+</p>
 
 # Swift C001APK（S001）
 

@@ -672,6 +672,25 @@ public final class AppState {
         }
     }
 
+    public func replaceTopProductCategoryBrowser(with raw: String, title: String? = nil) {
+        guard let resolved = FeedLink.resolve(raw) else { return }
+        let newRoute = AppRoute.from(feedLink: resolved, preferredTitle: title, transitionID: nil)
+        func replaceLast(in path: inout [AppRoute]) -> Bool {
+            guard let last = path.last, case .productCategoryBrowser = last else { return false }
+            path[path.count - 1] = newRoute
+            return true
+        }
+        switch selectedTab {
+        case .home: if replaceLast(in: &homeNavigationPath) { return }
+        case .partition: if replaceLast(in: &partitionNavigationPath) { return }
+        case .follow: if replaceLast(in: &followNavigationPath) { return }
+        case .swipe: if replaceLast(in: &swipeNavigationPath) { return }
+        case .profile: if replaceLast(in: &profileNavigationPath) { return }
+        case .search: if replaceLast(in: &searchNavigationPath) { return }
+        }
+        push(newRoute)
+    }
+
     public func openRawLink(_ raw: String, title: String? = nil, transitionID: String? = nil) {
         if raw.hasPrefix("coolapk-internal://route?target="),
            let comp = URLComponents(string: raw),
@@ -681,6 +700,13 @@ public final class AppState {
         }
         guard let resolved = FeedLink.resolve(raw) else { return }
         let route = AppRoute.from(feedLink: resolved, preferredTitle: title, transitionID: transitionID)
+        if case let .productCategoryBrowser(initialCat, _) = route,
+           let child = ProductCategoryBrowserView.cachedChildItem(for: initialCat),
+           !child.url.lowercased().contains("/product/categorylist"),
+           child.url != raw {
+            openRawLink(child.url, title: child.title, transitionID: transitionID)
+            return
+        }
         if case let .web(url, _) = route, settings.openInBrowser {
             UIApplication.shared.open(url)
             return

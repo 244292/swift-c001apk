@@ -270,6 +270,9 @@ public struct ProfileTabView: View {
             .applyZoomSource(id: sourceID, in: zoomNamespace)
         }
         .buttonStyle(.plain)
+        .alignmentGuide(.listRowSeparatorLeading) { d in
+            d[.leading] + 36
+        }
     }
 
     private func zoomRouteRow(
@@ -287,9 +290,6 @@ public struct ProfileTabView: View {
                 Label {
                     Text(title)
                         .foregroundStyle(.primary)
-                        .alignmentGuide(.listRowSeparatorLeading) { d in
-                            d[.leading]
-                        }
                 } icon: {
                     Image(systemName: systemImage)
                         .foregroundStyle(Color.accentColor)

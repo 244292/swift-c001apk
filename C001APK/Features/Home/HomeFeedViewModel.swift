@@ -84,15 +84,19 @@ public final class HomeFeedViewModel {
             case .headline:
                 loaded = try await API.headlineFeed(page: page)
             case .question:
-                let wenda = (try? await API.pageFeed(pageName: "V9_HOME_TAB_WENDA", page: page)) ?? []
-                if !wenda.isEmpty {
-                    loaded = wenda
+                if append {
+                    loaded = try await API.pageFeed(pageName: "V9_HOME_TAB_WENDA", page: page)
                 } else {
-                    let v11 = (try? await API.pageFeed(pageName: "V11_FIND_QUESTION", page: page)) ?? []
-                    if !v11.isEmpty {
-                        loaded = v11
+                    let wenda = (try? await API.pageFeed(pageName: "V9_HOME_TAB_WENDA", page: page)) ?? []
+                    if !wenda.isEmpty {
+                        loaded = wenda
                     } else {
-                        loaded = try await API.linkFeed(link: "#/feed/questionList", page: page)
+                        let v11 = (try? await API.pageFeed(pageName: "V11_FIND_QUESTION", page: page)) ?? []
+                        if !v11.isEmpty {
+                            loaded = v11
+                        } else {
+                            loaded = try await API.linkFeed(link: "#/feed/questionList", page: page)
+                        }
                     }
                 }
             case .goods:
@@ -152,6 +156,7 @@ public final class HomeFeedViewModel {
                 }
                 if unique.isEmpty {
                     hasMoreByTab[tab] = false
+                    appState.showToast("没有更多新帖子了")
                 } else {
                     pageByTab[tab] = page
                 }
@@ -165,6 +170,11 @@ public final class HomeFeedViewModel {
             return true
         } catch {
             guard expectedSession == appState.sessionVersion else { return false }
+            if append, tab == .question, error.localizedDescription.contains("无法加载") {
+                hasMoreByTab[tab] = false
+                appState.showToast("没有更多新帖子了")
+                return false
+            }
             if case APIError.sessionChanged = error {
                 if !append {
                     return await fetch(tab: tab, page: page, append: false, appState: appState, expectedSession: expectedSession)

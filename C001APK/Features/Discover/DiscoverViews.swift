@@ -3996,6 +3996,7 @@ public struct ProductCategoryBrowserView: View {
     @State private var scrolledGroupID: String?
     @State private var searchText = ""
     @State private var isLoading: Bool
+    @State private var didRedirectChild = false
 
     public init(initialCategory: String? = nil) {
         self.initialCategory = initialCategory
@@ -4005,6 +4006,55 @@ public struct ProductCategoryBrowserView: View {
         _selectedGroupID = State(initialValue: initialGroup?.id ?? "")
         _scrolledGroupID = State(initialValue: initialGroup?.id)
         _isLoading = State(initialValue: cached.isEmpty)
+    }
+
+    public static func cachedChildItem(for target: String?) -> HomeIconLink? {
+        matchingChildItem(in: cachedGroups, for: target)
+    }
+
+    private static func matchingChildItem(in groups: [ProductCategoryGroup], for target: String?) -> HomeIconLink? {
+        guard let raw = target?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else { return nil }
+        let clean = TopicItem.cleanTitle(raw).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !clean.isEmpty else { return nil }
+
+        // If target matches a top-level group title or ID, stay on the browser tab.
+        if groups.contains(where: {
+            let t = $0.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let gid = $0.id.lowercased()
+            return t == clean || gid == clean || gid.hasSuffix("-\(clean)") || gid.contains("-\(clean)-")
+        }) {
+            return nil
+        }
+
+        // Exact child item title or URL tag match
+        for grp in groups {
+            if let exact = grp.items.first(where: { item in
+                let itemTitle = TopicItem.cleanTitle(item.title).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if itemTitle == clean { return true }
+                let itemURL = item.url.removingPercentEncoding?.lowercased() ?? item.url.lowercased()
+                return itemURL.hasSuffix("/t/\(clean)") || itemURL.contains("title=\(clean)") || itemURL.contains("tag=\(clean)")
+            }) {
+                return exact
+            }
+        }
+
+        // Partial child item title match (only if not matching a top-level group)
+        if groups.contains(where: {
+            let t = $0.title.lowercased()
+            return t.contains(clean) || clean.contains(t)
+        }) {
+            return nil
+        }
+        for grp in groups {
+            if let partial = grp.items.first(where: { item in
+                let itemTitle = TopicItem.cleanTitle(item.title).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                return !itemTitle.isEmpty && (itemTitle.contains(clean) || clean.contains(itemTitle))
+            }) {
+                return partial
+            }
+        }
+        return nil
     }
 
     private static func matchingGroup(in groups: [ProductCategoryGroup], for target: String?) -> ProductCategoryGroup? {
@@ -4226,6 +4276,14 @@ public struct ProductCategoryBrowserView: View {
                     Self.cachedGroups = loaded
                 }
                 groups = loaded
+                if !didRedirectChild,
+                   let child = Self.matchingChildItem(in: loaded, for: initialCategory),
+                   !child.url.lowercased().contains("/product/categorylist") {
+                    didRedirectChild = true
+                    isLoading = false
+                    appState.replaceTopProductCategoryBrowser(with: child.url, title: child.title)
+                    return
+                }
                 if let target = Self.matchingGroup(in: loaded, for: initialCategory) ?? loaded.first {
                     selectedGroupID = target.id
                     scrolledGroupID = target.id

@@ -654,7 +654,7 @@ public struct UserDetailView: View {
                         }
                 }
             case .following:
-                let isSelf = appState.accounts.isLoggedIn && (appState.accounts.activeUID == uid || appState.currentUserProfile?.id == uid)
+                let isSelf = appState.accounts.isLoggedIn && (appState.accounts.activeUID == resolvedNumericUID || appState.accounts.activeUID == uid || appState.currentUserProfile?.id == resolvedNumericUID)
                 let cloudUIDs = Set(following.map(\.id))
                 let localOnlyUsers = isSelf ? appState.localFollow.users.filter { !cloudUIDs.contains($0.uid) } : []
                 ForEach(localOnlyUsers) { local in
@@ -917,6 +917,32 @@ public struct UserDetailView: View {
                     loadedTabs.insert(targetTab)
                 }
                 hasMoreByTab[.following] = !fetched.isEmpty
+                pageByTab[.following] = 1
+                let isSelf = appState.accounts.isLoggedIn && (appState.accounts.activeUID == targetUID || appState.accounts.activeUID == uid || appState.currentUserProfile?.id == targetUID)
+                if isSelf && appState.settings.enableCloudFollowLoad && !fetched.isEmpty {
+                    let localUIDs = Set(appState.localFollow.users.map(\.uid))
+                    var current = fetched
+                    var currentPage = 1
+                    var hasMore = true
+                    while hasMore && currentPage < 8 && !localUIDs.isSubset(of: Set(current.map(\.id))) {
+                        let next = currentPage + 1
+                        let more = (try? await API.userList(uid: targetUID, followers: false, page: next)) ?? []
+                        guard !Task.isCancelled else { return }
+                        var seen = Set(current.map(\.id))
+                        let unique = more.filter { seen.insert($0.id).inserted }
+                        if unique.isEmpty {
+                            hasMore = false
+                        } else {
+                            current.append(contentsOf: unique)
+                            currentPage = next
+                        }
+                    }
+                    if current.count > following.count {
+                        following = current
+                        pageByTab[.following] = currentPage
+                        hasMoreByTab[.following] = hasMore
+                    }
+                }
             case .fans:
                 if !appState.settings.enableCloudFollowLoad {
                     followers = []
