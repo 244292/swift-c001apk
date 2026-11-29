@@ -283,14 +283,16 @@ public struct ProfileTabView: View {
         return Button {
             appState.push(routeBuilder(sourceID))
         } label: {
-            HStack {
-                Label {
-                    Text(title)
-                        .foregroundStyle(.primary)
-                } icon: {
-                    Image(systemName: systemImage)
-                        .foregroundStyle(Color.accentColor)
-                }
+            HStack(spacing: 12) {
+                Image(systemName: systemImage)
+                    .font(.body)
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 24, alignment: .center)
+                Text(title)
+                    .foregroundStyle(.primary)
+                    .alignmentGuide(.listRowSeparatorLeading) { d in
+                        d[.leading]
+                    }
                 Spacer()
                 if !badge.isEmpty {
                     Text(badge)

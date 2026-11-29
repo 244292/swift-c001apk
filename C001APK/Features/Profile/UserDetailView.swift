@@ -990,6 +990,11 @@ public struct UserDetailView: View {
     }
 
     private func handleFollowTap(profile: UserProfile) async {
+        if appState.localFollow.contains(uid: profile.id) && !profile.isFollowed {
+            appState.localFollow.unfollow(uid: profile.id)
+            appState.showToast("已取消本机关注")
+            return
+        }
         let shouldWriteCloud = appState.accounts.isLoggedIn && appState.settings.defaultFollowTarget == .cloud
         guard shouldWriteCloud else {
             toggleLocalFollow(profile: profile)
