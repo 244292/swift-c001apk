@@ -122,6 +122,20 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Prepare Release Commit Info
+        if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V')
+        run: |
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          COMMIT_SUBJECT=$(git log -1 --pretty=format:"%s")
+          COMMIT_BODY=$(git log -1 --pretty=format:"%b")
+          {
+            echo "COMMIT_SHA=$SHORT_SHA"
+            echo "COMMIT_SUBJECT=$COMMIT_SUBJECT"
+            echo "COMMIT_BODY<<EOF"
+            echo "$COMMIT_BODY"
+            echo "EOF"
+          } >> "$GITHUB_ENV"
+
       - name: Publish GitHub Release on Tag Push
         if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V')
         uses: softprops/action-gh-release@v2
@@ -134,6 +148,11 @@ jobs:
             ## Swift C001APK（S001）${{ github.ref_name }}
 
             > **iOS 端最好的酷安第三方客户端，没有之一**
+
+            ### 🏷️ 版本与提交信息
+            - **Tag 版本**：`${{ github.ref_name }}`
+            - **Commit**：`${{ env.COMMIT_SHA }}` — ${{ env.COMMIT_SUBJECT }}
+            ${{ env.COMMIT_BODY }}
 
             ### 📦 安装包下载与加速镜像
             - **直接下载（指定版本）**：[`${{ env.IPA_NAME }}`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/${{ env.IPA_NAME }})
