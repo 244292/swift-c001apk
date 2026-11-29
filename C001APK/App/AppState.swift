@@ -801,7 +801,6 @@ public final class AppState {
         if case let APIError.captchaRequired(challenge, _) = error {
             if challenge.field.isEmpty,
                settings.autoAcquireSzlmOnLaunch,
-               settings.protocolParameters.szlmID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                settings.szlmNextAllowedAt == nil,
                (try? await settings.acquireSzlmID()) != nil {
                 return true
