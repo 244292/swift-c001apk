@@ -871,8 +871,9 @@ public final class AppState {
             || lower.contains("b23.tv/")
             || lower.contains("video.weibo.com")
             || lower.contains("h5.video.weibo.com")
-            || lower.contains("weibo.com/tv/show")
+            || lower.contains("weibo.com/tv/")
             || lower.contains("m.weibo.cn/s/video")
+            || lower.contains("miaopai.com/")
     }
 
     // MARK: - Error & Captcha Handling

@@ -930,7 +930,9 @@ public struct FeedVideoCardView: View {
     public var body: some View {
         let sourceID = "video-\(transitionSeed)"
         return Button {
-            if (!video.isExternalPage || AppState.isSupportedVideoURL(video.url)),
+            let lowerURL = video.url.lowercased()
+            let isWeiboVideoCard = lowerURL.contains("weibo.com") || lowerURL.contains("weibo.cn") || lowerURL.contains("weibocdn.com")
+            if (!video.isExternalPage || AppState.isSupportedVideoURL(video.url) || isWeiboVideoCard),
                let streamURL = URL(string: video.url) {
                 appState.openVideo(url: streamURL, title: video.title, sourceID: sourceID)
             } else {
@@ -1149,9 +1151,8 @@ private enum VideoStreamResolver {
             return try await resolveBilibili(url: url)
         }
 
-        // 2. Weibo video (video.weibo.com / h5.video.weibo.com / weibo.com/tv/show / m.weibo.cn/s/video)
-        if lower.contains("video.weibo.com") || lower.contains("h5.video.weibo.com")
-            || lower.contains("weibo.com/tv/show") || lower.contains("m.weibo.cn/s/video") {
+        // 2. Weibo video (weibo.com / video.weibo.com / h5.video.weibo.com / m.weibo.cn)
+        if lower.contains("weibo.com") || lower.contains("weibo.cn") {
             return try await resolveWeibo(url: url)
         }
         if lower.contains("f.video.weibocdn.com") {
@@ -1239,6 +1240,38 @@ private enum VideoStreamResolver {
         } else if let comp = URLComponents(url: url, resolvingAgainstBaseURL: false),
                   let items = comp.queryItems {
             oid = items.first(where: { $0.name == "fid" || $0.name == "object_id" })?.value
+        }
+        if oid == nil {
+            // Try m.weibo.cn/statuses/show?id=<mid> for standard weibo.com/<uid>/<mid> or detail/<mid> links
+            let pathParts = url.path.split(separator: "/").map(String.init)
+            if let mid = pathParts.last, !mid.isEmpty, mid != "show",
+               let statusAPI = URL(string: "https://m.weibo.cn/statuses/show?id=\(mid)") {
+                var sReq = URLRequest(url: statusAPI)
+                sReq.timeoutInterval = 10
+                sReq.setValue(mobileUA, forHTTPHeaderField: "User-Agent")
+                sReq.setValue("https://m.weibo.cn/", forHTTPHeaderField: "Referer")
+                if let (sData, _) = try? await URLSession.shared.data(for: sReq),
+                   let sObj = try? JSONSerialization.jsonObject(with: sData) as? [String: Any],
+                   let dataObj = sObj["data"] as? [String: Any],
+                   let pageInfo = dataObj["page_info"] as? [String: Any] {
+                    let title = (pageInfo["title"] as? String) ?? (pageInfo["content1"] as? String)
+                    if let mediaInfo = pageInfo["media_info"] as? [String: Any] {
+                        let streamKeys = ["mp4_720p_mp4", "mp4_hd_url", "stream_url_hd", "mp4_sd_url", "stream_url"]
+                        for k in streamKeys {
+                            if var u = mediaInfo[k] as? String, !u.isEmpty {
+                                if u.hasPrefix("//") { u = "https:" + u }
+                                if u.hasPrefix("http://") { u = "https://" + u.dropFirst("http://".count) }
+                                if let streamURL = URL(string: u) {
+                                    return ResolvedStream(streamURL: streamURL, headers: ["Referer": "https://weibo.com/"], title: title)
+                                }
+                            }
+                        }
+                    }
+                    if let objID = pageInfo["object_id"] as? String, !objID.isEmpty {
+                        oid = objID
+                    }
+                }
+            }
         }
         if oid == nil {
             var req = URLRequest(url: url)

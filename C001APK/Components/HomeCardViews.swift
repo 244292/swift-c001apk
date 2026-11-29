@@ -840,16 +840,19 @@ struct SectionHeaderRow: View {
 struct LinkBarRowView: View {
     let sections: [HomeSection]
     @Environment(AppState.self) private var appState
+    @Environment(\.zoomNamespace) private var zoomNamespace
+    @State private var transitionSeed = UUID().uuidString
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
                     ForEach(sections) { item in
+                        let sourceID = "linkbar-\(transitionSeed)-\(item.id)"
                         Button {
                             let target = item.url.trimmingCharacters(in: .whitespacesAndNewlines)
                             if !target.isEmpty {
-                                appState.openRawLink(target, title: item.title)
+                                appState.openRawLink(target, title: item.title, transitionID: sourceID)
                             } else if !item.title.isEmpty {
                                 appState.openSearch(query: TopicItem.cleanTitle(item.title))
                             }
@@ -860,6 +863,7 @@ struct LinkBarRowView: View {
                                 .padding(.vertical, 7)
                                 .contentShape(Capsule())
                                 .glassEffect(.regular.interactive(), in: .capsule)
+                                .applyZoomCapsuleSource(id: sourceID, in: zoomNamespace)
                         }
                         .buttonStyle(.plain)
                     }
