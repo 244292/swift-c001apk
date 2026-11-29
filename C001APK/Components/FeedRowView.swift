@@ -517,51 +517,54 @@ public struct SecondHandOrExtraCard: View {
                     ForEach(Array(links.enumerated()), id: \.offset) { idx, link in
                         let isTrade = link.isTradeLink || feed.isSecondHand || FeedItem.isXianyuOrTradeURL(link.url)
                         let linkSourceID = "extralink-\(transitionSeed)-\(idx)"
-                        Button {
-                            openLink(link.url, title: link.title, preferSystemApp: isTrade, transitionID: linkSourceID)
-                        } label: {
-                            HStack(spacing: 10) {
-                                if !link.pic.isEmpty {
-                                    RemoteImageView(url: link.pic, maxPixelSize: 120)
-                                        .frame(width: 40, height: 40)
-                                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                } else {
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .fill((isTrade ? Color.yellow : Color.accentColor).opacity(0.18))
-                                        .frame(width: 40, height: 40)
-                                        .overlay {
-                                            Image(systemName: isTrade ? "bag.fill" : "link")
-                                                .font(.subheadline.weight(.semibold))
-                                                .foregroundStyle(isTrade ? Color.orange : Color.accentColor)
-                                        }
-                                }
-
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(link.title.isEmpty ? link.url : link.title)
-                                        .font(.subheadline.weight(.medium))
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-
-                                    Text(link.subtitle.isEmpty ? link.url : link.subtitle)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-
-                                Spacer(minLength: 4)
-
-                                Text("打开")
-                                    .font(.caption.weight(.semibold))
-                                    .padding(.horizontal, 9)
-                                    .padding(.vertical, 5)
-                                    .background((isTrade ? Color.orange : Color.accentColor).opacity(0.14), in: Capsule())
-                                    .foregroundStyle(isTrade ? Color.orange : Color.accentColor)
+                        HStack(spacing: 10) {
+                            if !link.pic.isEmpty {
+                                RemoteImageView(url: link.pic, maxPixelSize: 120)
+                                    .frame(width: 40, height: 40)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            } else {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill((isTrade ? Color.yellow : Color.accentColor).opacity(0.18))
+                                    .frame(width: 40, height: 40)
+                                    .overlay {
+                                        Image(systemName: isTrade ? "bag.fill" : "link")
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(isTrade ? Color.orange : Color.accentColor)
+                                    }
                             }
-                            .padding(10)
-                            .c001NestedSurface(cornerRadius: 16)
-                            .applyZoomSource(id: linkSourceID, in: zoomNamespace, cornerRadius: 16)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(link.title.isEmpty ? link.url : link.title)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+
+                                Text(link.subtitle.isEmpty ? link.url : link.subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+
+                            Spacer(minLength: 4)
+
+                            Text("打开")
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background((isTrade ? Color.orange : Color.accentColor).opacity(0.14), in: Capsule())
+                                .foregroundStyle(isTrade ? Color.orange : Color.accentColor)
                         }
-                        .buttonStyle(.plain)
+                        .padding(10)
+                        .c001NestedSurface(cornerRadius: 16)
+                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .applyZoomSource(id: linkSourceID, in: zoomNamespace, cornerRadius: 16)
+                        .onTapGesture {
+                            openLink(link.url, title: link.title, preferSystemApp: isTrade, transitionID: linkSourceID)
+                        }
+                        .onLongPressGesture(minimumDuration: 0.45) {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            appState.copyLinkToPasteboard(link.url)
+                        }
                     }
                 }
             }

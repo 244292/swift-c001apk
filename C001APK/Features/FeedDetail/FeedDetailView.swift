@@ -612,17 +612,20 @@ public struct FeedDetailView: View {
             case "shareUrl":
                 if !part.url.isEmpty {
                     let shareSourceID = "shareurl-\(detailSeed)-\(part.id)"
-                    Button {
-                        appState.openRawLink(part.url, title: part.title, transitionID: shareSourceID)
-                    } label: {
-                        Label(part.title.isEmpty ? part.url : part.title, systemImage: "link")
-                            .font(.subheadline)
-                            .padding(12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .c001NestedSurface(cornerRadius: 14)
-                            .applyZoomSource(id: shareSourceID, in: zoomNamespace, cornerRadius: 14)
-                    }
-                    .buttonStyle(.plain)
+                    Label(part.title.isEmpty ? part.url : part.title, systemImage: "link")
+                        .font(.subheadline)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .c001NestedSurface(cornerRadius: 14)
+                        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .applyZoomSource(id: shareSourceID, in: zoomNamespace, cornerRadius: 14)
+                        .onTapGesture {
+                            appState.openRawLink(part.url, title: part.title, transitionID: shareSourceID)
+                        }
+                        .onLongPressGesture(minimumDuration: 0.45) {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            appState.copyLinkToPasteboard(part.url)
+                        }
                 }
             default:
                 EmptyView()
