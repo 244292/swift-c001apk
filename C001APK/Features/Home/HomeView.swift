@@ -177,6 +177,22 @@ public struct HomeView: View {
                     }
                 }
             }
+            .task(id: "\(appState.isSessionBootstrapped)|\(appState.settings.onboardingCompleted)") {
+                guard appState.isSessionBootstrapped,
+                      appState.settings.onboardingCompleted,
+                      !appState.settings.homeTabConfig.didAutoFetchServerTabs else { return }
+                var config = appState.settings.homeTabConfig
+                config.didAutoFetchServerTabs = true
+                if let fetched = try? await API.homeTabChannels(), !fetched.isEmpty {
+                    _ = HomeTabConfiguration.mergeServerTabs(
+                        fetched,
+                        into: &config.serverTabs,
+                        hiddenIDs: &config.hiddenServerTabIDs,
+                        defaultHidden: true
+                    )
+                }
+                appState.settings.homeTabConfig = config
+            }
             .task(id: "\(appState.isSessionBootstrapped)|\(appState.settings.onboardingCompleted)|\(appState.sessionVersion)|\(activeDisplayTab.id)") {
                 guard appState.isSessionBootstrapped, appState.settings.onboardingCompleted else { return }
                 switch activeDisplayTab {
@@ -509,7 +525,8 @@ struct HomeTabsEditorSheet: View {
                             order: draftOrder,
                             hidden: draftHidden,
                             serverTabs: draftServerTabs,
-                            hiddenServerTabIDs: draftHiddenServerIDs
+                            hiddenServerTabIDs: draftHiddenServerIDs,
+                            didAutoFetchServerTabs: appState.settings.homeTabConfig.didAutoFetchServerTabs
                         )
                         dismiss()
                     }
@@ -529,15 +546,12 @@ struct HomeTabsEditorSheet: View {
         defer { isFetchingServerTabs = false }
         do {
             let fetched = try await API.homeTabChannels()
-            let builtinTitles = Set(HomeTabType.allCases.map { $0.label.trimmingCharacters(in: .whitespacesAndNewlines) })
-            var existingTitles = Set(draftServerTabs.map { $0.title.trimmingCharacters(in: .whitespacesAndNewlines) })
-            var addedCount = 0
-            for tab in fetched {
-                let norm = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !norm.isEmpty, !builtinTitles.contains(norm), existingTitles.insert(norm).inserted else { continue }
-                draftServerTabs.append(tab)
-                addedCount += 1
-            }
+            let addedCount = HomeTabConfiguration.mergeServerTabs(
+                fetched,
+                into: &draftServerTabs,
+                hiddenIDs: &draftHiddenServerIDs,
+                defaultHidden: true
+            )
             if addedCount > 0 {
                 appState.showToast("已获取 \(addedCount) 个新分类，请在上方勾选显示")
             } else {

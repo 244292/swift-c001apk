@@ -61,16 +61,18 @@ public struct HomeTabConfiguration: Codable, Equatable, Sendable {
     public var hidden: Set<HomeTabType>
     public var serverTabs: [ServerHomeTab]
     public var hiddenServerTabIDs: Set<String>
+    public var didAutoFetchServerTabs: Bool
 
     enum CodingKeys: String, CodingKey {
-        case order, hidden, serverTabs, hiddenServerTabIDs
+        case order, hidden, serverTabs, hiddenServerTabIDs, didAutoFetchServerTabs
     }
 
     public init(
         order: [HomeTabType] = HomeTabConfiguration.defaultOrder,
         hidden: Set<HomeTabType> = [],
         serverTabs: [ServerHomeTab] = [],
-        hiddenServerTabIDs: Set<String> = []
+        hiddenServerTabIDs: Set<String> = [],
+        didAutoFetchServerTabs: Bool = false
     ) {
         var resolved: [HomeTabType] = []
         for tab in order where Self.defaultOrder.contains(tab) && !resolved.contains(tab) {
@@ -89,6 +91,7 @@ public struct HomeTabConfiguration: Codable, Equatable, Sendable {
         }
         self.serverTabs = uniqueServer
         self.hiddenServerTabIDs = hiddenServerTabIDs
+        self.didAutoFetchServerTabs = didAutoFetchServerTabs
     }
 
     public init(from decoder: Decoder) throws {
@@ -97,7 +100,87 @@ public struct HomeTabConfiguration: Codable, Equatable, Sendable {
         let hidden = try c.decodeIfPresent(Set<HomeTabType>.self, forKey: .hidden) ?? []
         let serverTabs = try c.decodeIfPresent([ServerHomeTab].self, forKey: .serverTabs) ?? []
         let hiddenServerTabIDs = try c.decodeIfPresent(Set<String>.self, forKey: .hiddenServerTabIDs) ?? []
-        self.init(order: order, hidden: hidden, serverTabs: serverTabs, hiddenServerTabIDs: hiddenServerTabIDs)
+        let didAutoFetchServerTabs = try c.decodeIfPresent(Bool.self, forKey: .didAutoFetchServerTabs) ?? false
+        self.init(
+            order: order,
+            hidden: hidden,
+            serverTabs: serverTabs,
+            hiddenServerTabIDs: hiddenServerTabIDs,
+            didAutoFetchServerTabs: didAutoFetchServerTabs
+        )
+    }
+
+    public static let builtinEntryKeys: Set<String> = [
+        "main/indexv8", "main/index", "v9_home_tab_feed",
+        "v9_home_tab_ranking",
+        "main/headline",
+        "v11_vertical_topic",
+        "product/categorylist",
+        "user/dyhsubscribe",
+        "v11_find_good_goods_home",
+        "board/数码测评", "数码测评",
+        "v11_find_coolpic",
+        "v9_home_tab_wenda", "v11_find_question", "feed/questionlist",
+        "v11_find_goods", "v11_find_good_things", "goodslist/list", "goods/feedlist",
+        "apk/index?apktype=1",
+        "apk/index?apktype=2",
+        "v9_home_tab_follow"
+    ]
+
+    public static func canonicalEntryKey(for rawURL: String) -> String {
+        var s = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        for prefix in ["coolapk://", "coolmarket://", "c001apk://"] {
+            if s.lowercased().hasPrefix(prefix) {
+                s = String(s.dropFirst(prefix.count))
+                break
+            }
+        }
+        if s.hasPrefix("#") { s.removeFirst() }
+        if s.hasPrefix("/#/") { s = String(s.dropFirst(2)) }
+        let lower = s.lowercased()
+        if lower.hasPrefix("/page?") || lower.hasPrefix("page?") || lower.hasPrefix("/page/datalist?") {
+            let normalized = s.hasPrefix("/") ? s : "/" + s
+            if let comp = URLComponents(string: normalized) ?? normalized.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed).flatMap(URLComponents.init(string:)),
+               let urlVal = comp.queryItems?.first(where: { $0.name.caseInsensitiveCompare("url") == .orderedSame })?.value,
+               !urlVal.isEmpty {
+                s = urlVal.replacingOccurrences(of: "#", with: "")
+            }
+        }
+        s = s.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+        if s.hasPrefix("v6/") {
+            s = String(s.dropFirst(3))
+        }
+        return s
+    }
+
+    public static func mergeServerTabs(
+        _ fetched: [ServerHomeTab],
+        into existingServerTabs: inout [ServerHomeTab],
+        hiddenIDs: inout Set<String>,
+        defaultHidden: Bool
+    ) -> Int {
+        let builtinLabels = Set(HomeTabType.allCases.map { $0.label.trimmingCharacters(in: .whitespacesAndNewlines) })
+        var seenEntries = builtinEntryKeys
+        for tab in existingServerTabs {
+            let key = canonicalEntryKey(for: tab.url)
+            if !key.isEmpty { seenEntries.insert(key) }
+        }
+        var addedCount = 0
+        for tab in fetched {
+            let rawTitle = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let entryKey = canonicalEntryKey(for: tab.url)
+            guard !rawTitle.isEmpty, !entryKey.isEmpty else { continue }
+            guard seenEntries.insert(entryKey).inserted else { continue }
+
+            let finalTitle = builtinLabels.contains(rawTitle) ? "*\(rawTitle)" : rawTitle
+            let resolvedTab = ServerHomeTab(title: finalTitle, url: tab.url)
+            existingServerTabs.append(resolvedTab)
+            if defaultHidden {
+                hiddenIDs.insert(resolvedTab.id)
+            }
+            addedCount += 1
+        }
+        return addedCount
     }
 
     public var visibleTabs: [HomeTabType] {
