@@ -24,6 +24,8 @@ public struct UserDetailView: View {
     @State private var loadingMoreTabs: Set<UserTab> = []
     @State private var profileLoadFailed = false
     @State private var isTogglingFollow = false
+    @State private var suppressNextFollowTap = false
+    @State private var secretFollowFeedbackTrigger = false
     @State private var headerHeight: CGFloat = 104
     @State private var stripHeight: CGFloat = 52
     @State private var scrollOffset: CGFloat = 0
@@ -494,6 +496,10 @@ public struct UserDetailView: View {
         }
 
         return Button {
+            if suppressNextFollowTap {
+                suppressNextFollowTap = false
+                return
+            }
             Task { await handleFollowTap(profile: profile) }
         } label: {
             HStack(spacing: 5) {
@@ -525,11 +531,16 @@ public struct UserDetailView: View {
         .disabled(isTogglingFollow)
         .simultaneousGesture(
             LongPressGesture(minimumDuration: 0.5).onEnded { _ in
-                if appState.accounts.isLoggedIn && appState.localFollow.secretFollowEnabled {
+                if appState.accounts.isLoggedIn,
+                   appState.settings.defaultFollowTarget == .cloud,
+                   appState.localFollow.secretFollowEnabled {
+                    suppressNextFollowTap = true
+                    secretFollowFeedbackTrigger.toggle()
                     toggleLocalFollow(profile: profile)
                 }
             }
         )
+        .sensoryFeedback(.impact(weight: .medium), trigger: secretFollowFeedbackTrigger)
     }
 
     @ViewBuilder

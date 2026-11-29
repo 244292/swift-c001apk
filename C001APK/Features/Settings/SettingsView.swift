@@ -99,8 +99,15 @@ public struct SettingsView: View {
                 Toggle("读取云端收藏夹列表", isOn: $settings.enableCloudFavoritesLoad)
                 Toggle("读取云端关注列表与关注流", isOn: $settings.enableCloudFollowLoad)
                 Toggle("读取云端浏览历史", isOn: $settings.enableCloudHistoryLoad)
-                if appState.accounts.isLoggedIn {
-                    Toggle("悄悄关注", isOn: $localFollow.secretFollowEnabled)
+                if appState.accounts.isLoggedIn && settings.defaultFollowTarget == .cloud {
+                    Toggle(isOn: $localFollow.secretFollowEnabled) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("悄悄关注")
+                            Text("在用户主页长按关注按钮 0.5 秒仅写入本机关注，不触发云端接口")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 NavigationLink(value: AppRoute.localFollowList()) {
                     Text("管理关注列表（本机与云端）")
