@@ -94,11 +94,14 @@ public struct RootTabView: View {
         } message: {
             Text(startupRelease?.name ?? "")
         }
-        .task {
-            guard !didRunStartupUpdateCheck else { return }
+        .task(id: "\(appState.showOnboarding)|\(appState.settings.onboardingCompleted)") {
+            guard !appState.showOnboarding,
+                  appState.settings.onboardingCompleted,
+                  !didRunStartupUpdateCheck else { return }
             didRunStartupUpdateCheck = true
             guard appState.settings.autoCheckUpdate else { return }
             try? await Task.sleep(for: .seconds(1.2))
+            guard !appState.showOnboarding else { return }
             if let release = try? await UpdateChecker.fetchLatestRelease(),
                UpdateChecker.isNewerThanCurrent(release.tagName) {
                 startupRelease = release
