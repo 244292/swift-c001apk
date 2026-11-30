@@ -153,34 +153,60 @@ public struct HomeTabConfiguration: Codable, Equatable, Sendable {
         return s
     }
 
+    public struct ServerTabMergeResult: Equatable, Sendable {
+        public let addedCount: Int
+        public let updatedCount: Int
+        public var hasChanges: Bool { addedCount > 0 || updatedCount > 0 }
+
+        public init(addedCount: Int, updatedCount: Int) {
+            self.addedCount = addedCount
+            self.updatedCount = updatedCount
+        }
+    }
+
     public static func mergeServerTabs(
         _ fetched: [ServerHomeTab],
         into existingServerTabs: inout [ServerHomeTab],
         hiddenIDs: inout Set<String>,
         defaultHidden: Bool
-    ) -> Int {
+    ) -> ServerTabMergeResult {
         let builtinLabels = Set(HomeTabType.allCases.map { $0.label.trimmingCharacters(in: .whitespacesAndNewlines) })
-        var seenEntries = builtinEntryKeys
-        for tab in existingServerTabs {
-            let key = canonicalEntryKey(for: tab.url)
-            if !key.isEmpty { seenEntries.insert(key) }
-        }
+        var seenFetchedKeys = Set<String>()
         var addedCount = 0
+        var updatedCount = 0
+
         for tab in fetched {
             let rawTitle = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            let entryKey = canonicalEntryKey(for: tab.url)
+            let cleanURL = tab.url.trimmingCharacters(in: .whitespacesAndNewlines)
+            let entryKey = canonicalEntryKey(for: cleanURL)
             guard !rawTitle.isEmpty, !entryKey.isEmpty else { continue }
-            guard seenEntries.insert(entryKey).inserted else { continue }
+            guard !builtinEntryKeys.contains(entryKey) else { continue }
+            guard seenFetchedKeys.insert(entryKey).inserted else { continue }
 
             let finalTitle = builtinLabels.contains(rawTitle) ? "*\(rawTitle)" : rawTitle
-            let resolvedTab = ServerHomeTab(title: finalTitle, url: tab.url)
-            existingServerTabs.append(resolvedTab)
-            if defaultHidden {
-                hiddenIDs.insert(resolvedTab.id)
+
+            if let matchIndex = existingServerTabs.firstIndex(where: {
+                canonicalEntryKey(for: $0.url) == entryKey || $0.title == finalTitle
+            }) {
+                let existing = existingServerTabs[matchIndex]
+                if existing.title != finalTitle || existing.url != cleanURL {
+                    existingServerTabs[matchIndex] = ServerHomeTab(
+                        id: existing.id,
+                        title: finalTitle,
+                        url: cleanURL
+                    )
+                    updatedCount += 1
+                }
+            } else {
+                let resolvedTab = ServerHomeTab(title: finalTitle, url: cleanURL)
+                existingServerTabs.append(resolvedTab)
+                if defaultHidden {
+                    hiddenIDs.insert(resolvedTab.id)
+                }
+                addedCount += 1
             }
-            addedCount += 1
         }
-        return addedCount
+        return ServerTabMergeResult(addedCount: addedCount, updatedCount: updatedCount)
     }
 
     public var visibleTabs: [HomeTabType] {

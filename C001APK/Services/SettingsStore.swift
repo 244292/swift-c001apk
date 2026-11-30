@@ -239,7 +239,7 @@ public final class SettingsStore {
 
         if let tabData = defaults.data(forKey: "settings.homeTabConfig"),
            let decodedTabs = try? JSONDecoder().decode(HomeTabConfiguration.self, from: tabData) {
-            self.homeTabConfig = HomeTabConfiguration(order: decodedTabs.order, hidden: decodedTabs.hidden)
+            self.homeTabConfig = decodedTabs
         } else {
             self.homeTabConfig = HomeTabConfiguration()
         }

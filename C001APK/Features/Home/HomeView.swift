@@ -180,18 +180,20 @@ public struct HomeView: View {
             .task(id: "\(appState.isSessionBootstrapped)|\(appState.settings.onboardingCompleted)") {
                 guard appState.isSessionBootstrapped,
                       appState.settings.onboardingCompleted,
-                      !appState.settings.homeTabConfig.didAutoFetchServerTabs else { return }
+                      !appState.didSyncServerTabsThisLaunch else { return }
+                appState.didSyncServerTabsThisLaunch = true
+                guard let fetched = try? await API.homeTabChannels(), !fetched.isEmpty else { return }
                 var config = appState.settings.homeTabConfig
                 config.didAutoFetchServerTabs = true
-                if let fetched = try? await API.homeTabChannels(), !fetched.isEmpty {
-                    _ = HomeTabConfiguration.mergeServerTabs(
-                        fetched,
-                        into: &config.serverTabs,
-                        hiddenIDs: &config.hiddenServerTabIDs,
-                        defaultHidden: false
-                    )
+                let result = HomeTabConfiguration.mergeServerTabs(
+                    fetched,
+                    into: &config.serverTabs,
+                    hiddenIDs: &config.hiddenServerTabIDs,
+                    defaultHidden: false
+                )
+                if result.hasChanges || config != appState.settings.homeTabConfig {
+                    appState.settings.homeTabConfig = config
                 }
-                appState.settings.homeTabConfig = config
             }
             .task(id: "\(appState.isSessionBootstrapped)|\(appState.settings.onboardingCompleted)|\(appState.sessionVersion)|\(activeDisplayTab.id)") {
                 guard appState.isSessionBootstrapped, appState.settings.onboardingCompleted else { return }
@@ -546,16 +548,20 @@ struct HomeTabsEditorSheet: View {
         defer { isFetchingServerTabs = false }
         do {
             let fetched = try await API.homeTabChannels()
-            let addedCount = HomeTabConfiguration.mergeServerTabs(
+            let result = HomeTabConfiguration.mergeServerTabs(
                 fetched,
                 into: &draftServerTabs,
                 hiddenIDs: &draftHiddenServerIDs,
                 defaultHidden: false
             )
-            if addedCount > 0 {
-                appState.showToast("已获取 \(addedCount) 个新分类并默认选中")
+            if result.addedCount > 0 && result.updatedCount > 0 {
+                appState.showToast("已新增 \(result.addedCount) 个、更新 \(result.updatedCount) 个服务端分类")
+            } else if result.addedCount > 0 {
+                appState.showToast("已获取 \(result.addedCount) 个新分类并默认选中")
+            } else if result.updatedCount > 0 {
+                appState.showToast("已更新 \(result.updatedCount) 个服务端分类")
             } else {
-                appState.showToast("当前已是最新，无新增服务端分类")
+                appState.showToast("当前已是最新，无新增或变化")
             }
         } catch {
             _ = await appState.handleAPIError(error)
