@@ -294,6 +294,10 @@ public final class SettingsStore {
             }
             self.protocolParameters = initial
         }
+        let initialUA = self.protocolParameters.userAgent
+        Task {
+            await ImagePipeline.shared.updateUserAgent(initialUA)
+        }
 
         if let ts = defaults.object(forKey: "settings.szlmLastAcquiredAt") as? TimeInterval {
             self.szlmLastAcquiredAt = Date(timeIntervalSince1970: ts)
@@ -426,24 +430,27 @@ public final class SettingsStore {
             await CoolapkClient.shared.updateParameters(updatedParams)
             await ImagePipeline.shared.updateUserAgent(updatedParams.userAgent)
         }
+        let now = Date()
+        let threshold = now.addingTimeInterval(-86400)
+        szlmAcquisitionAttempts = szlmAcquisitionAttempts.filter { $0 > threshold } + [now]
+        szlmLastAcquiredAt = now
+
         let seed = persistedSzlmReportSeed()
         let sdk = Int(protocolParameters.sdkInt) ?? 35
         let androidVer = CoolapkToken.androidVersion(forSDKInt: sdk)
+        let mfr = CoolapkToken.manufacturer(forBrand: protocolParameters.deviceBrand)
         let acquired = try await SzlmDuidClient.acquire(
             seed: seed,
-            manufacturer: protocolParameters.deviceBrand,
+            manufacturer: mfr,
             model: protocolParameters.deviceModel,
             androidVersion: androidVer,
-            sdkInt: sdk
+            sdkInt: sdk,
+            userAgent: protocolParameters.userAgent
         )
         let trimmedID = acquired.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedID.isEmpty else {
             throw SzlmDuidError("数盟返回了空的设备标识，请重试")
         }
-        let now = Date()
-        let threshold = now.addingTimeInterval(-86400)
-        szlmAcquisitionAttempts = szlmAcquisitionAttempts.filter { $0 > threshold } + [now]
-        szlmLastAcquiredAt = now
         var updated = protocolParameters
         updated.szlmID = trimmedID
         updated = updated.normalized()

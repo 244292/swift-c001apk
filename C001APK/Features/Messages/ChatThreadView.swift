@@ -343,14 +343,17 @@ public struct ChatThreadView: View {
             guard let item else { return }
             Task {
                 if let data = try? await item.loadTransferable(type: Data.self),
-                   let image = UIImage(data: data),
-                   let jpeg = image.jpegData(compressionQuality: 0.85) {
-                    let res = "\(Int(image.size.width * image.scale))x\(Int(image.size.height * image.scale))"
+                   let encoded = await Task.detached(priority: .userInitiated, operation: { () -> (Data, String)? in
+                       guard let image = UIImage(data: data),
+                             let jpeg = image.jpegData(compressionQuality: 0.85) else { return nil }
+                       let res = "\(Int(image.size.width * image.scale))x\(Int(image.size.height * image.scale))"
+                       return (jpeg, res)
+                   }).value {
                     await viewModel.sendImageData(
-                        jpeg,
+                        encoded.0,
                         filename: "\(UUID().uuidString).jpg",
                         mimeType: "image/jpeg",
-                        resolution: res,
+                        resolution: encoded.1,
                         appState: appState
                     )
                 }

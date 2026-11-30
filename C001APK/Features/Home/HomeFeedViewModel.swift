@@ -131,9 +131,7 @@ public final class HomeFeedViewModel {
             let current = serverRowsByID[tab.id] ?? []
             var seen = Set(current.map(\.id))
             let unique = loaded.filter { seen.insert($0.id).inserted }
-            withAnimation(.smooth(duration: 0.24)) {
-                serverRowsByID[tab.id] = current + unique
-            }
+            serverRowsByID[tab.id] = current + unique
             if unique.isEmpty {
                 hasMoreByServerTabID[tab.id] = false
                 appState.showToast("没有更多新帖子了")
@@ -245,9 +243,7 @@ public final class HomeFeedViewModel {
                 let current = rowsByTab[tab] ?? []
                 var seen = Set(current.map(\.id))
                 let unique = loaded.filter { seen.insert($0.id).inserted }
-                withAnimation(.smooth(duration: 0.24)) {
-                    rowsByTab[tab] = current + unique
-                }
+                rowsByTab[tab] = current + unique
                 if unique.isEmpty {
                     hasMoreByTab[tab] = false
                     appState.showToast("没有更多新帖子了")

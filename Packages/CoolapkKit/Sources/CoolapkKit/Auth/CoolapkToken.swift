@@ -68,7 +68,15 @@ public enum CoolapkToken: Sendable {
         return bytes.map { String(format: "%02X", $0) }.joined()
     }
 
-    /// Generates an `X-App-Device` value: reversed unpadded base64 of `id; ; ; mac; brand; brand; model; build; null`.
+    public static func manufacturer(forBrand brand: String) -> String {
+        switch brand.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "redmi": return "Xiaomi"
+        case "iqoo": return "vivo"
+        default: return brand
+        }
+    }
+
+    /// Generates an `X-App-Device` value: reversed unpadded base64 of `id; ; ; mac; manufacturer; brand; model; build; null`.
     public static func makeDeviceCode(
         brand: String = defaultDeviceBrand,
         model: String = defaultDeviceModel,
@@ -77,11 +85,12 @@ public enum CoolapkToken: Sendable {
     ) -> String {
         let trimmedID = identifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let slot0 = trimmedID.isEmpty ? "ca_\(randomHex(16))" : trimmedID
-        let raw = "\(slot0); ; ; ; \(brand); \(brand); \(model); \(build); null"
+        let mfr = manufacturer(forBrand: brand)
+        let raw = "\(slot0); ; ; ; \(mfr); \(brand); \(model); \(build); null"
         return String(base64(raw, padding: false).reversed())
     }
 
-    /// Updates brand, model, and build slots (4..7) in `X-App-Device` while preserving slot 0 (or replacing it with `identifier` if provided).
+    /// Updates manufacturer, brand, model, and build slots (4..7) in `X-App-Device` while preserving slot 0 (or replacing it with `identifier` if provided).
     public static func updatingDeviceModelFields(
         in deviceCode: String,
         brand: String,
@@ -90,11 +99,12 @@ public enum CoolapkToken: Sendable {
         identifier: String? = nil
     ) -> String {
         let cleanID = identifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let mfr = manufacturer(forBrand: brand)
         if var fields = decodeDeviceFields(deviceCode), fields.count >= 8 {
             if !cleanID.isEmpty {
                 fields[0] = cleanID
             }
-            fields[4] = " \(brand)"
+            fields[4] = " \(mfr)"
             fields[5] = " \(brand)"
             fields[6] = " \(model)"
             fields[7] = " \(build)"
@@ -146,24 +156,24 @@ public enum CoolapkToken: Sendable {
         appCode: String = defaultAppCode,
         identifier: String? = nil
     ) -> (brand: String, model: String, sdkInt: String, buildID: String, userAgent: String, deviceCode: String) {
-        let catalog: [(String, String, Int)] = [
-            ("Xiaomi", "24129PN74C", 35),
-            ("Xiaomi", "23116PN5BC", 34),
-            ("Xiaomi", "2211133C", 33),
-            ("Redmi", "23113RKC6C", 34),
-            ("Redmi", "24117RK2CC", 35),
-            ("OnePlus", "PJZ110", 35),
-            ("OnePlus", "PJD110", 34),
-            ("OPPO", "PHY110", 34),
-            ("vivo", "V2324A", 34),
-            ("iQOO", "V2408A", 35),
-            ("HONOR", "BVLP-AN00", 35),
-            ("samsung", "SM-S9280", 34),
-            ("Google", "Pixel 8 Pro", 35)
+        let catalog: [(String, String, Int, String)] = [
+            ("Xiaomi", "24129PN74C", 35, "AQ3A.240812.002"),
+            ("Xiaomi", "23116PN5BC", 34, "UKQ1.230804.001"),
+            ("Xiaomi", "2211133C", 33, "TKQ1.220905.001"),
+            ("Redmi", "23113RKC6C", 34, "UKQ1.230804.001"),
+            ("Redmi", "24117RK2CC", 35, "AQ3A.240812.002"),
+            ("OnePlus", "PJZ110", 35, "AP3A.240617.008"),
+            ("OnePlus", "PJD110", 34, "UKQ1.230924.001"),
+            ("OPPO", "PHY110", 34, "UKQ1.230924.001"),
+            ("vivo", "V2324A", 34, "UP1A.231005.007"),
+            ("iQOO", "V2408A", 35, "AP3A.240905.015.A2"),
+            ("HONOR", "BVLP-AN00", 35, "HONORBVLP-AN00"),
+            ("samsung", "SM-S9280", 34, "UP1A.231005.007"),
+            ("Google", "Pixel 8 Pro", 35, "AP3A.241105.007")
         ]
-        let picked = catalog.randomElement() ?? (defaultDeviceBrand, defaultDeviceModel, 35)
+        let picked = catalog.randomElement() ?? (defaultDeviceBrand, defaultDeviceModel, 35, "AP3A.240905.015.A2")
         let sdkString = String(picked.2)
-        let build = buildID(forSDKInt: picked.2)
+        let build = picked.3
         let ua = defaultUserAgent(
             deviceBrand: picked.0,
             deviceModel: picked.1,
@@ -264,7 +274,7 @@ public enum CoolapkToken: Sendable {
               let ascii = last.asciiValue,
               let index = standardAlphabet.firstIndex(of: ascii) else { return nil }
         let shifted = standardAlphabet[(index - 5 + standardAlphabet.count) % standardAlphabet.count]
-        guard let shiftedIndex = bcryptAlphabet.firstIndex(of: shifted), shiftedIndex % 16 == 0 else { return nil }
+        guard bcryptAlphabet.contains(shifted) else { return nil }
         return String(decoding: head + [shifted], as: UTF8.self)
     }
 }

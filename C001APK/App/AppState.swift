@@ -898,12 +898,6 @@ public final class AppState {
         }
 
         if case let APIError.captchaRequired(challenge, _) = error {
-            if challenge.field.isEmpty,
-               settings.autoAcquireSzlmOnLaunch,
-               settings.szlmNextAllowedAt == nil,
-               (try? await settings.acquireSzlmID()) != nil {
-                return true
-            }
             guard allowCaptchaPrompt else { return false }
             let proof = await requestCaptchaVerification(challenge: challenge)
             if let proof, !proof.isEmpty {

@@ -346,64 +346,64 @@ public struct FeedRowView: View {
     }
 
     private var actionFooter: some View {
-        GlassEffectContainer(spacing: 8) {
-            HStack(spacing: 8) {
-                Button {
-                    Task { await toggleLike() }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: isLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
-                        Text(likeCount > 0 ? Formatting.count(likeCount) : "赞")
-                            .monospacedDigit()
-                    }
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(isLiked ? Color.pink : Color.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 36)
-                    .contentShape(Capsule())
-                    .glassEffect(.regular.interactive(), in: .capsule)
+        HStack(spacing: 8) {
+            Button {
+                Task { await toggleLike() }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: isLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
+                        .contentTransition(.symbolEffect(.replace))
+                    Text(likeCount > 0 ? Formatting.count(likeCount) : "赞")
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
                 }
-                .buttonStyle(.plain)
-                .contentShape(Capsule())
-                .sensoryFeedback(.impact(flexibility: .soft), trigger: isLiked)
-
-                Button {
-                    openFeedDetail()
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "bubble.right")
-                        Text(feed.replyNum > 0 ? Formatting.count(feed.replyNum) : "评论")
-                            .monospacedDigit()
-                    }
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(Color.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 36)
-                    .contentShape(Capsule())
-                    .glassEffect(.regular.interactive(), in: .capsule)
-                }
-                .buttonStyle(.plain)
-                .contentShape(Capsule())
-
-                Button {
-                    if appState.accounts.isLoggedIn {
-                        appState.composeMode = .forward(feed)
-                    } else {
-                        appState.showLoginSheet = true
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "arrowshape.turn.up.right")
-                        Text(feed.forwardNum > 0 ? Formatting.count(feed.forwardNum) : "转发")
-                            .monospacedDigit()
-                    }
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(Color.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 36)
-                    .contentShape(Capsule())
-                    .glassEffect(.regular.interactive(), in: .capsule)
-                }
-                .buttonStyle(.plain)
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(isLiked ? Color.pink : Color.secondary)
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .background(
+                    (isLiked ? Color.pink.opacity(0.12) : Color(uiColor: .tertiarySystemFill)),
+                    in: Capsule()
+                )
                 .contentShape(Capsule())
             }
+            .buttonStyle(.plain)
+            .sensoryFeedback(.impact(flexibility: .soft), trigger: isLiked)
+
+            Button {
+                openFeedDetail()
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "bubble.right")
+                    Text(feed.replyNum > 0 ? Formatting.count(feed.replyNum) : "评论")
+                        .monospacedDigit()
+                }
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(Color.secondary)
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                if appState.accounts.isLoggedIn {
+                    appState.composeMode = .forward(feed)
+                } else {
+                    appState.showLoginSheet = true
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "arrowshape.turn.up.right")
+                    Text(feed.forwardNum > 0 ? Formatting.count(feed.forwardNum) : "转发")
+                        .monospacedDigit()
+                }
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(Color.secondary)
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
         }
         .padding(.top, 2)
     }
@@ -420,15 +420,19 @@ public struct FeedRowView: View {
         let targetLiked = !isLiked
         let prevLiked = isLiked
         let prevCount = likeCount
-        isLiked = targetLiked
-        likeCount = max(0, likeCount + (targetLiked ? 1 : -1))
+        withAnimation(.snappy(duration: 0.24)) {
+            isLiked = targetLiked
+            likeCount = max(0, likeCount + (targetLiked ? 1 : -1))
+        }
 
         do {
             try await API.likeFeed(id: feed.id, liked: targetLiked)
             onLikeChanged?(isLiked, likeCount)
         } catch {
-            isLiked = prevLiked
-            likeCount = prevCount
+            withAnimation(.snappy(duration: 0.24)) {
+                isLiked = prevLiked
+                likeCount = prevCount
+            }
             _ = await appState.handleAPIError(error)
         }
     }
@@ -895,25 +899,18 @@ public struct FeedRatingCardView: View {
                             Text(dim.name)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                                .frame(width: 56, alignment: .leading)
+                                .frame(minWidth: 56, alignment: .leading)
                                 .lineLimit(1)
 
-                            GeometryReader { geo in
-                                ZStack(alignment: .leading) {
-                                    Capsule()
-                                        .fill(Color.primary.opacity(0.08))
-                                    Capsule()
-                                        .fill(Color.orange)
-                                        .frame(width: max(4, geo.size.width * min(1.0, max(0, dim.score / 10.0))))
-                                }
-                            }
-                            .frame(height: 6)
+                            ProgressView(value: min(1.0, max(0, dim.score / 10.0)))
+                                .progressViewStyle(.linear)
+                                .tint(.orange)
 
                             Text(String(format: "%.1f", dim.score))
                                 .font(.caption.weight(.semibold))
                                 .monospacedDigit()
                                 .foregroundStyle(.primary)
-                                .frame(width: 28, alignment: .trailing)
+                                .frame(minWidth: 30, alignment: .trailing)
                         }
                     }
                 }
@@ -1001,36 +998,32 @@ public struct FeedVideoCardView: View {
                         .allowsHitTesting(false)
                         .clipped()
 
-                    Circle()
-                        .fill(.ultraThinMaterial)
+                    Image(systemName: "play.fill")
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(.primary)
+                        .offset(x: 2)
                         .frame(width: 52, height: 52)
-                        .overlay {
-                            Image(systemName: "play.fill")
-                                .font(.title3.weight(.bold))
-                                .foregroundStyle(.white)
-                                .offset(x: 2)
-                        }
-                        .shadow(color: .black.opacity(0.28), radius: 8, y: 3)
+                        .glassEffect(.regular.interactive(), in: .circle)
                 }
 
                 if !video.formattedDuration.isEmpty {
                     Text(video.formattedDuration)
                         .font(.caption2.weight(.semibold))
                         .monospacedDigit()
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(Color.black.opacity(0.62), in: Capsule())
+                        .glassEffect(.regular, in: .capsule)
                         .padding(10)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
             }
-            .applyZoomSource(id: sourceID, in: zoomNamespace, cornerRadius: 16)
+            .applyZoomSource(id: sourceID, in: zoomNamespace, cornerRadius: 14)
         }
         .buttonStyle(.plain)
     }

@@ -524,8 +524,12 @@ public final class HistoryAndFavStore {
     }
 
     private func persistHistory() {
-        if let data = try? JSONEncoder().encode(history) {
-            defaults.set(data, forKey: Self.historyKey)
+        let snapshot = history
+        let key = Self.historyKey
+        Task.detached(priority: .utility) {
+            if let data = try? JSONEncoder().encode(snapshot) {
+                UserDefaults.standard.set(data, forKey: key)
+            }
         }
     }
 

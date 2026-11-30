@@ -505,7 +505,7 @@ public struct IconLinksScrollView: View {
 
                                     if link.rank > 0 && link.rank <= 4 {
                                         Text("TOP \(link.rank)")
-                                            .font(.system(size: 8, weight: .heavy, design: .rounded))
+                                            .font(.system(size: 10, weight: .heavy, design: .rounded))
                                             .foregroundStyle(.white)
                                             .padding(.horizontal, 5)
                                             .padding(.vertical, 1.5)
@@ -845,7 +845,7 @@ struct LinkBarRowView: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            LazyHStack(spacing: 8) {
                 ForEach(Array(sections.enumerated()), id: \.offset) { idx, item in
                     let sourceID = "linkbar-\(transitionSeed)-\(idx)"
                     Button {
@@ -1050,7 +1050,6 @@ public struct TopicRowView: View {
             .padding(14)
             .c001CardStyle(cornerRadius: 20)
             .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .applyZoomSource(id: "browse-\(transitionSeed)", in: zoomNamespace, cornerRadius: 20)
             .padding(.horizontal, 12)
             .applyZoomSource(id: "topic-\(transitionSeed)", in: zoomNamespace, cornerRadius: 20)
         }
@@ -1592,7 +1591,7 @@ public struct GoodsRankingCardView: View {
                                         .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                                     Text("TOP \(prod.rank)")
-                                        .font(.system(size: 9, weight: .heavy, design: .rounded))
+                                        .font(.system(size: 10, weight: .heavy, design: .rounded))
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 2)

@@ -296,6 +296,7 @@ public actor CoolapkClient {
     }
 
     private func clearAPISessionAndValidation() {
+        sessid = ""
         apiSessionCookies.removeAll()
         persistedAPISession = nil
         UserDefaults.standard.removeObject(forKey: Self.apiSessionDefaultsKey)
@@ -378,7 +379,8 @@ public actor CoolapkClient {
         if isLoggedIn {
             parts.append("uid=\(uid)")
             let rawUsername = username.removingPercentEncoding ?? username
-            let encodedName = rawUsername.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? rawUsername
+            let cookieAllowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+            let encodedName = rawUsername.addingPercentEncoding(withAllowedCharacters: cookieAllowed) ?? rawUsername
             parts.append("username=\(encodedName)")
             parts.append("token=\(token)")
         }
@@ -638,7 +640,7 @@ public actor CoolapkClient {
             }
 
             if let challenge = CaptchaChallenge.from(json: json) {
-                if clearProofOnCaptcha, usedProof != nil {
+                if clearProofOnCaptcha, let usedProof, usedProof == memoryCaptchaProof {
                     clearCaptchaState()
                 }
                 throw APIError.captchaRequired(challenge, message: json.message.string)
@@ -773,8 +775,12 @@ public actor CoolapkClient {
 
     /// Official public feed representation fallback (`https://www.coolapk.com/feed/<id>`) without cookies.
     public func publicFeedJSON(id: String) async throws -> JSON {
+        let cleanID = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanID.isEmpty, cleanID.allSatisfy(\.isNumber) else {
+            throw APIError.network("无效的动态 ID")
+        }
         let appToken = await currentAppToken()
-        guard let url = URL(string: "https://www.coolapk.com/feed/\(id)") else {
+        guard let url = URL(string: "https://www.coolapk.com/feed/\(cleanID)") else {
             throw APIError.network("无效的公开动态地址")
         }
         var request = URLRequest(url: url)
@@ -801,13 +807,7 @@ public actor CoolapkClient {
         guard let url = components?.url else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
-        request.setValue(CoolapkToken.packageName, forHTTPHeaderField: "X-App-Id")
-        request.setValue(params.appVersion, forHTTPHeaderField: "X-App-Version")
-        request.setValue(params.appCode, forHTTPHeaderField: "X-App-Code")
-        request.setValue(params.apiVersion, forHTTPHeaderField: "X-Api-Version")
-        request.setValue(appToken, forHTTPHeaderField: "X-App-Token")
-        request.setValue(params.deviceCode, forHTTPHeaderField: "X-App-Device")
-        request.setValue(params.userAgent, forHTTPHeaderField: "User-Agent")
+        applySignedClientHeaders(to: &request, appToken: appToken, includeAccept: false)
         let cookie = buildCookieHeader(for: url)
         if !cookie.isEmpty { request.setValue(cookie, forHTTPHeaderField: "Cookie") }
 
@@ -1001,7 +1001,7 @@ public actor CoolapkClient {
     private func applyAccountHeaders(to request: inout URLRequest, isPost: Bool) {
         request.setValue("\"Android WebView\";v=\"117\", \"Not;A=Brand\";v=\"8\", \"Chromium\";v=\"117\"", forHTTPHeaderField: "sec-ch-ua")
         request.setValue("?1", forHTTPHeaderField: "sec-ch-ua-mobile")
-        request.setValue("Android", forHTTPHeaderField: "sec-ch-ua-platform")
+        request.setValue("\"Android\"", forHTTPHeaderField: "sec-ch-ua-platform")
         request.setValue("1", forHTTPHeaderField: "Upgrade-Insecure-Requests")
         request.setValue(params.userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7", forHTTPHeaderField: "Accept")

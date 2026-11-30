@@ -167,7 +167,7 @@ public struct FeedDetailView: View {
             }
         }
         .animation(.easeInOut(duration: 0.18), value: showCollapsedNavToolbar)
-        .safeAreaInset(edge: .bottom) {
+        .safeAreaBar(edge: .bottom, spacing: 0) {
             if let feed = viewModel.feed {
                 bottomInteractionBar(feed)
             }
@@ -431,9 +431,9 @@ public struct FeedDetailView: View {
                     Task { await viewModel.checkDetailConsistencyOnScrollIfNeeded(appState: appState) }
                 }
                 if !showCollapsedNavToolbar && offset > 60 {
-                    showCollapsedNavToolbar = true
+                    withAnimation(.snappy(duration: 0.22)) { showCollapsedNavToolbar = true }
                 } else if showCollapsedNavToolbar && offset < 36 {
-                    showCollapsedNavToolbar = false
+                    withAnimation(.snappy(duration: 0.22)) { showCollapsedNavToolbar = false }
                 }
             }
             .onChange(of: scrollToTopTrigger) { _, _ in
@@ -495,14 +495,14 @@ public struct FeedDetailView: View {
             let itemPrefix = "article-media-\(detailSeed)"
             RemoteImageView(url: media.sourceUrl, maxPixelSize: 1400, contentMode: .fit)
                 .frame(maxWidth: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
                 }
-                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .applyZoomSource(id: "\(itemPrefix)-\(idx)", in: zoomNamespace, cornerRadius: 16)
+                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .applyZoomSource(id: "\(itemPrefix)-\(idx)", in: zoomNamespace, cornerRadius: 14)
                 .onTapGesture {
                     appState.openMedia(feed.mediaItems, at: idx, sourcePrefix: itemPrefix)
                 }
@@ -535,14 +535,14 @@ public struct FeedDetailView: View {
             }
                 .aspectRatio(resolvedCoverRatio, contentMode: .fit)
                 .frame(maxWidth: .infinity, maxHeight: 360)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
                 }
-                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .applyZoomSource(id: "\(coverPrefix)-0", in: zoomNamespace, cornerRadius: 16)
+                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .applyZoomSource(id: "\(coverPrefix)-0", in: zoomNamespace, cornerRadius: 14)
                 .onTapGesture {
                     appState.openMedia([coverMedia], at: 0, sourcePrefix: coverPrefix)
                 }
@@ -586,14 +586,14 @@ public struct FeedDetailView: View {
                     VStack(spacing: 5) {
                         RemoteImageView(url: part.url, maxPixelSize: 1400, contentMode: .fit)
                             .frame(maxWidth: .infinity)
-                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             .overlay {
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
                                     .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
                             }
-                            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .applyZoomSource(id: "\(partPrefix)-0", in: zoomNamespace, cornerRadius: 16)
+                            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .applyZoomSource(id: "\(partPrefix)-0", in: zoomNamespace, cornerRadius: 14)
                             .onTapGesture {
                                 appState.openMedia([partMedia], at: 0, sourcePrefix: partPrefix)
                             }
@@ -742,15 +742,16 @@ public struct FeedDetailView: View {
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
                     Button {
-                        viewModel.authorOnly.toggle()
+                        withAnimation(.snappy(duration: 0.22)) {
+                            viewModel.authorOnly.toggle()
+                        }
                         Task { await viewModel.reloadReplies(appState: appState) }
                     } label: {
                         Text("只看楼主")
                             .font(.caption.weight(.medium))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
-                            .background(viewModel.authorOnly ? Color.accentColor.opacity(0.18) : Color.clear, in: Capsule())
-                            .glassEffect(.regular.interactive(), in: .capsule)
+                            .glassEffect(.regular.tint(viewModel.authorOnly ? Color.accentColor.opacity(0.24) : .clear).interactive(), in: .capsule)
                             .foregroundStyle(viewModel.authorOnly ? Color.accentColor : Color.primary)
                     }
                     .buttonStyle(.plain)
@@ -800,7 +801,7 @@ public struct FeedDetailView: View {
         LazyVStack(alignment: .leading, spacing: 10) {
             if !coinOnlyReplies.isEmpty {
                 DisclosureGroup("已折叠 \(coinOnlyReplies.count) 条酷币表情评论", isExpanded: $viewModel.isCoinRepliesExpanded) {
-                    VStack(spacing: 10) {
+                    LazyVStack(spacing: 10) {
                         ForEach(coinOnlyReplies) { reply in
                             replyRow(reply, feed: feed)
                         }
@@ -895,6 +896,7 @@ public struct FeedDetailView: View {
                     HStack(spacing: 6) {
                         Text(reply.username)
                             .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
                         if reply.uid == feed.uid || reply.isAuthor {
                             badgeLabel("楼主", color: Color.accentColor)
                         }
@@ -902,43 +904,47 @@ public struct FeedDetailView: View {
                             badgeLabel("置顶", color: .orange)
                         }
                         Spacer()
-                        GlassEffectContainer(spacing: 6) {
-                            HStack(spacing: 6) {
-                                Button {
-                                    if appState.accounts.isLoggedIn {
-                                        appState.composeMode = .replyToComment(targetID: reply.id, replyToName: reply.username)
-                                    } else {
-                                        appState.showLoginSheet = true
-                                    }
-                                } label: {
-                                    Image(systemName: "bubble.right")
-                                        .font(.caption.weight(.medium))
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .contentShape(Capsule())
-                                        .glassEffect(.regular.interactive(), in: .capsule)
-                                        .foregroundStyle(Color.secondary)
+                        HStack(spacing: 6) {
+                            Button {
+                                if appState.accounts.isLoggedIn {
+                                    appState.composeMode = .replyToComment(targetID: reply.id, replyToName: reply.username)
+                                } else {
+                                    appState.showLoginSheet = true
                                 }
-                                .buttonStyle(.plain)
-                                .contentShape(Capsule())
-
-                                Button {
-                                    Task { await viewModel.toggleReplyLike(reply, appState: appState) }
-                                } label: {
-                                    HStack(spacing: 4) {
-                                        Image(systemName: reply.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
-                                        if reply.likeNum > 0 { Text("\(reply.likeNum)").monospacedDigit() }
-                                    }
+                            } label: {
+                                Image(systemName: "bubble.right")
                                     .font(.caption.weight(.medium))
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 5)
+                                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                                     .contentShape(Capsule())
-                                    .glassEffect(.regular.interactive(), in: .capsule)
-                                    .foregroundStyle(reply.isLiked ? Color.pink : Color.secondary)
-                                }
-                                .buttonStyle(.plain)
-                                .contentShape(Capsule())
+                                    .foregroundStyle(Color.secondary)
                             }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                Task { await viewModel.toggleReplyLike(reply, appState: appState) }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: reply.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
+                                        .contentTransition(.symbolEffect(.replace))
+                                    if reply.likeNum > 0 {
+                                        Text("\(reply.likeNum)")
+                                            .monospacedDigit()
+                                            .contentTransition(.numericText())
+                                    }
+                                }
+                                .font(.caption.weight(.medium))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(
+                                    (reply.isLiked ? Color.pink.opacity(0.12) : Color(uiColor: .tertiarySystemFill)),
+                                    in: Capsule()
+                                )
+                                .contentShape(Capsule())
+                                .foregroundStyle(reply.isLiked ? Color.pink : Color.secondary)
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
 

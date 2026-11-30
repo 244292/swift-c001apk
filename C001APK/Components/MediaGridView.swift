@@ -131,14 +131,14 @@ public struct MediaGridView: View {
             )
             .frame(width: targetWidth, height: targetHeight)
             .clipped()
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
             }
-            .applyZoomSource(id: sourceID, in: zoomNamespace, cornerRadius: 16)
+            .applyZoomSource(id: sourceID, in: zoomNamespace, cornerRadius: 14)
             .onTapGesture {
                 triggerTap(at: index)
             }
@@ -371,9 +371,10 @@ extension MediaGridView {
             .foregroundStyle(.primary)
     }
 
+    private static let aspectRatioRegex = try? NSRegularExpression(pattern: #"[_@](\d{2,5})x(\d{2,5})(?:\D|$)"#)
+
     public static func inferredAspectRatio(from urlString: String) -> CGFloat? {
-        let pattern = #"[_@](\d{2,5})x(\d{2,5})(?:\D|$)"#
-        guard let regex = try? NSRegularExpression(pattern: pattern),
+        guard let regex = Self.aspectRatioRegex,
               let match = regex.firstMatch(in: urlString, range: NSRange(urlString.startIndex..<urlString.endIndex, in: urlString)),
               let wRange = Range(match.range(at: 1), in: urlString),
               let hRange = Range(match.range(at: 2), in: urlString),
@@ -952,14 +953,26 @@ public struct AnimatedGIFView: UIViewRepresentable {
 
     public func updateUIView(_ uiView: UIImageView, context: Context) {
         uiView.contentMode = contentMode
-        guard context.coordinator.lastDataHash != data.hashValue else { return }
-        context.coordinator.lastDataHash = data.hashValue
-        uiView.image = Self.decodeAnimatedGIF(from: data) ?? UIImage(data: data)
+        let currentHash = data.hashValue
+        guard context.coordinator.lastDataHash != currentHash else { return }
+        context.coordinator.lastDataHash = currentHash
+        context.coordinator.decodeTask?.cancel()
+        let rawData = data
+        context.coordinator.decodeTask = Task.detached(priority: .userInitiated) {
+            let decoded = Self.decodeAnimatedGIF(from: rawData) ?? UIImage(data: rawData)
+            guard !Task.isCancelled else { return }
+            await MainActor.run { [weak uiView] in
+                guard let uiView, context.coordinator.lastDataHash == currentHash else { return }
+                uiView.image = decoded
+            }
+        }
     }
 
     public func makeCoordinator() -> Coordinator { Coordinator() }
 
     public static func dismantleUIView(_ uiView: UIImageView, coordinator: Coordinator) {
+        coordinator.decodeTask?.cancel()
+        coordinator.decodeTask = nil
         uiView.image = nil
         coordinator.lastDataHash = 0
     }
@@ -967,6 +980,7 @@ public struct AnimatedGIFView: UIViewRepresentable {
     @MainActor
     public final class Coordinator {
         var lastDataHash: Int = 0
+        var decodeTask: Task<Void, Never>?
     }
 
     private static func decodeAnimatedGIF(from data: Data) -> UIImage? {

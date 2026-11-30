@@ -198,7 +198,10 @@ private struct WebLoginRepresentable: UIViewRepresentable {
             for cookie in cookies where cookie.domain.contains("coolapk.com") {
                 map[cookie.name] = cookie.value
             }
-            if let uid = map["uid"], !uid.isEmpty,
+            let currentHost = webView.url?.host?.lowercased() ?? ""
+            let settledPostLogin = currentHost == "www.coolapk.com" || (!webView.isLoading && !currentHost.contains("account.coolapk.com"))
+            if settledPostLogin,
+               let uid = map["uid"], !uid.isEmpty,
                let token = map["token"], !token.isEmpty {
                 finished = true
                 let rawName = map["username"] ?? uid

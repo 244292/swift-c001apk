@@ -163,7 +163,8 @@ public enum SzlmDuidClient: Sendable {
         manufacturer: String = CoolapkToken.defaultDeviceBrand,
         model: String = CoolapkToken.defaultDeviceModel,
         androidVersion: String? = nil,
-        sdkInt: Int = Int(CoolapkToken.defaultSDKInt) ?? 35
+        sdkInt: Int = Int(CoolapkToken.defaultSDKInt) ?? 35,
+        userAgent: String? = nil
     ) async throws -> String {
         let activeSeed = seed ?? createSeed()
         let resolvedAndroidVersion = androidVersion ?? CoolapkToken.androidVersion(forSDKInt: sdkInt)
@@ -196,8 +197,12 @@ public enum SzlmDuidClient: Sendable {
             var request = URLRequest(url: url)
             request.httpMethod = "POST"
             request.httpBody = payload
+            let resolvedUA = (userAgent?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+                ? userAgent!
+                : CoolapkToken.defaultUserAgent(deviceBrand: manufacturer, deviceModel: model, sdkInt: String(sdkInt))
             request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
             request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+            request.setValue(resolvedUA, forHTTPHeaderField: "User-Agent")
             do {
                 let (data, response) = try await session.data(for: request)
                 if let http = response as? HTTPURLResponse, http.statusCode != 200 {

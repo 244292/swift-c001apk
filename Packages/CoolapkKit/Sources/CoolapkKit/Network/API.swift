@@ -1831,7 +1831,7 @@ public enum API: Sendable {
     }
 
     public static func checkLoginInfo(expectedUID: String? = nil) async throws -> LoginCheckResult {
-        let json = try await client.get("/v6/account/checkLoginInfo")
+        let json = try await client.get("/v6/account/checkLoginInfo", clearProofOnCaptcha: false)
         if json.message.string == "登录信息有误" {
             return LoginCheckResult(isValid: false, explicitlyInvalid: true)
         }

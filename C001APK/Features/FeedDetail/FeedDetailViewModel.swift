@@ -109,23 +109,25 @@ public final class FeedDetailViewModel {
             let shouldRefreshProductMeta = !alreadyVerified && initialFeed.priceText.isEmpty && (initialFeed.subTabID == "6" || hasProductRelation)
             appState.cacheFeedDetail(initialFeed, verified: (!initialFeed.needsDetailRefresh && !shouldRefreshProductMeta) || alreadyVerified)
             appState.historyAndFav.recordVisit(initialFeed, enabled: appState.settings.recordHistory)
-            if !repliesDeferred {
-                await fetchReplies(page: 1, append: false, appState: appState)
-            }
+            async let repliesTask: Void = repliesDeferred
+                ? ()
+                : fetchReplies(page: 1, append: false, appState: appState)
+            async let answersTask: Void = (initialFeed.kind == .question && (answers.isEmpty || forceRefreshDetail))
+                ? reloadAnswers(appState: appState)
+                : ()
+            async let detailTask: FeedItem? = (initialFeed.needsDetailRefresh || shouldRefreshProductMeta)
+                ? fetchFeedDetail(appState: appState)
+                : nil
+            _ = await (repliesTask, answersTask)
             isLoadingReplies = false
-            if initialFeed.kind == .question, (answers.isEmpty || forceRefreshDetail) {
-                await reloadAnswers(appState: appState)
-            }
-            if initialFeed.needsDetailRefresh || shouldRefreshProductMeta {
-                if var loaded = await fetchFeedDetail(appState: appState) {
-                    loaded.mergePreservedMetadata(from: initialFeed)
-                    if !Self.isBodyEquivalent(initialFeed, loaded) {
-                        withAnimation(.easeInOut(duration: 0.24)) {
-                            feed = loaded
-                        }
+            if var loaded = await detailTask {
+                loaded.mergePreservedMetadata(from: initialFeed)
+                if !Self.isBodyEquivalent(initialFeed, loaded) {
+                    withAnimation(.snappy(duration: 0.24)) {
+                        feed = loaded
                     }
-                    appState.cacheFeedDetail(loaded, verified: true)
                 }
+                appState.cacheFeedDetail(loaded, verified: true)
             }
             isLoadingFeed = false
             return
