@@ -528,23 +528,17 @@ public struct FeedDetailView: View {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
                 }
-                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .applyZoomSource(id: "\(itemPrefix)-\(idx)", in: zoomNamespace, cornerRadius: 14)
-                .onTapGesture {
-                    appState.openMedia(feed.mediaItems, at: idx, sourcePrefix: itemPrefix)
-                }
-                .contextMenu {
-                    MediaActionsContextMenu(
+                .overlay {
+                    NativeMediaContextMenuOverlay(
                         item: media,
-                        onViewFull: {
-                            appState.openMedia(feed.mediaItems, at: idx, sourcePrefix: itemPrefix)
-                        },
+                        disableHDR: appState.settings.disableHDR,
+                        cornerRadius: 14,
+                        onTap: { appState.openMedia(feed.mediaItems, at: idx, sourcePrefix: itemPrefix) },
                         onShareFile: { articleShareImageURL = $0 }
                     )
-                } preview: {
-                    MediaContextMenuPreview(item: media, disableHDR: appState.settings.disableHDR)
                 }
+                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .applyZoomSource(id: "\(itemPrefix)-\(idx)", in: zoomNamespace, cornerRadius: 14)
         }
     }
 
@@ -568,23 +562,17 @@ public struct FeedDetailView: View {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
                 }
-                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .applyZoomSource(id: "\(coverPrefix)-0", in: zoomNamespace, cornerRadius: 14)
-                .onTapGesture {
-                    appState.openMedia([coverMedia], at: 0, sourcePrefix: coverPrefix)
-                }
-                .contextMenu {
-                    MediaActionsContextMenu(
+                .overlay {
+                    NativeMediaContextMenuOverlay(
                         item: coverMedia,
-                        onViewFull: {
-                            appState.openMedia([coverMedia], at: 0, sourcePrefix: coverPrefix)
-                        },
+                        disableHDR: appState.settings.disableHDR,
+                        cornerRadius: 14,
+                        onTap: { appState.openMedia([coverMedia], at: 0, sourcePrefix: coverPrefix) },
                         onShareFile: { articleShareImageURL = $0 }
                     )
-                } preview: {
-                    MediaContextMenuPreview(item: coverMedia, disableHDR: appState.settings.disableHDR)
                 }
+                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .applyZoomSource(id: "\(coverPrefix)-0", in: zoomNamespace, cornerRadius: 14)
         }
 
         ForEach(feed.articleParts) { part in
@@ -619,23 +607,17 @@ public struct FeedDetailView: View {
                                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                                     .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
                             }
-                            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .applyZoomSource(id: "\(partPrefix)-0", in: zoomNamespace, cornerRadius: 14)
-                            .onTapGesture {
-                                appState.openMedia([partMedia], at: 0, sourcePrefix: partPrefix)
-                            }
-                            .contextMenu {
-                                MediaActionsContextMenu(
+                            .overlay {
+                                NativeMediaContextMenuOverlay(
                                     item: partMedia,
-                                    onViewFull: {
-                                        appState.openMedia([partMedia], at: 0, sourcePrefix: partPrefix)
-                                    },
+                                    disableHDR: appState.settings.disableHDR,
+                                    cornerRadius: 14,
+                                    onTap: { appState.openMedia([partMedia], at: 0, sourcePrefix: partPrefix) },
                                     onShareFile: { articleShareImageURL = $0 }
                                 )
-                            } preview: {
-                                MediaContextMenuPreview(item: partMedia, disableHDR: appState.settings.disableHDR)
                             }
+                            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .applyZoomSource(id: "\(partPrefix)-0", in: zoomNamespace, cornerRadius: 14)
                         if !part.description.isEmpty {
                             Text(part.description)
                                 .font(.caption)

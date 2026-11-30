@@ -71,19 +71,19 @@ public struct MediaGridView: View {
                                 maxPixelSize: 420
                             )
                         }
+                        .overlay {
+                            NativeMediaContextMenuOverlay(
+                                item: item,
+                                disableHDR: appState.settings.disableHDR,
+                                cornerRadius: 14,
+                                onTap: { triggerTap(at: index) },
+                                onShareFile: { shareFileURL = $0 }
+                            )
+                        }
                         .clipped()
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .applyZoomSource(id: sourceID, in: zoomNamespace, cornerRadius: 14)
-                        .onTapGesture {
-                            triggerTap(at: index)
-                        }
-                        .contextMenu {
-                            mediaContextMenu(item: item, index: index)
-                        } preview: {
-                            MediaContextMenuPreview(item: item, disableHDR: appState.settings.disableHDR)
-                        }
 
                     badgeStack(for: item)
 
@@ -130,23 +130,23 @@ public struct MediaGridView: View {
                 honorHDR: false
             )
             .frame(width: targetWidth, height: targetHeight)
+            .overlay {
+                NativeMediaContextMenuOverlay(
+                    item: item,
+                    disableHDR: appState.settings.disableHDR,
+                    cornerRadius: 14,
+                    onTap: { triggerTap(at: index) },
+                    onShareFile: { shareFileURL = $0 }
+                )
+            }
             .clipped()
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
             }
             .applyZoomSource(id: sourceID, in: zoomNamespace, cornerRadius: 14)
-            .onTapGesture {
-                triggerTap(at: index)
-            }
-            .contextMenu {
-                mediaContextMenu(item: item, index: index)
-            } preview: {
-                MediaContextMenuPreview(item: item, disableHDR: appState.settings.disableHDR)
-            }
 
             badgeStack(for: item, isLong: (ratio < 0.44))
         }
@@ -513,20 +513,22 @@ public struct PhotoStackCardView<MenuContent: View>: View {
 
                 if count == 1 {
                     deckCardSurface(at: itemIndex, size: itemSize)
+                        .overlay {
+                            NativeMediaContextMenuOverlay(
+                                item: item,
+                                disableHDR: disableHDR,
+                                cornerRadius: cornerRadius,
+                                onTap: {
+                                    guard isFront,
+                                          !isHorizontalDragging,
+                                          abs(dragProgress) < 0.04,
+                                          Date().timeIntervalSince(lastDragEndedAt) > 0.30 else { return }
+                                    onTapCard(itemIndex)
+                                },
+                                onShareFile: { onShareFile?($0) }
+                            )
+                        }
                         .applyZoomSource(id: sourceID, in: zoomNamespace, cornerRadius: cornerRadius)
-                        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-                        .contextMenu {
-                            contextMenuBuilder(item, itemIndex)
-                        } preview: {
-                            MediaContextMenuPreview(item: item, disableHDR: disableHDR)
-                        }
-                        .onTapGesture {
-                            guard isFront,
-                                  !isHorizontalDragging,
-                                  abs(dragProgress) < 0.04,
-                                  Date().timeIntervalSince(lastDragEndedAt) > 0.30 else { return }
-                            onTapCard(itemIndex)
-                        }
                 } else {
                     deckCardSurface(at: itemIndex, size: itemSize)
                         .applyZoomSource(id: sourceID, in: zoomNamespace, cornerRadius: cornerRadius)
@@ -2039,6 +2041,175 @@ struct HorizontalDeckPanOverlay: UIViewRepresentable {
                 }
             } else {
                 completePreviewDismissal()
+            }
+        }
+    }
+}
+
+/// Native UIContextMenuInteraction overlay for single/grid media items so SwiftUI `List`
+/// never hoists a child image's `.contextMenu` onto the entire enclosing row cell.
+public struct NativeMediaContextMenuOverlay: UIViewRepresentable {
+    public let item: FeedMedia
+    public let disableHDR: Bool
+    public var cornerRadius: CGFloat = 14
+    public let onTap: () -> Void
+    public let onShareFile: (URL) -> Void
+
+    @Environment(AppState.self) private var appState
+
+    public init(
+        item: FeedMedia,
+        disableHDR: Bool,
+        cornerRadius: CGFloat = 14,
+        onTap: @escaping () -> Void,
+        onShareFile: @escaping (URL) -> Void
+    ) {
+        self.item = item
+        self.disableHDR = disableHDR
+        self.cornerRadius = cornerRadius
+        self.onTap = onTap
+        self.onShareFile = onShareFile
+    }
+
+    public func makeCoordinator() -> Coordinator {
+        Coordinator(
+            item: item,
+            disableHDR: disableHDR,
+            cornerRadius: cornerRadius,
+            appState: appState,
+            onTap: onTap,
+            onShareFile: onShareFile
+        )
+    }
+
+    public func makeUIView(context: Context) -> UIView {
+        let view = UIView(frame: .zero)
+        view.backgroundColor = .clear
+        view.isOpaque = false
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap))
+        view.addGestureRecognizer(tap)
+        let interaction = UIContextMenuInteraction(delegate: context.coordinator)
+        view.addInteraction(interaction)
+        context.coordinator.hostView = view
+        return view
+    }
+
+    public func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.item = item
+        context.coordinator.disableHDR = disableHDR
+        context.coordinator.cornerRadius = cornerRadius
+        context.coordinator.appState = appState
+        context.coordinator.onTap = onTap
+        context.coordinator.onShareFile = onShareFile
+    }
+
+    @MainActor
+    public final class Coordinator: NSObject, UIContextMenuInteractionDelegate {
+        var item: FeedMedia
+        var disableHDR: Bool
+        var cornerRadius: CGFloat
+        var appState: AppState
+        var onTap: () -> Void
+        var onShareFile: (URL) -> Void
+        weak var hostView: UIView?
+
+        init(
+            item: FeedMedia,
+            disableHDR: Bool,
+            cornerRadius: CGFloat,
+            appState: AppState,
+            onTap: @escaping () -> Void,
+            onShareFile: @escaping (URL) -> Void
+        ) {
+            self.item = item
+            self.disableHDR = disableHDR
+            self.cornerRadius = cornerRadius
+            self.appState = appState
+            self.onTap = onTap
+            self.onShareFile = onShareFile
+        }
+
+        @objc func handleTap() {
+            onTap()
+        }
+
+        public func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction,
+            configurationForMenuAtLocation location: CGPoint
+        ) -> UIContextMenuConfiguration? {
+            let currentItem = item
+            let currentDisableHDR = disableHDR
+            let currentAppState = appState
+            let viewAction = onTap
+            let shareAction = onShareFile
+            return UIContextMenuConfiguration(
+                identifier: nil,
+                previewProvider: {
+                    let preview = MediaContextMenuPreview(item: currentItem, disableHDR: currentDisableHDR)
+                    let vc = UIHostingController(rootView: preview)
+                    vc.view.backgroundColor = .clear
+                    let fitted = vc.sizeThatFits(in: CGSize(width: 360, height: 520))
+                    vc.preferredContentSize = CGSize(width: max(120, fitted.width), height: max(120, fitted.height))
+                    return vc
+                },
+                actionProvider: { _ in
+                    UIMenu(children: [
+                        UIAction(title: "查看大图", image: UIImage(systemName: "arrow.up.left.and.arrow.down.right")) { _ in
+                            viewAction()
+                        },
+                        UIAction(title: "保存到相册", image: UIImage(systemName: "square.and.arrow.down")) { _ in
+                            Task { await MediaActionsContextMenu.saveImageToPhotos(currentItem, appState: currentAppState) }
+                        },
+                        UIAction(title: "复制图片", image: UIImage(systemName: "doc.on.doc")) { _ in
+                            Task { await MediaActionsContextMenu.copyImageToPasteboard(currentItem, appState: currentAppState) }
+                        },
+                        UIAction(title: "复制图片链接", image: UIImage(systemName: "link")) { _ in
+                            currentAppState.copyLinkToPasteboard(currentItem.sourceUrl, toastMessage: "已复制图片链接")
+                        },
+                        UIAction(title: "分享图片", image: UIImage(systemName: "square.and.arrow.up")) { _ in
+                            Task { await MediaActionsContextMenu.shareImageFile(currentItem, appState: currentAppState, onShareFile: shareAction) }
+                        }
+                    ])
+                }
+            )
+        }
+
+        public func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction,
+            previewForHighlightingMenuWithConfiguration configuration: UIContextMenuConfiguration
+        ) -> UITargetedPreview? {
+            guard let view = hostView else { return nil }
+            let params = UIPreviewParameters()
+            params.backgroundColor = .clear
+            let path = UIBezierPath(roundedRect: view.bounds, cornerRadius: cornerRadius)
+            params.visiblePath = path
+            params.shadowPath = path
+            return UITargetedPreview(view: view, parameters: params)
+        }
+
+        public func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction,
+            previewForDismissingMenuWithConfiguration configuration: UIContextMenuConfiguration
+        ) -> UITargetedPreview? {
+            guard let view = hostView else { return nil }
+            let params = UIPreviewParameters()
+            params.backgroundColor = .clear
+            let path = UIBezierPath(roundedRect: view.bounds, cornerRadius: cornerRadius)
+            params.visiblePath = path
+            params.shadowPath = path
+            return UITargetedPreview(view: view, parameters: params)
+        }
+
+        public func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction,
+            willPerformPreviewActionForMenuWith configuration: UIContextMenuConfiguration,
+            animator: any UIContextMenuInteractionCommitAnimating
+        ) {
+            let viewAction = onTap
+            animator.addCompletion {
+                Task { @MainActor in
+                    viewAction()
+                }
             }
         }
     }
