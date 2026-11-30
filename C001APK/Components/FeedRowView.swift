@@ -52,13 +52,16 @@ public struct FeedRowView: View {
                 cardBody
             }
         }
-        .onAppear {
-            if !isOnScreen {
-                isOnScreen = true
-            }
-        }
-        .onDisappear {
-            if measuredHeight > 40 {
+        .onGeometryChange(for: Bool.self) { geo in
+            let frame = geo.frame(in: .global)
+            let screenHeight = UIScreen.main.bounds.height
+            return frame.maxY > -200 && frame.minY < screenHeight + 200
+        } action: { _, nearScreen in
+            if nearScreen {
+                if !isOnScreen {
+                    isOnScreen = true
+                }
+            } else if measuredHeight > 40 {
                 isOnScreen = false
             }
         }
