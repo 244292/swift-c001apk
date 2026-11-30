@@ -2133,7 +2133,7 @@ public struct CollectionDetailView: View {
 
     @Environment(AppState.self) private var appState
     @State private var collection: CollectionItem?
-    @State private var serverURLByFilter: [CollectionFilterTab: String] = [:]
+    @State private var serverTabs: [CollectionDynamicTab] = []
     @State private var rowsByTab: [String: [HomeFeedRow]] = [:]
     @State private var loadedTabs: Set<String> = []
     @State private var loadingTabs: Set<String> = []
@@ -2153,7 +2153,10 @@ public struct CollectionDetailView: View {
     }
 
     private var activeTabs: [CollectionDynamicTab] {
-        Self.defaultFallbackTabs
+        if isLocalOnlyRoute {
+            return Self.defaultFallbackTabs
+        }
+        return serverTabs.isEmpty ? Self.defaultFallbackTabs : serverTabs
     }
 
     private var selectedTabItem: CollectionDynamicTab {
@@ -2275,6 +2278,20 @@ public struct CollectionDetailView: View {
                                 if isAllTab {
                                     return rows
                                 }
+                                if tab.url == nil, let fallback = tab.fallbackFilter {
+                                    return rows.filter { row in
+                                        switch row {
+                                        case .linkBar, .linkList, .columnTabs, .sectionTitle:
+                                            return false
+                                        case let .feed(feed):
+                                            return fallback.matches(feed)
+                                        case .app:
+                                            return fallback == .apk
+                                        default:
+                                            return false
+                                        }
+                                    }
+                                }
                                 return []
                             }()
                             let filteredLocalOnly: [LocalFavoriteEntry] = {
@@ -2289,7 +2306,7 @@ public struct CollectionDetailView: View {
                                 }
                             }()
                             let isTabLoading = loadingTabs.contains(tab.id)
-                            let hasLoadedTab = loadedTabs.contains(tab.id)
+                            let hasLoadedTab = loadedTabs.contains(tab.id) || (!isAllTab && tab.url == nil && loadedTabs.contains(allTabID))
 
                             ScrollView {
                                 VStack(spacing: 0) {
@@ -2591,7 +2608,9 @@ public struct CollectionDetailView: View {
     }
 
     private func captureServerTabs(from items: [HomeFeedRow]) {
-        var urlMap: [CollectionFilterTab: String] = [:]
+        var discovered: [CollectionDynamicTab] = []
+        var seenTitles = Set<String>()
+        var seenIDs = Set<String>()
         for row in items {
             let sections: [HomeSection]
             switch row {
@@ -2603,14 +2622,24 @@ public struct CollectionDetailView: View {
             for sec in sections {
                 let title = sec.title.trimmingCharacters(in: .whitespacesAndNewlines)
                 let url = sec.url.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !title.isEmpty, !url.isEmpty, let filter = Self.filterTab(forSectionTitle: title) else { continue }
-                if urlMap[filter] == nil {
-                    urlMap[filter] = url
-                }
+                guard !title.isEmpty, seenTitles.insert(title).inserted else { continue }
+                let fallback = Self.filterTab(forSectionTitle: title)
+                let isAllCandidate = (fallback == .all || title == "全部" || title.hasPrefix("全部(") || title.hasPrefix("全部（"))
+                let candidateID = isAllCandidate ? CollectionFilterTab.all.rawValue : "srv-\(title)-\(url)"
+                let tabID = seenIDs.insert(candidateID).inserted ? candidateID : "srv-\(discovered.count)-\(title)"
+                seenIDs.insert(tabID)
+                discovered.append(CollectionDynamicTab(id: tabID, title: title, url: url.isEmpty ? nil : url, fallbackFilter: fallback))
             }
         }
-        if !urlMap.isEmpty {
-            serverURLByFilter = urlMap
+        if !discovered.isEmpty {
+            if !discovered.contains(where: { $0.fallbackFilter == .all || $0.id == CollectionFilterTab.all.rawValue }) {
+                discovered.insert(CollectionDynamicTab(id: CollectionFilterTab.all.rawValue, title: "全部", url: nil, fallbackFilter: .all), at: 0)
+            }
+            serverTabs = discovered
+            if !discovered.contains(where: { $0.id == selectedTabID }), let firstID = discovered.first?.id {
+                selectedTabID = firstID
+                scrolledTabID = firstID
+            }
         }
     }
 
@@ -2650,7 +2679,8 @@ public struct CollectionDetailView: View {
         hasMoreByTab[resolvedAllID] = !cleanItems.isEmpty
         loadedTabs.insert(resolvedAllID)
         if let currentTab = activeTabs.first(where: { $0.id == selectedTabID }),
-           currentTab.id != resolvedAllID {
+           currentTab.id != resolvedAllID,
+           currentTab.url != nil {
             await loadTab(currentTab, force: true)
         }
     }
@@ -2665,6 +2695,10 @@ public struct CollectionDetailView: View {
             await reload()
             return
         }
+        guard let tabURL = targetTab.url, !tabURL.isEmpty else {
+            loadedTabs.insert(targetTab.id)
+            return
+        }
         if !force && (loadedTabs.contains(targetTab.id) || loadingTabs.contains(targetTab.id)) { return }
         loadingTabs.insert(targetTab.id)
         defer {
@@ -2672,16 +2706,7 @@ public struct CollectionDetailView: View {
             loadedTabs.insert(targetTab.id)
         }
         pageByTab[targetTab.id] = 1
-        let filter = targetTab.fallbackFilter
-        let serverURL = filter.flatMap { serverURLByFilter[$0] } ?? targetTab.url
-        let fetched: [HomeFeedRow]
-        if let serverURL, !serverURL.isEmpty {
-            fetched = (try? await API.linkFeed(link: serverURL, page: 1)) ?? []
-        } else if let filter, !filter.apiType.isEmpty {
-            fetched = (try? await API.collectionItems(id: collectionID, type: filter.apiType, page: 1)) ?? []
-        } else {
-            fetched = []
-        }
+        let fetched = (try? await API.linkFeed(link: tabURL, page: 1)) ?? []
         let clean = Self.stripCategoryBars(from: fetched)
         withAnimation(.smooth(duration: 0.24)) {
             rowsByTab[targetTab.id] = clean
@@ -2697,15 +2722,11 @@ public struct CollectionDetailView: View {
         loadingMoreTabs.insert(targetTab.id)
         defer { loadingMoreTabs.remove(targetTab.id) }
         let next = (pageByTab[targetTab.id] ?? 1) + 1
-        let filter = targetTab.fallbackFilter
-        let serverURL = filter.flatMap { serverURLByFilter[$0] } ?? targetTab.url
         let fetched: [HomeFeedRow]?
         if targetTab.id == allTabID {
             fetched = try? await API.collectionItems(id: collectionID, page: next)
-        } else if let serverURL, !serverURL.isEmpty {
-            fetched = try? await API.linkFeed(link: serverURL, page: next)
-        } else if let filter, !filter.apiType.isEmpty {
-            fetched = try? await API.collectionItems(id: collectionID, type: filter.apiType, page: next)
+        } else if let tabURL = targetTab.url, !tabURL.isEmpty {
+            fetched = try? await API.linkFeed(link: tabURL, page: next)
         } else {
             fetched = nil
         }
