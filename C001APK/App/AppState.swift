@@ -204,6 +204,7 @@ public final class AppState {
     }
 
     public func cacheTopicDetail(_ topic: TopicItem, forTag tag: String? = nil, explicitFollowChange: Bool = false) {
+        if cachedTopics.count > 80 { cachedTopics.removeAll(keepingCapacity: true) }
         let clean = TopicItem.cleanTitle(topic.title)
         let tagClean = tag.map(TopicItem.cleanTitle) ?? ""
         let keys = [topic.id, clean, topic.title, tagClean].filter { !$0.isEmpty }
@@ -239,6 +240,7 @@ public final class AppState {
     }
 
     public func cacheProductDetail(_ product: ProductItem, explicitFollowChange: Bool = false) {
+        if cachedProducts.count > 80 { cachedProducts.removeAll(keepingCapacity: true) }
         guard !product.id.isEmpty else { return }
         let keys = [product.id, product.title].filter { !$0.isEmpty }
         var resolved = product
@@ -264,6 +266,7 @@ public final class AppState {
     }
 
     public func cacheAppDetail(_ app: AppItem, explicitFollowChange: Bool = false) {
+        if cachedApps.count > 80 { cachedApps.removeAll(keepingCapacity: true) }
         let keys = [app.id, app.packageName, app.title].filter { !$0.isEmpty }
         guard !keys.isEmpty else { return }
         var resolved = app
@@ -295,6 +298,7 @@ public final class AppState {
     }
 
     public func cacheCollectionDetail(_ collection: CollectionItem, explicitFollowChange: Bool = false) {
+        if cachedCollections.count > 80 { cachedCollections.removeAll(keepingCapacity: true) }
         guard !collection.id.isEmpty else { return }
         let keys = [collection.id, collection.title].filter { !$0.isEmpty }
         var resolved = collection
@@ -327,6 +331,7 @@ public final class AppState {
     }
 
     public func cacheDyhDetail(_ dyh: DyhItem, explicitFollowChange: Bool = false) {
+        if cachedDyhs.count > 80 { cachedDyhs.removeAll(keepingCapacity: true) }
         guard !dyh.id.isEmpty else { return }
         let keys = [dyh.id, dyh.title].filter { !$0.isEmpty }
         var resolved = dyh

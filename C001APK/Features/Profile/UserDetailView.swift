@@ -32,6 +32,7 @@ public struct UserDetailView: View {
     @State private var scrollOffset: CGFloat = 0
     @State private var scrollOffsetByTab: [UserTab: CGFloat] = [:]
     @State private var tabTasks: [UserTab: Task<Void, Never>] = [:]
+    @State private var recentUserTabOrder: [UserTab] = []
 
     private var showCollapsedNavToolbar: Bool {
         headerHeight > 1 && scrollOffset >= headerHeight * 0.55
@@ -902,7 +903,22 @@ public struct UserDetailView: View {
         }
     }
 
+    private func touchUserTab(_ target: UserTab) {
+        recentUserTabOrder.removeAll { $0 == target }
+        recentUserTabOrder.append(target)
+        while recentUserTabOrder.count > 5 {
+            let evicted = recentUserTabOrder.removeFirst()
+            guard evicted != target, evicted != tab, evicted != .home else { continue }
+            feedRowsByTab.removeValue(forKey: evicted)
+            loadedTabs.remove(evicted)
+            pageByTab.removeValue(forKey: evicted)
+            hasMoreByTab.removeValue(forKey: evicted)
+            tabErrors.removeValue(forKey: evicted)
+        }
+    }
+
     private func reloadTab(_ targetTab: UserTab, force: Bool) async {
+        touchUserTab(targetTab)
         if !force && loadedTabs.contains(targetTab) {
             return
         }
