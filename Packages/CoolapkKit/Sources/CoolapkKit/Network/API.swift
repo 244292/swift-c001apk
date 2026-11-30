@@ -2229,12 +2229,16 @@ public enum API: Sendable {
         return CollectionItem(json: json.data)
     }
 
-    public static func collectionItems(id: String, page: Int = 1) async throws -> [HomeFeedRow] {
+    public static func collectionItems(id: String, type: String? = nil, page: Int = 1) async throws -> [HomeFeedRow] {
         // Exactly matches TG-Twilight/c001apk FFFListType.COLLECTION_ITEM -> `/v6/collection/itemList`
-        let json = try await client.get("/v6/collection/itemList", [
+        var params: [String: String] = [
             "id": id,
             "page": String(page)
-        ])
+        ]
+        if let type, !type.isEmpty {
+            params["type"] = type
+        }
+        let json = try await client.get("/v6/collection/itemList", params)
         let rawItems: [JSON]
         if !json.data.array.isEmpty {
             rawItems = expandListEntities(from: json.data.array)
