@@ -268,3 +268,16 @@ public struct PinnedEntityHeaderOverlay<Header: View, TabStrip: View>: View {
         .offset(y: -collapseOffset)
     }
 }
+
+/// Non-observable reference store for per-tab scroll offsets so recording scroll position
+/// never triggers SwiftUI `body` re-evaluation during deep vertical scrolling.
+public final class TabScrollOffsetStore<TabKey: Hashable> {
+    private var offsets: [TabKey: CGFloat] = [:]
+
+    public init() {}
+
+    public subscript(key: TabKey) -> CGFloat {
+        get { offsets[key] ?? 0 }
+        set { offsets[key] = newValue }
+    }
+}

@@ -61,7 +61,7 @@ public struct TopicDetailView: View {
     @State private var headerHeight: CGFloat = 100
     @State private var stripHeight: CGFloat = 0
     @State private var scrollOffset: CGFloat = 0
-    @State private var scrollOffsetByTab: [String: CGFloat] = [:]
+    @State private var scrollOffsetByTab = TabScrollOffsetStore<String>()
     @State private var hasInitialized = false
     @State private var didResolveTopicMetadata = false
 
@@ -255,7 +255,7 @@ public struct TopicDetailView: View {
                     }
                 }
                 withAnimation(.easeOut(duration: 0.22)) {
-                    scrollOffset = scrollOffsetByTab[newValue] ?? 0
+                    scrollOffset = scrollOffsetByTab[newValue]
                 }
                 if let target = activeTabs.first(where: { $0.id == newValue }) {
                     Task { await reloadFeeds(for: target, force: false) }
@@ -685,7 +685,7 @@ public struct ProductDetailView: View {
     @State private var headerHeight: CGFloat = 112
     @State private var stripHeight: CGFloat = 0
     @State private var scrollOffset: CGFloat = 0
-    @State private var scrollOffsetByTab: [String: CGFloat] = [:]
+    @State private var scrollOffsetByTab = TabScrollOffsetStore<String>()
     @State private var hasInitialized = false
     @State private var didResolveProductTabs = false
 
@@ -926,7 +926,7 @@ public struct ProductDetailView: View {
                     }
                 }
                 withAnimation(.easeOut(duration: 0.22)) {
-                    scrollOffset = scrollOffsetByTab[newValue] ?? 0
+                    scrollOffset = scrollOffsetByTab[newValue]
                 }
                 if didResolveProductTabs {
                     Task { await reloadFeeds(for: newValue, force: false) }
@@ -2199,7 +2199,7 @@ public struct CollectionDetailView: View {
     @State private var headerHeight: CGFloat = 96
     @State private var stripHeight: CGFloat = 52
     @State private var scrollOffset: CGFloat = 0
-    @State private var scrollOffsetByTab: [String: CGFloat] = [:]
+    @State private var scrollOffsetByTab = TabScrollOffsetStore<String>()
     @State private var selectedTabID: String = CollectionFilterTab.all.rawValue
     @State private var scrolledTabID: String? = CollectionFilterTab.all.rawValue
 
@@ -2570,7 +2570,7 @@ public struct CollectionDetailView: View {
             .onChange(of: scrolledTabID) { _, next in
                 if let next, next != selectedTabID {
                     selectedTabID = next
-                    scrollOffset = scrollOffsetByTab[next] ?? 0
+                    scrollOffset = scrollOffsetByTab[next]
                 }
             }
             .onChange(of: selectedTabID) { _, next in
@@ -2579,7 +2579,7 @@ public struct CollectionDetailView: View {
                         scrolledTabID = next
                     }
                 }
-                scrollOffset = scrollOffsetByTab[next] ?? 0
+                scrollOffset = scrollOffsetByTab[next]
                 if let targetTab = activeTabs.first(where: { $0.id == next }),
                    targetTab.id != allTabID,
                    !loadedTabs.contains(targetTab.id),

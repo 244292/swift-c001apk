@@ -30,7 +30,7 @@ public struct UserDetailView: View {
     @State private var headerHeight: CGFloat = 104
     @State private var stripHeight: CGFloat = 52
     @State private var scrollOffset: CGFloat = 0
-    @State private var scrollOffsetByTab: [UserTab: CGFloat] = [:]
+    @State private var scrollOffsetByTab = TabScrollOffsetStore<UserTab>()
     @State private var tabTasks: [UserTab: Task<Void, Never>] = [:]
     @State private var recentUserTabOrder: [UserTab] = []
 
@@ -273,7 +273,7 @@ public struct UserDetailView: View {
                     }
                 }
                 withAnimation(.easeOut(duration: 0.22)) {
-                    scrollOffset = scrollOffsetByTab[nextTab] ?? 0
+                    scrollOffset = scrollOffsetByTab[nextTab]
                 }
                 startLoadTab(nextTab, force: false)
             }
