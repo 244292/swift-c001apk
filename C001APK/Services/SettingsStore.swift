@@ -425,14 +425,23 @@ public final class SettingsStore {
         let sdk = Int(protocolParameters.sdkInt) ?? 35
         let androidVer = CoolapkToken.androidVersion(forSDKInt: sdk)
         let mfr = CoolapkToken.manufacturer(forBrand: protocolParameters.deviceBrand)
-        let acquired = try await SzlmDuidClient.acquire(
-            seed: seed,
-            manufacturer: mfr,
-            model: protocolParameters.deviceModel,
-            androidVersion: androidVer,
-            sdkInt: sdk,
-            userAgent: protocolParameters.userAgent
-        )
+        let acquired: String
+        do {
+            acquired = try await SzlmDuidClient.acquire(
+                seed: seed,
+                manufacturer: mfr,
+                model: protocolParameters.deviceModel,
+                androidVersion: androidVer,
+                sdkInt: sdk,
+                userAgent: protocolParameters.userAgent
+            )
+        } catch let urlError as URLError where
+            urlError.code == .notConnectedToInternet
+            || urlError.code == .networkConnectionLost
+            || urlError.code == .dataNotAllowed {
+            szlmAcquisitionAttempts.removeAll { $0 == now }
+            throw urlError
+        }
         let trimmedID = acquired.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedID.isEmpty else {
             throw SzlmDuidError("数盟返回了空的设备标识，请重试")

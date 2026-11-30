@@ -1,4 +1,5 @@
 import CoolapkKit
+import Network
 import SwiftUI
 
 public struct OnboardingView: View {
@@ -170,8 +171,16 @@ public struct OnboardingView: View {
         guard currentSzlm.isEmpty || isStillDefaultModel else { return }
 
         isAcquiringID = true
-        szlmStatus = "正在自动随机机型参数并获取数盟设备标识…"
+        szlmStatus = "等待网络连接就绪后自动获取数盟设备标识…"
         defer { isAcquiringID = false }
+
+        let connected = await waitForNetworkSatisfied()
+        guard connected, !Task.isCancelled else {
+            szlmStatus = "当前无网络连接，请允许网络权限后点击上方按钮重试"
+            return
+        }
+
+        szlmStatus = "正在自动随机机型参数并获取数盟设备标识…"
         do {
             if isStillDefaultModel {
                 let updatedParams = appState.settings.randomizeDeviceParameters()
@@ -182,6 +191,29 @@ public struct OnboardingView: View {
             szlmStatus = "已保存设备标识：\(id)"
         } catch {
             szlmStatus = "自动获取失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func waitForNetworkSatisfied() async -> Bool {
+        await withCheckedContinuation { continuation in
+            let monitor = NWPathMonitor()
+            let queue = DispatchQueue(label: "c001apk.onboarding.network")
+            var resumed = false
+            monitor.pathUpdateHandler = { path in
+                guard !resumed else { return }
+                if path.status == .satisfied {
+                    resumed = true
+                    monitor.cancel()
+                    continuation.resume(returning: true)
+                }
+            }
+            monitor.start(queue: queue)
+            queue.asyncAfter(deadline: .now() + 20) {
+                guard !resumed else { return }
+                resumed = true
+                monitor.cancel()
+                continuation.resume(returning: false)
+            }
         }
     }
 
