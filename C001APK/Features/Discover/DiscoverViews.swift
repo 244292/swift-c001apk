@@ -2129,7 +2129,6 @@ public struct CollectionDetailView: View {
     @State private var scrollOffsetByTab: [String: CGFloat] = [:]
     @State private var selectedTabID: String = CollectionFilterTab.all.rawValue
     @State private var scrolledTabID: String? = CollectionFilterTab.all.rawValue
-    @State private var didResolveTabs = false
 
     private static let defaultFallbackTabs: [CollectionDynamicTab] = CollectionFilterTab.allCases.map {
         CollectionDynamicTab(id: $0.rawValue, title: $0.rawValue, url: nil, fallbackFilter: $0)
@@ -2137,66 +2136,28 @@ public struct CollectionDetailView: View {
 
     private var activeTabs: [CollectionDynamicTab] {
         if isLocalOnlyRoute {
-            let entries = matchingLocalEntries
-            var tabs: [CollectionDynamicTab] = [
-                CollectionDynamicTab(id: CollectionFilterTab.all.rawValue, title: "全部", url: nil, fallbackFilter: .all)
-            ]
-            for f in CollectionFilterTab.allCases where f != .all {
-                let hasAny = entries.contains { entry in
-                    if let snap = entry.feed { return f.matches(snap) }
-                    return f == .feed
-                }
-                if hasAny {
-                    tabs.append(CollectionDynamicTab(id: f.rawValue, title: f.rawValue, url: nil, fallbackFilter: f))
-                }
-            }
-            return tabs
+            return Self.defaultFallbackTabs
         }
-        if !serverTabs.isEmpty {
-            var merged = serverTabs
-            let localSnapshotEntries = localOnlyEntries
-            if !localSnapshotEntries.isEmpty {
-                let coveredFilters = Set(merged.compactMap(\.fallbackFilter))
-                for f in CollectionFilterTab.allCases where f != .all && !coveredFilters.contains(f) {
-                    let hasLocalMatch = localSnapshotEntries.contains { entry in
-                        if let snap = entry.feed { return f.matches(snap) }
-                        return f == .feed
-                    }
-                    if hasLocalMatch {
-                        merged.append(CollectionDynamicTab(id: f.rawValue, title: f.rawValue, url: nil, fallbackFilter: f))
-                    }
-                }
-            }
-            return merged
-        }
-        guard didResolveTabs else {
-            return [CollectionDynamicTab(id: CollectionFilterTab.all.rawValue, title: "全部", url: nil, fallbackFilter: .all)]
-        }
-        let currentRows = rowsByTab[CollectionFilterTab.all.rawValue] ?? []
+        let baseCloudTabs = serverTabs.isEmpty ? Self.defaultFallbackTabs : serverTabs
         let localSnapshotEntries = localOnlyEntries
-        var tabs: [CollectionDynamicTab] = [
-            CollectionDynamicTab(id: CollectionFilterTab.all.rawValue, title: "全部", url: nil, fallbackFilter: .all)
-        ]
+        guard !localSnapshotEntries.isEmpty else {
+            return baseCloudTabs
+        }
+        var combined = baseCloudTabs
+        var seenIDs = Set(combined.map(\.id))
         for f in CollectionFilterTab.allCases where f != .all {
-            let matchesCloud = currentRows.contains { row in
-                switch row {
-                case let .feed(feed):
-                    return f.matches(feed)
-                case .app:
-                    return f == .apk
-                default:
-                    return false
-                }
-            }
-            let matchesLocal = localSnapshotEntries.contains { entry in
+            let hasLocalMatch = localSnapshotEntries.contains { entry in
                 if let snap = entry.feed { return f.matches(snap) }
                 return f == .feed
             }
-            if matchesCloud || matchesLocal {
-                tabs.append(CollectionDynamicTab(id: f.rawValue, title: f.rawValue, url: nil, fallbackFilter: f))
+            if hasLocalMatch {
+                let localTabID = "local-tab-\(f.rawValue)"
+                if seenIDs.insert(localTabID).inserted {
+                    combined.append(CollectionDynamicTab(id: localTabID, title: f.rawValue, url: nil, fallbackFilter: f))
+                }
             }
         }
-        return tabs
+        return combined
     }
 
     private var selectedTabItem: CollectionDynamicTab {
@@ -2323,8 +2284,12 @@ public struct CollectionDetailView: View {
                     LazyHStack(spacing: 0) {
                         ForEach(activeTabs) { tab in
                             let isAllTab = (tab.id == allTabID || tab.fallbackFilter == .all || tab.title == "全部")
+                            let isDedicatedLocalTab = isLocalOnlyRoute || tab.id.hasPrefix("local-tab-")
                             let tabHasServerRows = rowsByTab[tab.id] != nil
                             let tabRows: [HomeFeedRow] = {
+                                if isDedicatedLocalTab {
+                                    return []
+                                }
                                 if let direct = rowsByTab[tab.id] {
                                     return direct
                                 }
@@ -2347,12 +2312,17 @@ public struct CollectionDetailView: View {
                                 }
                                 return []
                             }()
-                            let filteredLocalOnly = localOnly.filter { entry in
-                                if isAllTab { return true }
-                                guard let fallback = tab.fallbackFilter else { return false }
-                                if let snap = entry.feed { return fallback.matches(snap) }
-                                return fallback == .feed
-                            }
+                            let filteredLocalOnly: [LocalFavoriteEntry] = {
+                                if !isAllTab && !isDedicatedLocalTab {
+                                    return []
+                                }
+                                return localOnly.filter { entry in
+                                    if isAllTab { return true }
+                                    guard let fallback = tab.fallbackFilter else { return false }
+                                    if let snap = entry.feed { return fallback.matches(snap) }
+                                    return fallback == .feed
+                                }
+                            }()
                             let isTabLoading = loadingTabs.contains(tab.id)
                             let hasLoadedTab = loadedTabs.contains(tab.id) || (!isAllTab && tab.url == nil && loadedTabs.contains(allTabID))
 
@@ -2532,19 +2502,17 @@ public struct CollectionDetailView: View {
                         .padding(.top, 8)
                     }
                                 } tabStrip: {
-                    if isLocalOnlyRoute || didResolveTabs || !serverTabs.isEmpty {
-                        FloatingTabStrip(
-                            items: activeTabs,
-                            selection: selectedTabItem,
-                            titleProvider: \.title,
-                            onSelect: { selectedTabID = $0.id },
-                            onReselect: { current in
-                                withAnimation(.snappy) {
-                                    proxy.scrollTo("col-top-\(current.id)", anchor: .top)
-                                }
+                    FloatingTabStrip(
+                        items: activeTabs,
+                        selection: selectedTabItem,
+                        titleProvider: \.title,
+                        onSelect: { selectedTabID = $0.id },
+                        onReselect: { current in
+                            withAnimation(.snappy) {
+                                proxy.scrollTo("col-top-\(current.id)", anchor: .top)
                             }
-                        )
-                    }
+                        }
+                    )
                 }
             }
             .onChange(of: scrolledTabID) { _, next in
@@ -2705,7 +2673,6 @@ public struct CollectionDetailView: View {
         defer {
             loadingTabs.remove(targetAllID)
             loadedTabs.insert(targetAllID)
-            didResolveTabs = true
         }
         pageByTab[targetAllID] = 1
         async let detailTask = try? API.collectionDetail(id: collectionID)
