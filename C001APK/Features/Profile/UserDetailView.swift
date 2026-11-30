@@ -32,12 +32,8 @@ public struct UserDetailView: View {
     @State private var scrollOffsetByTab: [UserTab: CGFloat] = [:]
     @State private var tabTasks: [UserTab: Task<Void, Never>] = [:]
 
-    @State private var isHeaderCollapsed = false
-    @State private var collapseLockUntil: Date = .distantPast
-    @State private var collapseAnchorOffset: CGFloat?
-
     private var showCollapsedNavToolbar: Bool {
-        isHeaderCollapsed
+        headerHeight > 1 && scrollOffset >= headerHeight * 0.55
     }
 
     private var resolvedNumericUID: String {
@@ -129,14 +125,14 @@ public struct UserDetailView: View {
                 .scrollPosition(id: $scrolledTab)
                 .scrollClipDisabled()
 
-            }
-            .safeAreaBar(edge: .top, spacing: 0) {
-                VStack(spacing: 0) {
-                    if !isHeaderCollapsed {
-                        headerCard
-                            .padding(.top, 8)
-                            .transition(.move(edge: .top).combined(with: .opacity))
-                    }
+                PinnedEntityHeaderOverlay(
+                    scrollOffset: scrollOffset,
+                    headerHeight: $headerHeight,
+                    stripHeight: $stripHeight
+                ) {
+                    headerCard
+                        .padding(.top, 8)
+                } tabStrip: {
                     FloatingTabStrip(
                         items: visibleUserTabs,
                         selection: tab,
@@ -145,16 +141,12 @@ public struct UserDetailView: View {
                             tab = selected
                         },
                         onReselect: { current in
-                            collapseLockUntil = Date().addingTimeInterval(0.36)
-                            collapseAnchorOffset = nil
-                            withAnimation(.snappy(duration: 0.24)) {
-                                isHeaderCollapsed = false
+                            withAnimation(.snappy) {
                                 proxy.scrollTo("user-top-\(current.rawValue)", anchor: .top)
                             }
                         }
                     )
                 }
-                .animation(.snappy(duration: 0.24), value: isHeaderCollapsed)
             }
             .c001PageBackground()
             .navigationTitle(displayTitle)
@@ -174,10 +166,7 @@ public struct UserDetailView: View {
                         showFollowButton: profile != nil && resolvedNumericUID != appState.accounts.activeUID,
                         isDisabled: isTogglingFollow,
                         onTapAvatar: {
-                            collapseLockUntil = Date().addingTimeInterval(0.36)
-                            collapseAnchorOffset = nil
-                            withAnimation(.snappy(duration: 0.24)) {
-                                isHeaderCollapsed = false
+                            withAnimation(.snappy) {
                                 proxy.scrollTo("user-top-\(tab.rawValue)", anchor: .top)
                             }
                         },
@@ -258,7 +247,6 @@ public struct UserDetailView: View {
                         scrolledTab = nextTab
                     }
                 }
-                collapseAnchorOffset = nil
                 withAnimation(.easeOut(duration: 0.22)) {
                     scrollOffset = scrollOffsetByTab[nextTab] ?? 0
                 }
@@ -300,7 +288,7 @@ public struct UserDetailView: View {
         ScrollView {
             VStack(spacing: 0) {
                 Color.clear
-                    .frame(height: 6)
+                    .frame(height: max(0, headerHeight + stripHeight))
                     .id("user-top-\(item.rawValue)")
                 LazyVStack(alignment: .leading, spacing: 10) {
                     tabBody(for: item)
@@ -316,30 +304,6 @@ public struct UserDetailView: View {
             scrollOffsetByTab[item] = newOffset
             if abs(newOffset - scrollOffset) > 0.5 || (newOffset <= 0 && scrollOffset > 0) {
                 scrollOffset = newOffset
-            }
-            guard Date() >= collapseLockUntil else { return }
-            if !isHeaderCollapsed {
-                let anchor = collapseAnchorOffset ?? newOffset
-                let minAnchor = min(anchor, newOffset)
-                collapseAnchorOffset = minAnchor
-                if newOffset - minAnchor > 18 && newOffset > 20 {
-                    collapseLockUntil = Date().addingTimeInterval(0.36)
-                    collapseAnchorOffset = nil
-                    withAnimation(.snappy(duration: 0.24)) {
-                        isHeaderCollapsed = true
-                    }
-                }
-            } else {
-                let anchor = collapseAnchorOffset ?? newOffset
-                let maxAnchor = max(anchor, newOffset)
-                collapseAnchorOffset = maxAnchor
-                if (maxAnchor - newOffset > 18) || newOffset <= -8 {
-                    collapseLockUntil = Date().addingTimeInterval(0.36)
-                    collapseAnchorOffset = nil
-                    withAnimation(.snappy(duration: 0.24)) {
-                        isHeaderCollapsed = false
-                    }
-                }
             }
         }
         .refreshable {
