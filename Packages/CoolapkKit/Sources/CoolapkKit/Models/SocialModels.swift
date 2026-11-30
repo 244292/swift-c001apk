@@ -123,7 +123,7 @@ public struct UserProfile: Identifiable, Hashable, Sendable {
         goodsStoreStatus = json.goods_store_status.int > 0 ? json.goods_store_status.int : json.goodsStoreStatus.int
         let rawTabList = !json.tabList.array.isEmpty ? json.tabList.array : json.tabs.array
         cloudTabTitles = rawTabList.compactMap { t in
-            let s = t.isString ? t.string : (t.title.string.isEmpty ? t.name.string : t.title.string)
+            let s = !t.string.isEmpty ? t.string : (t.title.string.isEmpty ? t.name.string : t.title.string)
             let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? nil : trimmed
         }
