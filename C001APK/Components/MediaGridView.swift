@@ -350,8 +350,8 @@ extension MediaGridView {
                     .font(.caption2.weight(.semibold))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(Color.black.opacity(0.56), in: Capsule())
-                    .foregroundStyle(.white)
+                    .glassEffect(.regular, in: .capsule)
+                    .foregroundStyle(.primary)
                 }
                 if showHDR { badgePill("HDR") }
                 if showGIF { badgePill("GIF") }
@@ -367,8 +367,8 @@ extension MediaGridView {
             .font(.caption2.weight(.semibold))
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(Color.black.opacity(0.56), in: Capsule())
-            .foregroundStyle(.white)
+            .glassEffect(.regular, in: .capsule)
+            .foregroundStyle(.primary)
     }
 
     private static let aspectRatioRegex = try? NSRegularExpression(pattern: #"[_@](\d{2,5})x(\d{2,5})(?:\D|$)"#)
@@ -632,8 +632,8 @@ public struct PhotoStackCardView<MenuContent: View>: View {
                             .font(.caption2.weight(.semibold))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
-                            .background(Color.black.opacity(0.56), in: Capsule())
-                            .foregroundStyle(.white)
+                            .glassEffect(.regular, in: .capsule)
+                            .foregroundStyle(.primary)
                         }
                         if showStackHDR { stackPill("HDR") }
                         if activeItem.isGif { stackPill("GIF") }
@@ -670,8 +670,8 @@ public struct PhotoStackCardView<MenuContent: View>: View {
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(Color.black.opacity(0.56), in: Capsule())
-                        .foregroundStyle(.white)
+                        .glassEffect(.regular.interactive(), in: .capsule)
+                        .foregroundStyle(.primary)
                     }
                 }
             }
@@ -787,8 +787,8 @@ public struct PhotoStackCardView<MenuContent: View>: View {
             .monospacedDigit()
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .background(Color.black.opacity(0.56), in: Capsule())
-            .foregroundStyle(.white)
+            .glassEffect(.regular, in: .capsule)
+            .foregroundStyle(.primary)
     }
 }
 
@@ -2082,10 +2082,11 @@ public struct NativeMediaContextMenuOverlay: UIViewRepresentable {
         )
     }
 
-    public func makeUIView(context: Context) -> UIView {
-        let view = UIView(frame: .zero)
+    public func makeUIView(context: Context) -> BackingPreviewHostView {
+        let view = BackingPreviewHostView(frame: .zero)
         view.backgroundColor = .clear
         view.isOpaque = false
+        view.backingImageView.layer.cornerRadius = cornerRadius
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap))
         view.addGestureRecognizer(tap)
         let interaction = UIContextMenuInteraction(delegate: context.coordinator)
@@ -2094,13 +2095,36 @@ public struct NativeMediaContextMenuOverlay: UIViewRepresentable {
         return view
     }
 
-    public func updateUIView(_ uiView: UIView, context: Context) {
+    public func updateUIView(_ uiView: BackingPreviewHostView, context: Context) {
+        uiView.backingImageView.layer.cornerRadius = cornerRadius
         context.coordinator.item = item
         context.coordinator.disableHDR = disableHDR
         context.coordinator.cornerRadius = cornerRadius
         context.coordinator.appState = appState
         context.coordinator.onTap = onTap
         context.coordinator.onShareFile = onShareFile
+    }
+
+    public final class BackingPreviewHostView: UIView {
+        let backingImageView = UIImageView()
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            backingImageView.contentMode = .scaleAspectFill
+            backingImageView.clipsToBounds = true
+            backingImageView.isHidden = true
+            backingImageView.isUserInteractionEnabled = false
+            addSubview(backingImageView)
+        }
+
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        public override func layoutSubviews() {
+            super.layoutSubviews()
+            backingImageView.frame = bounds
+        }
     }
 
     @MainActor
@@ -2111,7 +2135,7 @@ public struct NativeMediaContextMenuOverlay: UIViewRepresentable {
         var appState: AppState
         var onTap: () -> Void
         var onShareFile: (URL) -> Void
-        weak var hostView: UIView?
+        weak var hostView: BackingPreviewHostView?
 
         init(
             item: FeedMedia,
@@ -2133,19 +2157,47 @@ public struct NativeMediaContextMenuOverlay: UIViewRepresentable {
             onTap()
         }
 
+        private func cachedThumbnailImage() -> UIImage? {
+            let preferHDR = !disableHDR
+            return ImagePipeline.cachedImageSync(urlString: item.thumbnailUrl, maxPixelSize: 1080, preferHDR: preferHDR)?.image
+                ?? ImagePipeline.cachedAnyImageSync(urlString: item.thumbnailUrl)?.image
+                ?? ImagePipeline.cachedAnyImageSync(urlString: item.sourceUrl)?.image
+        }
+
+        private func targetedPreview(for view: BackingPreviewHostView) -> UITargetedPreview {
+            if let img = cachedThumbnailImage() {
+                view.backingImageView.image = img
+                view.backingImageView.isHidden = false
+            }
+            let params = UIPreviewParameters()
+            params.backgroundColor = .clear
+            let path = UIBezierPath(roundedRect: view.bounds, cornerRadius: cornerRadius)
+            params.visiblePath = path
+            params.shadowPath = path
+            let targetView: UIView = view.backingImageView.isHidden ? view : view.backingImageView
+            return UITargetedPreview(view: targetView, parameters: params)
+        }
+
         public func contextMenuInteraction(
             _ interaction: UIContextMenuInteraction,
             configurationForMenuAtLocation location: CGPoint
         ) -> UIContextMenuConfiguration? {
             let currentItem = item
             let currentDisableHDR = disableHDR
+            let currentCornerRadius = cornerRadius
             let currentAppState = appState
             let viewAction = onTap
             let shareAction = onShareFile
+            let thumbImg = cachedThumbnailImage()
             return UIContextMenuConfiguration(
                 identifier: nil,
                 previewProvider: {
-                    let preview = MediaContextMenuPreview(item: currentItem, disableHDR: currentDisableHDR)
+                    let preview = MediaContextMenuPreview(
+                        item: currentItem,
+                        disableHDR: currentDisableHDR,
+                        cornerRadius: currentCornerRadius,
+                        initialImage: thumbImg
+                    )
                     let vc = UIHostingController(rootView: preview)
                     vc.view.backgroundColor = .clear
                     let fitted = vc.sizeThatFits(in: CGSize(width: 360, height: 520))
@@ -2179,12 +2231,7 @@ public struct NativeMediaContextMenuOverlay: UIViewRepresentable {
             previewForHighlightingMenuWithConfiguration configuration: UIContextMenuConfiguration
         ) -> UITargetedPreview? {
             guard let view = hostView else { return nil }
-            let params = UIPreviewParameters()
-            params.backgroundColor = .clear
-            let path = UIBezierPath(roundedRect: view.bounds, cornerRadius: cornerRadius)
-            params.visiblePath = path
-            params.shadowPath = path
-            return UITargetedPreview(view: view, parameters: params)
+            return targetedPreview(for: view)
         }
 
         public func contextMenuInteraction(
@@ -2192,12 +2239,26 @@ public struct NativeMediaContextMenuOverlay: UIViewRepresentable {
             previewForDismissingMenuWithConfiguration configuration: UIContextMenuConfiguration
         ) -> UITargetedPreview? {
             guard let view = hostView else { return nil }
-            let params = UIPreviewParameters()
-            params.backgroundColor = .clear
-            let path = UIBezierPath(roundedRect: view.bounds, cornerRadius: cornerRadius)
-            params.visiblePath = path
-            params.shadowPath = path
-            return UITargetedPreview(view: view, parameters: params)
+            return targetedPreview(for: view)
+        }
+
+        public func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction,
+            willEndFor configuration: UIContextMenuConfiguration,
+            animator: (any UIContextMenuInteractionAnimating)?
+        ) {
+            let view = hostView
+            if let animator {
+                animator.addCompletion {
+                    Task { @MainActor in
+                        view?.backingImageView.isHidden = true
+                        view?.backingImageView.image = nil
+                    }
+                }
+            } else {
+                view?.backingImageView.isHidden = true
+                view?.backingImageView.image = nil
+            }
         }
 
         public func contextMenuInteraction(

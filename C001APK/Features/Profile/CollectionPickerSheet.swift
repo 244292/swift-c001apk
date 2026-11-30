@@ -106,7 +106,7 @@ public struct CollectionPickerSheet: View {
                     }
                 }
 
-                if appState.historyAndFav.isLocallyFavorited(id: feed.id) || feed.isFavorited {
+                if appState.historyAndFav.isFavoritedAnywhere(feed) {
                     Section {
                         Button("从当前收藏移除", role: .destructive) {
                             Task { await removeFavorite() }
@@ -249,7 +249,14 @@ public struct CollectionPickerSheet: View {
 
     private func removeFavorite() async {
         appState.historyAndFav.removeFavorite(id: feed.id)
-        if isCloudWriteEnabled && feed.isFavorited {
+        let remainingCloud = appState.historyAndFav.cachedCloudEntries.filter { $0.feed.id != feed.id }
+        if remainingCloud.count != appState.historyAndFav.cachedCloudEntries.count {
+            appState.historyAndFav.updateCloudCache(
+                collections: appState.historyAndFav.cachedCloudCollections,
+                entries: remainingCloud
+            )
+        }
+        if isCloudWriteEnabled && (feed.isFavorited || appState.historyAndFav.isFavoritedAnywhere(id: feed.id)) {
             try? await API.collectFeed(id: feed.id, collected: false)
         }
         appState.showToast("已取消收藏")

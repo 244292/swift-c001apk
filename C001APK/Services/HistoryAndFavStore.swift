@@ -130,6 +130,7 @@ public final class HistoryAndFavStore {
     public private(set) var history: [LocalHistoryEntry] = []
     public private(set) var favorites: [LocalFavoriteEntry] = []
     private var localFavoriteIDSet: Set<String> = []
+    private var allFavoriteIDSet: Set<String> = []
     public private(set) var folders: [LocalCollectionFolder] = []
     public private(set) var cachedCloudCollections: [CollectionItem] = []
     public private(set) var cachedCloudEntries: [CachedCloudFavoriteEntry] = []
@@ -297,6 +298,7 @@ public final class HistoryAndFavStore {
     }
 
     public func updateCloudCache(collections: [CollectionItem], entries: [CachedCloudFavoriteEntry]) {
+        defer { rebuildLocalFavoriteIDSet() }
         cachedCloudCollections = collections
         cachedCloudEntries = entries
         persistCloudCache()
@@ -371,8 +373,21 @@ public final class HistoryAndFavStore {
         localFavoriteIDSet.contains(id)
     }
 
+    public func isFavoritedAnywhere(_ feed: FeedItem) -> Bool {
+        feed.isFavorited || allFavoriteIDSet.contains(feed.id)
+    }
+
+    public func isFavoritedAnywhere(id: String) -> Bool {
+        allFavoriteIDSet.contains(id)
+    }
+
     private func rebuildLocalFavoriteIDSet() {
         localFavoriteIDSet = Set(favorites.lazy.filter { !$0.resolvedIsCloudSynced }.map(\.id))
+        var combined = Set(favorites.lazy.map(\.id))
+        for entry in cachedCloudEntries {
+            combined.insert(entry.feed.id)
+        }
+        allFavoriteIDSet = combined
     }
 
     public func isFavorited(feedID: String, inFolder folderID: String) -> Bool {

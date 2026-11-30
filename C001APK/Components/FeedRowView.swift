@@ -214,8 +214,8 @@ public struct FeedRowView: View {
                     appState.favoritePickerFeed = feed
                 } label: {
                     Label(
-                        appState.historyAndFav.isLocallyFavorited(id: feed.id) ? "已收藏（管理收藏夹）" : "加入收藏夹…",
-                        systemImage: appState.historyAndFav.isLocallyFavorited(id: feed.id) ? "star.fill" : "star"
+                        appState.historyAndFav.isFavoritedAnywhere(feed) ? "已收藏（管理收藏夹）" : "加入收藏夹…",
+                        systemImage: appState.historyAndFav.isFavoritedAnywhere(feed) ? "star.fill" : "star"
                     )
                 }
 

@@ -1226,7 +1226,7 @@ public struct FeedDetailView: View {
     }
 
     private func bottomInteractionBar(_ feed: FeedItem) -> some View {
-        let isBookmarked = feed.isFavorited || appState.historyAndFav.isLocallyFavorited(id: feed.id)
+        let isBookmarked = appState.historyAndFav.isFavoritedAnywhere(feed)
 
         return GlassEffectContainer(spacing: 10) {
             HStack(spacing: 10) {

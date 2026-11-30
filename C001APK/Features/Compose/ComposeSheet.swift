@@ -48,6 +48,7 @@ public struct ComposeFloatingOverlayHost: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .ignoresSafeArea(.keyboard, edges: .bottom)
         .ignoresSafeArea(.container, edges: .bottom)
         .scrollEdgeEffectHidden(true)
         .animation(.snappy(duration: 0.24, extraBounce: 0), value: composeMode?.id)
@@ -70,6 +71,9 @@ public struct ComposeSheet: View {
     @State private var searchedTopics: [TopicItem] = []
     @State private var isSearchingPicker = false
     @State private var isKeyboardVisible = false
+    @State private var keyboardHeight: CGFloat = 0
+    @State private var lastKnownKeyboardHeight: CGFloat = 292
+    @State private var isSwitchingToKeyboard = false
     @FocusState private var isInputFocused: Bool
     @FocusState private var isPickerSearchFocused: Bool
 
@@ -154,11 +158,25 @@ public struct ComposeSheet: View {
                     }
                 }
             }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-                isKeyboardVisible = true
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
+                let kbFrame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+                let kbHeight = kbFrame?.height ?? lastKnownKeyboardHeight
+                let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
+                withAnimation(.easeOut(duration: max(0.18, duration))) {
+                    isKeyboardVisible = true
+                    if kbHeight > 120 {
+                        keyboardHeight = kbHeight
+                        lastKnownKeyboardHeight = kbHeight
+                    }
+                    isSwitchingToKeyboard = false
+                }
             }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-                isKeyboardVisible = false
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { note in
+                let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
+                withAnimation(.easeOut(duration: max(0.18, duration))) {
+                    isKeyboardVisible = false
+                    keyboardHeight = 0
+                }
             }
             .onChange(of: photoItems) { _, items in
                 handleSelectedPhotoItems(items)
@@ -167,14 +185,29 @@ public struct ComposeSheet: View {
 
     private var composeRootContainer: some View {
         let bottomSafe = currentBottomSafeAreaInset()
-        let bottomPadding: CGFloat = isKeyboardVisible ? 8 : max(10, bottomSafe + 6)
-        return VStack(spacing: showEmojiPanel ? 8 : 0) {
-            composeMainGlassCard
+        let slotHeight: CGFloat = {
             if showEmojiPanel {
-                composeBottomEmojiSlot
+                return max(260, lastKnownKeyboardHeight)
+            }
+            if isSwitchingToKeyboard {
+                return max(260, lastKnownKeyboardHeight)
+            }
+            if isKeyboardVisible && keyboardHeight > 0 {
+                return keyboardHeight + 8
+            }
+            return max(10, bottomSafe + 6)
+        }()
+        return VStack(spacing: 0) {
+            composeMainGlassCard
+            ZStack(alignment: .top) {
+                Color.clear
+                    .frame(height: slotHeight)
+                if showEmojiPanel {
+                    composeBottomEmojiSlot(totalHeight: slotHeight, bottomSafe: bottomSafe)
+                        .transition(.opacity)
+                }
             }
         }
-        .padding(.bottom, bottomPadding)
     }
 
     private var composeMainGlassCard: some View {
@@ -200,9 +233,9 @@ public struct ComposeSheet: View {
         .padding(.horizontal, 12)
     }
 
-    private var composeBottomEmojiSlot: some View {
+    private func composeBottomEmojiSlot(totalHeight: CGFloat, bottomSafe: CGFloat) -> some View {
         let strokeColor = Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.06)
-        let pickerHeight: CGFloat = isKeyboardVisible ? 204 : 260
+        let pickerHeight = max(204, totalHeight - max(10, bottomSafe + 6) - 8)
         return EmojiPickerView(height: pickerHeight) { name in
             viewModel.text += name
         }
@@ -212,12 +245,7 @@ public struct ComposeSheet: View {
                 .strokeBorder(strokeColor, lineWidth: 0.5)
         }
         .padding(.horizontal, 12)
-        .transition(
-            .asymmetric(
-                insertion: .move(edge: .bottom).combined(with: .opacity),
-                removal: .offset(y: 28).combined(with: .opacity)
-            )
-        )
+        .padding(.top, 8)
     }
 
     private func handleSelectedPhotoItems(_ items: [PhotosPickerItem]) {
@@ -244,7 +272,8 @@ public struct ComposeSheet: View {
 
     private func toggleEmojiAndKeyboard() {
         if showEmojiPanel {
-            withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
+            isSwitchingToKeyboard = true
+            withAnimation(.easeOut(duration: 0.18)) {
                 showEmojiPanel = false
             }
             if activePanel == .compose {
@@ -252,13 +281,21 @@ public struct ComposeSheet: View {
             } else {
                 isPickerSearchFocused = true
             }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                if isSwitchingToKeyboard {
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        isSwitchingToKeyboard = false
+                    }
+                }
+            }
         } else {
+            isSwitchingToKeyboard = false
+            withAnimation(.easeOut(duration: 0.18)) {
+                showEmojiPanel = true
+            }
             isInputFocused = false
             isPickerSearchFocused = false
             resignComposeKeyboardImmediately()
-            withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
-                showEmojiPanel = true
-            }
         }
     }
 
