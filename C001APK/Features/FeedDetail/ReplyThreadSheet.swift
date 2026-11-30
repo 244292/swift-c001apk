@@ -22,6 +22,8 @@ public struct ReplyThreadSheet: View {
     @State private var inlineReplyText = ""
     @State private var isSendingInlineReply = false
     @FocusState private var isInlineReplyFocused: Bool
+    @State private var sheetDetent: PresentationDetent = .medium
+    @State private var composerTask: Task<Void, Never>?
 
     public init(
         rootReply: ReplyItem,
@@ -161,14 +163,19 @@ public struct ReplyThreadSheet: View {
             .onChange(of: appState.feedRefreshTrigger) { _, _ in
                 Task { await loadInitial() }
             }
-            .onChange(of: inlineReplyTarget?.id) { _, targetID in
-                guard let targetID else { return }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                    withAnimation(.snappy) {
+            .onChange(of: isInlineReplyFocused) { _, focused in
+                guard focused, let targetID = inlineReplyTarget?.id else { return }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(280))
+                    guard !Task.isCancelled, inlineReplyTarget?.id == targetID else { return }
+                    withAnimation(.snappy(duration: 0.22)) {
                         proxy.scrollTo("inline-reply-\(targetID)", anchor: .bottom)
                     }
-                    isInlineReplyFocused = true
                 }
+            }
+            .onDisappear {
+                composerTask?.cancel()
+                composerTask = nil
             }
             }
         }
@@ -180,8 +187,7 @@ public struct ReplyThreadSheet: View {
             MediaViewerView(presentation: presentation)
                 .environment(\.zoomNamespace, sheetZoomNamespace)
         }
-
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large], selection: $sheetDetent)
         .presentationDragIndicator(.visible)
         .presentationContentInteraction(.scrolls)
     }
@@ -194,19 +200,41 @@ public struct ReplyThreadSheet: View {
             .padding(.top, 4)
     }
 
+    private func closeReplyComposer() {
+        composerTask?.cancel()
+        composerTask = nil
+        isInlineReplyFocused = false
+        withAnimation(.easeOut(duration: 0.18)) {
+            inlineReplyTarget = nil
+            inlineReplyText = ""
+        }
+    }
+
     private func openReplyComposer(for target: ReplyItem) {
         guard appState.accounts.isLoggedIn else {
             appState.showLoginSheet = true
             return
         }
-        withAnimation(.snappy(duration: 0.24)) {
-            if inlineReplyTarget?.id == target.id {
-                inlineReplyTarget = nil
-                isInlineReplyFocused = false
-            } else {
-                inlineReplyTarget = target
-                inlineReplyText = ""
+        if inlineReplyTarget?.id == target.id {
+            closeReplyComposer()
+            return
+        }
+        composerTask?.cancel()
+        composerTask = Task { @MainActor in
+            if sheetDetent != .large {
+                withAnimation(.snappy(duration: 0.28)) {
+                    sheetDetent = .large
+                }
+                try? await Task.sleep(for: .milliseconds(280))
+                guard !Task.isCancelled else { return }
             }
+            inlineReplyText = ""
+            withAnimation(.snappy(duration: 0.22)) {
+                inlineReplyTarget = target
+            }
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+            isInlineReplyFocused = true
         }
     }
 
@@ -218,13 +246,7 @@ public struct ReplyThreadSheet: View {
                     .foregroundStyle(Color.accentColor)
                 Spacer()
                 Button("取消") {
-                    isInlineReplyFocused = false
-                    inlineReplyText = ""
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
-                        withAnimation(.easeOut(duration: 0.18)) {
-                            inlineReplyTarget = nil
-                        }
-                    }
+                    closeReplyComposer()
                 }
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
@@ -281,11 +303,7 @@ public struct ReplyThreadSheet: View {
         defer { isSendingInlineReply = false }
         do {
             _ = try await API.postReply(targetID: target.id, message: trimmed, isReply: true)
-            isInlineReplyFocused = false
-            withAnimation(.snappy(duration: 0.22)) {
-                inlineReplyTarget = nil
-                inlineReplyText = ""
-            }
+            closeReplyComposer()
             appState.showToast("回复已发送")
             await loadInitial()
             appState.feedRefreshTrigger += 1
