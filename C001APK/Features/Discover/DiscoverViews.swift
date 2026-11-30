@@ -2080,9 +2080,7 @@ private enum CollectionFilterTab: String, CaseIterable, Identifiable, Hashable {
         case .ershou:
             return feed.kind == .ershou || fType == "ershou" || !feed.xianyuURL.isEmpty || feed.feedTypeName.contains("二手")
         case .apk:
-            return fType == "apk" || fType == "app"
-                || feed.extraURL.lowercased().contains("/apk/")
-                || feed.targetURL.lowercased().contains("/apk/")
+            return fType == "apk" || fType == "app" || fType == "apkalbum"
                 || feed.feedTypeName.contains("应用") || feed.feedTypeName.contains("游戏")
         case .discovery:
             return fType == "discovery" || feed.feedTypeName.contains("发现")
@@ -2171,7 +2169,9 @@ public struct CollectionDetailView: View {
             }
             return merged
         }
-        guard didResolveTabs else { return [] }
+        guard didResolveTabs else {
+            return [CollectionDynamicTab(id: CollectionFilterTab.all.rawValue, title: "全部", url: nil, fallbackFilter: .all)]
+        }
         let currentRows = rowsByTab[CollectionFilterTab.all.rawValue] ?? []
         let localSnapshotEntries = localOnlyEntries
         var tabs: [CollectionDynamicTab] = [
@@ -2318,11 +2318,6 @@ public struct CollectionDetailView: View {
         let topInsetHeight = (hasHeader ? headerHeight : 0) + max(stripHeight, 52)
 
         ScrollViewReader { proxy in
-            Group {
-            if !isLocalOnlyRoute && !didResolveTabs && serverTabs.isEmpty {
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
             ZStack(alignment: .top) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 0) {
@@ -2537,20 +2532,20 @@ public struct CollectionDetailView: View {
                         .padding(.top, 8)
                     }
                                 } tabStrip: {
-                    FloatingTabStrip(
-                        items: activeTabs,
-                        selection: selectedTabItem,
-                        titleProvider: \.title,
-                        onSelect: { selectedTabID = $0.id },
-                        onReselect: { current in
-                            withAnimation(.snappy) {
-                                proxy.scrollTo("col-top-\(current.id)", anchor: .top)
+                    if isLocalOnlyRoute || didResolveTabs || !serverTabs.isEmpty {
+                        FloatingTabStrip(
+                            items: activeTabs,
+                            selection: selectedTabItem,
+                            titleProvider: \.title,
+                            onSelect: { selectedTabID = $0.id },
+                            onReselect: { current in
+                                withAnimation(.snappy) {
+                                    proxy.scrollTo("col-top-\(current.id)", anchor: .top)
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
-            }
-            }
             }
             .onChange(of: scrolledTabID) { _, next in
                 if let next, next != selectedTabID {
@@ -2628,7 +2623,9 @@ public struct CollectionDetailView: View {
     }
 
     private static func filterTab(forSectionTitle rawTitle: String) -> CollectionFilterTab? {
-        let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = trimmed.replacingOccurrences(of: #"[\(（]\d+[\)）]$"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         if let exact = CollectionFilterTab(rawValue: title) {
             return exact
         }
@@ -2662,6 +2659,7 @@ public struct CollectionDetailView: View {
     private func captureServerTabs(from items: [HomeFeedRow]) {
         var discovered: [CollectionDynamicTab] = []
         var seenTitles = Set<String>()
+        var seenIDs = Set<String>()
         for row in items {
             let sections: [HomeSection]
             switch row {
@@ -2675,12 +2673,15 @@ public struct CollectionDetailView: View {
                 let url = sec.url.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !title.isEmpty, seenTitles.insert(title).inserted else { continue }
                 let fallback = Self.filterTab(forSectionTitle: title)
-                let tabID = (fallback == .all || title == "全部") ? CollectionFilterTab.all.rawValue : "srv-\(title)-\(url)"
+                let isAllCandidate = (fallback == .all || title == "全部" || title.hasPrefix("全部(") || title.hasPrefix("全部（"))
+                let candidateID = isAllCandidate ? CollectionFilterTab.all.rawValue : "srv-\(title)-\(url)"
+                let tabID = seenIDs.insert(candidateID).inserted ? candidateID : "srv-\(discovered.count)-\(title)"
+                seenIDs.insert(tabID)
                 discovered.append(CollectionDynamicTab(id: tabID, title: title, url: url.isEmpty ? nil : url, fallbackFilter: fallback))
             }
         }
         if !discovered.isEmpty {
-            if !discovered.contains(where: { $0.fallbackFilter == .all || $0.title == "全部" }) {
+            if !discovered.contains(where: { $0.fallbackFilter == .all || $0.id == CollectionFilterTab.all.rawValue }) {
                 discovered.insert(CollectionDynamicTab(id: CollectionFilterTab.all.rawValue, title: "全部", url: nil, fallbackFilter: .all), at: 0)
             }
             serverTabs = discovered
