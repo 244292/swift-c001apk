@@ -224,10 +224,7 @@ public struct PinnedEntityHeaderOverlay<Header: View, TabStrip: View>: View {
     }
 
     private var collapseOffset: CGFloat {
-        if scrollOffset < 0 {
-            return scrollOffset
-        }
-        return min(maxCollapseDistance, scrollOffset)
+        min(maxCollapseDistance, max(0, scrollOffset))
     }
 
     private var progress: CGFloat {
@@ -236,6 +233,8 @@ public struct PinnedEntityHeaderOverlay<Header: View, TabStrip: View>: View {
     }
 
     public var body: some View {
+        let visibleHeaderHeight = max(0, effectiveHeaderHeight - collapseOffset)
+
         VStack(spacing: 0) {
             if hasHeader {
                 header
@@ -248,6 +247,9 @@ public struct PinnedEntityHeaderOverlay<Header: View, TabStrip: View>: View {
                     }
                     .scaleEffect(1 - 0.04 * progress, anchor: .top)
                     .opacity(Double(max(0, 1 - progress * 1.25)))
+                    .offset(y: -collapseOffset)
+                    .frame(height: visibleHeaderHeight, alignment: .top)
+                    .clipped()
                     .allowsHitTesting(progress < 0.75)
             }
 
@@ -261,6 +263,5 @@ public struct PinnedEntityHeaderOverlay<Header: View, TabStrip: View>: View {
                     }
                 }
         }
-        .offset(y: -collapseOffset)
     }
 }

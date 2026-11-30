@@ -64,8 +64,12 @@ public struct TopicDetailView: View {
     @State private var hasInitialized = false
     @State private var didResolveTopicMetadata = false
 
+    @State private var isHeaderCollapsed = false
+    @State private var collapseLockUntil: Date = .distantPast
+    @State private var collapseAnchorOffset: CGFloat?
+
     private var showCollapsedNavToolbar: Bool {
-        topic != nil && headerHeight > 1 && scrollOffset >= headerHeight * 0.55
+        topic != nil && isHeaderCollapsed
     }
 
     private let fallbackSortOptions: [HomeSection] = [
@@ -147,20 +151,20 @@ public struct TopicDetailView: View {
                         .scrollPosition(id: $scrolledTabID)
                         .scrollClipDisabled()
 
-                        PinnedEntityHeaderOverlay(
-                            scrollOffset: scrollOffset,
-                            hasHeader: true,
-                            headerHeight: $headerHeight,
-                            stripHeight: $stripHeight
-                        ) {
-                            if let currentTopic = topic ?? appState.cachedTopicDetail(tag: tag) {
-                                topicHeaderCard(currentTopic)
-                                    .padding(.top, 8)
-                            } else {
-                                topicPlaceholderHeaderCard
-                                    .padding(.top, 8)
+                    }
+                    .safeAreaBar(edge: .top, spacing: 0) {
+                        VStack(spacing: 0) {
+                            if !isHeaderCollapsed {
+                                Group {
+                                    if let currentTopic = topic ?? appState.cachedTopicDetail(tag: tag) {
+                                        topicHeaderCard(currentTopic)
+                                    } else {
+                                        topicPlaceholderHeaderCard
+                                    }
+                                }
+                                .padding(.top, 8)
+                                .transition(.move(edge: .top).combined(with: .opacity))
                             }
-                        } tabStrip: {
                             if activeTabs.count > 1 {
                                 FloatingTabStrip(
                                     items: activeTabs,
@@ -170,13 +174,17 @@ public struct TopicDetailView: View {
                                         activeTabID = option.id
                                     },
                                     onReselect: { option in
-                                        withAnimation(.snappy) {
+                                        collapseLockUntil = Date().addingTimeInterval(0.36)
+                                        collapseAnchorOffset = nil
+                                        withAnimation(.snappy(duration: 0.24)) {
+                                            isHeaderCollapsed = false
                                             proxy.scrollTo("topic-top-\(option.id)", anchor: .top)
                                         }
                                     }
                                 )
                             }
                         }
+                        .animation(.snappy(duration: 0.24), value: isHeaderCollapsed)
                     }
                 }
             }
@@ -195,7 +203,10 @@ public struct TopicDetailView: View {
                         isDisabled: isTogglingFollow,
                         fallbackSystemImage: "number",
                         onTapAvatar: {
-                            withAnimation(.snappy) {
+                            collapseLockUntil = Date().addingTimeInterval(0.36)
+                            collapseAnchorOffset = nil
+                            withAnimation(.snappy(duration: 0.24)) {
+                                isHeaderCollapsed = false
                                 proxy.scrollTo("topic-top-\(selectedTabItem.id)", anchor: .top)
                             }
                         },
@@ -416,8 +427,7 @@ public struct TopicDetailView: View {
         let isLoadingTab = loadingTabs.contains(tabItem.id)
         let hasLoaded = loadedTabs.contains(tabItem.id)
 
-        let hasStrip = activeTabs.count > 1
-        let topInsetHeight = headerHeight + (hasStrip ? max(stripHeight, 52) : 10)
+        let topInsetHeight: CGFloat = 6
 
         return ScrollView {
             VStack(spacing: 0) {
@@ -452,6 +462,30 @@ public struct TopicDetailView: View {
             scrollOffsetByTab[tabItem.id] = newOffset
             if abs(newOffset - scrollOffset) > 0.5 || (newOffset <= 0 && scrollOffset > 0) {
                 scrollOffset = newOffset
+            }
+            guard Date() >= collapseLockUntil else { return }
+            if !isHeaderCollapsed {
+                let anchor = collapseAnchorOffset ?? newOffset
+                let minAnchor = min(anchor, newOffset)
+                collapseAnchorOffset = minAnchor
+                if newOffset - minAnchor > 18 && newOffset > 20 {
+                    collapseLockUntil = Date().addingTimeInterval(0.36)
+                    collapseAnchorOffset = nil
+                    withAnimation(.snappy(duration: 0.24)) {
+                        isHeaderCollapsed = true
+                    }
+                }
+            } else {
+                let anchor = collapseAnchorOffset ?? newOffset
+                let maxAnchor = max(anchor, newOffset)
+                collapseAnchorOffset = maxAnchor
+                if (maxAnchor - newOffset > 18) || newOffset <= -8 {
+                    collapseLockUntil = Date().addingTimeInterval(0.36)
+                    collapseAnchorOffset = nil
+                    withAnimation(.snappy(duration: 0.24)) {
+                        isHeaderCollapsed = false
+                    }
+                }
             }
         }
         .refreshable {
@@ -662,8 +696,12 @@ public struct ProductDetailView: View {
     @State private var hasInitialized = false
     @State private var didResolveProductTabs = false
 
+    @State private var isHeaderCollapsed = false
+    @State private var collapseLockUntil: Date = .distantPast
+    @State private var collapseAnchorOffset: CGFloat?
+
     private var showCollapsedNavToolbar: Bool {
-        product != nil && headerHeight > 1 && scrollOffset >= headerHeight * 0.55
+        product != nil && isHeaderCollapsed
     }
     @State private var productVariants: [ProductConfigVariant] = []
     @State private var productSpecs: [ProductSpecEntry] = []
@@ -768,39 +806,41 @@ public struct ProductDetailView: View {
                         .scrollPosition(id: $scrolledTabID)
                         .scrollClipDisabled()
 
-                        PinnedEntityHeaderOverlay(
-                            scrollOffset: scrollOffset,
-                            hasHeader: product != nil || appState.cachedProductDetail(id: productID) != nil || (initialTitle?.isEmpty == false),
-                            headerHeight: $headerHeight,
-                            stripHeight: $stripHeight
-                        ) {
-                            if let currentProduct = product ?? appState.cachedProductDetail(id: productID) {
-                                productHeaderCard(currentProduct)
-                                    .padding(.top, 8)
-                            } else if let initialTitle, !initialTitle.isEmpty {
-                                HStack(spacing: 12) {
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .fill(Color(.secondarySystemFill))
-                                        .frame(width: 60, height: 60)
-                                        .overlay {
-                                            Image(systemName: "iphone")
-                                                .font(.title3.weight(.semibold))
-                                                .foregroundStyle(Color.accentColor)
+                    }
+                    .safeAreaBar(edge: .top, spacing: 0) {
+                        let hasHeader = product != nil || appState.cachedProductDetail(id: productID) != nil || (initialTitle?.isEmpty == false)
+                        VStack(spacing: 0) {
+                            if hasHeader && !isHeaderCollapsed {
+                                Group {
+                                    if let currentProduct = product ?? appState.cachedProductDetail(id: productID) {
+                                        productHeaderCard(currentProduct)
+                                            .padding(.top, 8)
+                                    } else if let initialTitle, !initialTitle.isEmpty {
+                                        HStack(spacing: 12) {
+                                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                .fill(Color(.secondarySystemFill))
+                                                .frame(width: 60, height: 60)
+                                                .overlay {
+                                                    Image(systemName: "iphone")
+                                                        .font(.title3.weight(.semibold))
+                                                        .foregroundStyle(Color.accentColor)
+                                                }
+                                            VStack(alignment: .leading, spacing: 4) {
+                                                Text(initialTitle).font(.headline)
+                                                Text("正在加载数码详情…")
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                            Spacer(minLength: 8)
                                         }
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(initialTitle).font(.headline)
-                                        Text("正在加载数码详情…")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                        .padding(16)
+                                        .c001CardStyle(cornerRadius: 22)
+                                        .padding(.horizontal, 12)
+                                        .padding(.top, 8)
                                     }
-                                    Spacer(minLength: 8)
                                 }
-                                .padding(16)
-                                .c001CardStyle(cornerRadius: 22)
-                                .padding(.horizontal, 12)
-                                .padding(.top, 8)
+                                .transition(.move(edge: .top).combined(with: .opacity))
                             }
-                        } tabStrip: {
                             if !activeChips.isEmpty {
                                 FloatingTabStrip(
                                     items: activeChips,
@@ -810,13 +850,17 @@ public struct ProductDetailView: View {
                                         activeTabID = chip.id
                                     },
                                     onReselect: { chip in
-                                        withAnimation(.snappy) {
+                                        collapseLockUntil = Date().addingTimeInterval(0.36)
+                                        collapseAnchorOffset = nil
+                                        withAnimation(.snappy(duration: 0.24)) {
+                                            isHeaderCollapsed = false
                                             proxy.scrollTo("product-top-\(chip.id)", anchor: .top)
                                         }
                                     }
                                 )
                             }
                         }
+                        .animation(.snappy(duration: 0.24), value: isHeaderCollapsed)
                     }
                 }
             }
@@ -840,7 +884,10 @@ public struct ProductDetailView: View {
                         isDisabled: isTogglingFollow,
                         fallbackSystemImage: "iphone",
                         onTapAvatar: {
-                            withAnimation(.snappy) {
+                            collapseLockUntil = Date().addingTimeInterval(0.36)
+                            collapseAnchorOffset = nil
+                            withAnimation(.snappy(duration: 0.24)) {
+                                isHeaderCollapsed = false
                                 proxy.scrollTo("product-top-\(activeTabID)", anchor: .top)
                             }
                         },
@@ -931,9 +978,7 @@ public struct ProductDetailView: View {
         let hasLoaded = loadedTabs.contains(chip.id)
         let isSpecsTab = isConfigTab(id: chip.id, title: chip.title)
 
-        let hasStrip = activeChips.count > 1
-        let baseHeader = (product != nil || appState.cachedProductDetail(id: productID) != nil || (initialTitle?.isEmpty == false)) ? headerHeight : 0
-        let topInsetHeight = baseHeader + (hasStrip ? max(stripHeight, 52) : 10)
+        let topInsetHeight: CGFloat = 6
 
         return ScrollView {
             VStack(spacing: 0) {
@@ -970,6 +1015,30 @@ public struct ProductDetailView: View {
             scrollOffsetByTab[chip.id] = newOffset
             if abs(newOffset - scrollOffset) > 0.5 || (newOffset <= 0 && scrollOffset > 0) {
                 scrollOffset = newOffset
+            }
+            guard Date() >= collapseLockUntil else { return }
+            if !isHeaderCollapsed {
+                let anchor = collapseAnchorOffset ?? newOffset
+                let minAnchor = min(anchor, newOffset)
+                collapseAnchorOffset = minAnchor
+                if newOffset - minAnchor > 18 && newOffset > 20 {
+                    collapseLockUntil = Date().addingTimeInterval(0.36)
+                    collapseAnchorOffset = nil
+                    withAnimation(.snappy(duration: 0.24)) {
+                        isHeaderCollapsed = true
+                    }
+                }
+            } else {
+                let anchor = collapseAnchorOffset ?? newOffset
+                let maxAnchor = max(anchor, newOffset)
+                collapseAnchorOffset = maxAnchor
+                if (maxAnchor - newOffset > 18) || newOffset <= -8 {
+                    collapseLockUntil = Date().addingTimeInterval(0.36)
+                    collapseAnchorOffset = nil
+                    withAnimation(.snappy(duration: 0.24)) {
+                        isHeaderCollapsed = false
+                    }
+                }
             }
         }
         .refreshable {
@@ -2144,8 +2213,12 @@ public struct CollectionDetailView: View {
         rowsByTab[allTabID] ?? rowsByTab[CollectionFilterTab.all.rawValue] ?? []
     }
 
+    @State private var isHeaderCollapsed = false
+    @State private var collapseLockUntil: Date = .distantPast
+    @State private var collapseAnchorOffset: CGFloat?
+
     private var showCollapsedNavToolbar: Bool {
-        headerHeight > 1 && scrollOffset >= headerHeight * 0.55
+        isHeaderCollapsed
     }
 
     public init(collectionID: String, initialTitle: String? = nil) {
@@ -2246,7 +2319,7 @@ public struct CollectionDetailView: View {
         let fallbackColor = CollectionCoverView.fallbackTint(hasCloud: hasCloudFolder)
 
         let hasHeader = collection != nil || hasLocalFolder
-        let topInsetHeight = (hasHeader ? headerHeight : 0) + max(stripHeight, 52)
+        let topInsetHeight: CGFloat = 6
 
         ScrollViewReader { proxy in
             ZStack(alignment: .top) {
@@ -2361,6 +2434,30 @@ public struct CollectionDetailView: View {
                                 if abs(newOffset - scrollOffset) > 0.5 || (newOffset <= 0 && scrollOffset > 0) {
                                     scrollOffset = newOffset
                                 }
+                                guard Date() >= collapseLockUntil else { return }
+                                if !isHeaderCollapsed {
+                                    let anchor = collapseAnchorOffset ?? newOffset
+                                    let minAnchor = min(anchor, newOffset)
+                                    collapseAnchorOffset = minAnchor
+                                    if newOffset - minAnchor > 18 && newOffset > 20 {
+                                        collapseLockUntil = Date().addingTimeInterval(0.36)
+                                        collapseAnchorOffset = nil
+                                        withAnimation(.snappy(duration: 0.24)) {
+                                            isHeaderCollapsed = true
+                                        }
+                                    }
+                                } else {
+                                    let anchor = collapseAnchorOffset ?? newOffset
+                                    let maxAnchor = max(anchor, newOffset)
+                                    collapseAnchorOffset = maxAnchor
+                                    if (maxAnchor - newOffset > 18) || newOffset <= -8 {
+                                        collapseLockUntil = Date().addingTimeInterval(0.36)
+                                        collapseAnchorOffset = nil
+                                        withAnimation(.snappy(duration: 0.24)) {
+                                            isHeaderCollapsed = false
+                                        }
+                                    }
+                                }
                             }
                             .refreshable {
                                 if isAllTab {
@@ -2380,12 +2477,11 @@ public struct CollectionDetailView: View {
                 .scrollPosition(id: $scrolledTabID)
                 .scrollClipDisabled()
 
-                PinnedEntityHeaderOverlay(
-                    scrollOffset: scrollOffset,
-                    hasHeader: hasHeader,
-                    headerHeight: $headerHeight,
-                    stripHeight: $stripHeight
-                ) {
+            }
+            .safeAreaBar(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    if hasHeader && !isHeaderCollapsed {
+                        Group {
                     if let collection {
                         HStack(spacing: 12) {
                             CollectionCoverView(
@@ -2462,19 +2558,25 @@ public struct CollectionDetailView: View {
                         .padding(.horizontal, 12)
                         .padding(.top, 8)
                     }
-                                } tabStrip: {
+                        }
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
                     FloatingTabStrip(
                         items: activeTabs,
                         selection: selectedTabItem,
                         titleProvider: \.title,
                         onSelect: { selectedTabID = $0.id },
                         onReselect: { current in
-                            withAnimation(.snappy) {
+                            collapseLockUntil = Date().addingTimeInterval(0.36)
+                            collapseAnchorOffset = nil
+                            withAnimation(.snappy(duration: 0.24)) {
+                                isHeaderCollapsed = false
                                 proxy.scrollTo("col-top-\(current.id)", anchor: .top)
                             }
                         }
                     )
                 }
+                .animation(.snappy(duration: 0.24), value: isHeaderCollapsed)
             }
             .onChange(of: scrolledTabID) { _, next in
                 if let next, next != selectedTabID {
