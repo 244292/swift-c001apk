@@ -295,8 +295,8 @@ struct BannerCarouselView: View {
                                 .monospacedDigit()
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
-                                .background(Color.black.opacity(0.56), in: Capsule())
-                                .foregroundStyle(.white)
+                                .glassEffect(.regular, in: .capsule)
+                                .foregroundStyle(.primary)
                         }
                         .allowsHitTesting(false)
 
@@ -326,8 +326,8 @@ struct BannerCarouselView: View {
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
-                            .background(Color.black.opacity(0.56), in: Capsule())
-                            .foregroundStyle(.white)
+                            .glassEffect(.regular.interactive(), in: .capsule)
+                            .foregroundStyle(.primary)
                         }
                     }
                     .padding(10)
@@ -731,8 +731,8 @@ struct ImageTextSectionsView: View {
                                 .monospacedDigit()
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
-                                .background(Color.black.opacity(0.56), in: Capsule())
-                                .foregroundStyle(.white)
+                                .glassEffect(.regular, in: .capsule)
+                                .foregroundStyle(.primary)
                         }
                         .allowsHitTesting(false)
 
@@ -762,8 +762,8 @@ struct ImageTextSectionsView: View {
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
-                            .background(Color.black.opacity(0.56), in: Capsule())
-                            .foregroundStyle(.white)
+                            .glassEffect(.regular.interactive(), in: .capsule)
+                            .foregroundStyle(.primary)
                         }
                     }
                     .padding(10)

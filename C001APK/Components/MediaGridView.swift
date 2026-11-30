@@ -71,6 +71,9 @@ public struct MediaGridView: View {
                                 maxPixelSize: 420
                             )
                         }
+                        .clipped()
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .overlay {
                             NativeMediaContextMenuOverlay(
                                 item: item,
@@ -80,9 +83,6 @@ public struct MediaGridView: View {
                                 onShareFile: { shareFileURL = $0 }
                             )
                         }
-                        .clipped()
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .applyZoomSource(id: sourceID, in: zoomNamespace, cornerRadius: 14)
 
                     badgeStack(for: item)
@@ -130,6 +130,13 @@ public struct MediaGridView: View {
                 honorHDR: false
             )
             .frame(width: targetWidth, height: targetHeight)
+            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
+            }
             .overlay {
                 NativeMediaContextMenuOverlay(
                     item: item,
@@ -138,13 +145,6 @@ public struct MediaGridView: View {
                     onTap: { triggerTap(at: index) },
                     onShareFile: { shareFileURL = $0 }
                 )
-            }
-            .clipped()
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
             }
             .applyZoomSource(id: sourceID, in: zoomNamespace, cornerRadius: 14)
 
@@ -1248,16 +1248,16 @@ public struct MediaContextMenuPreview: View {
                             .font(.caption2.weight(.semibold))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 3)
-                            .background(Color.black.opacity(0.56), in: Capsule())
-                            .foregroundStyle(.white)
+                            .glassEffect(.regular, in: .capsule)
+                            .foregroundStyle(.primary)
                         }
                         if isHDR {
                             Text("HDR")
                                 .font(.caption2.weight(.semibold))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 3)
-                                .background(Color.black.opacity(0.56), in: Capsule())
-                                .foregroundStyle(.white)
+                                .glassEffect(.regular, in: .capsule)
+                                .foregroundStyle(.primary)
                         }
                     }
                     .padding(8)
@@ -1387,6 +1387,7 @@ struct HorizontalDeckPanOverlay: UIViewRepresentable {
         let view = OverlayView()
         view.backgroundColor = .clear
         view.isOpaque = false
+        view.clipsToBounds = false
         view.isMultipleTouchEnabled = false
         if let accent = previewConfig?.appState.settings.accentColor {
             view.tintColor = UIColor(accent)
