@@ -567,7 +567,37 @@ public struct SecondHandOrExtraCard: View {
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                                     .fill((isTrade ? Color.yellow : Color.accentColor).opacity(0.18))
                                     .frame(width: 40, height: 40)
-                                    .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                    .overlay {
+                                        Image(systemName: isTrade ? "bag.fill" : "link")
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(isTrade ? Color.orange : Color.accentColor)
+                                    }
+                            }
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(link.title.isEmpty ? link.url : link.title)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+
+                                Text(link.subtitle.isEmpty ? link.url : link.subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+
+                            Spacer(minLength: 4)
+
+                            Text("打开")
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background((isTrade ? Color.orange : Color.accentColor).opacity(0.14), in: Capsule())
+                                .foregroundStyle(isTrade ? Color.orange : Color.accentColor)
+                        }
+                        .padding(10)
+                        .c001NestedSurface(cornerRadius: 16)
+                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         }
                         .applyZoomSource(id: linkSourceID, in: zoomNamespace, cornerRadius: 16)
                     }
