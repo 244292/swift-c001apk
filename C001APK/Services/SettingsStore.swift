@@ -435,10 +435,14 @@ public final class SettingsStore {
                 sdkInt: sdk,
                 userAgent: protocolParameters.userAgent
             )
+        } catch is CancellationError {
+            szlmAcquisitionAttempts.removeAll { $0 == now }
+            throw CancellationError()
         } catch let urlError as URLError where
             urlError.code == .notConnectedToInternet
             || urlError.code == .networkConnectionLost
-            || urlError.code == .dataNotAllowed {
+            || urlError.code == .dataNotAllowed
+            || urlError.code == .cancelled {
             szlmAcquisitionAttempts.removeAll { $0 == now }
             throw urlError
         }

@@ -74,7 +74,10 @@ public struct LoginSheet: View {
 
                     Button("使用网页登录（推荐触发人机验证时使用）") {
                         dismiss()
-                        appState.showWebLoginSheet = true
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(350))
+                            appState.showWebLoginSheet = true
+                        }
                     }
                 }
             }

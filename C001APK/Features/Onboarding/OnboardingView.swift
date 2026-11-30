@@ -1,5 +1,6 @@
 import CoolapkKit
 import Network
+import os
 import SwiftUI
 
 public struct OnboardingView: View {
@@ -198,21 +199,30 @@ public struct OnboardingView: View {
         await withCheckedContinuation { continuation in
             let monitor = NWPathMonitor()
             let queue = DispatchQueue(label: "c001apk.onboarding.network")
-            var resumed = false
+            let settled = OSAllocatedUnfairLock(initialState: false)
             monitor.pathUpdateHandler = { path in
-                guard !resumed else { return }
-                if path.status == .satisfied {
-                    resumed = true
+                guard path.status == .satisfied else { return }
+                let shouldResume = settled.withLock { state -> Bool in
+                    guard !state else { return false }
+                    state = true
+                    return true
+                }
+                if shouldResume {
                     monitor.cancel()
                     continuation.resume(returning: true)
                 }
             }
             monitor.start(queue: queue)
             queue.asyncAfter(deadline: .now() + 20) {
-                guard !resumed else { return }
-                resumed = true
-                monitor.cancel()
-                continuation.resume(returning: false)
+                let shouldResume = settled.withLock { state -> Bool in
+                    guard !state else { return false }
+                    state = true
+                    return true
+                }
+                if shouldResume {
+                    monitor.cancel()
+                    continuation.resume(returning: false)
+                }
             }
         }
     }
