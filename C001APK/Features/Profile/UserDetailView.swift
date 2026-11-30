@@ -326,11 +326,12 @@ public struct UserDetailView: View {
             geo.contentOffset.y + geo.contentInsets.top
         } action: { _, newOffset in
             guard item == tab else { return }
-            if abs(newOffset - (scrollOffsetByTab[item] ?? 0)) > 12 {
-                scrollOffsetByTab[item] = newOffset
-            }
-            if abs(newOffset - scrollOffset) > 4 || (newOffset <= 0 && scrollOffset > 0) {
-                scrollOffset = newOffset
+            scrollOffsetByTab[item] = newOffset
+            let collapseBoundary = headerHeight + 24
+            if newOffset <= collapseBoundary || scrollOffset <= collapseBoundary {
+                if abs(newOffset - scrollOffset) > 0.5 || (newOffset <= 0 && scrollOffset > 0) {
+                    scrollOffset = newOffset
+                }
             }
         }
         .refreshable {

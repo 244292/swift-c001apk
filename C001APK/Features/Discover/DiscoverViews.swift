@@ -458,11 +458,12 @@ public struct TopicDetailView: View {
             geo.contentOffset.y + geo.contentInsets.top
         } action: { _, newOffset in
             guard tabItem.id == activeTabID else { return }
-            if abs(newOffset - (scrollOffsetByTab[tabItem.id] ?? 0)) > 12 {
-                scrollOffsetByTab[tabItem.id] = newOffset
-            }
-            if abs(newOffset - scrollOffset) > 4 || (newOffset <= 0 && scrollOffset > 0) {
-                scrollOffset = newOffset
+            scrollOffsetByTab[tabItem.id] = newOffset
+            let collapseBoundary = headerHeight + 24
+            if newOffset <= collapseBoundary || scrollOffset <= collapseBoundary {
+                if abs(newOffset - scrollOffset) > 0.5 || (newOffset <= 0 && scrollOffset > 0) {
+                    scrollOffset = newOffset
+                }
             }
         }
         .refreshable {
@@ -1001,11 +1002,12 @@ public struct ProductDetailView: View {
             geo.contentOffset.y + geo.contentInsets.top
         } action: { _, newOffset in
             guard chip.id == activeTabID else { return }
-            if abs(newOffset - (scrollOffsetByTab[chip.id] ?? 0)) > 12 {
-                scrollOffsetByTab[chip.id] = newOffset
-            }
-            if abs(newOffset - scrollOffset) > 4 || (newOffset <= 0 && scrollOffset > 0) {
-                scrollOffset = newOffset
+            scrollOffsetByTab[chip.id] = newOffset
+            let collapseBoundary = headerHeight + 24
+            if newOffset <= collapseBoundary || scrollOffset <= collapseBoundary {
+                if abs(newOffset - scrollOffset) > 0.5 || (newOffset <= 0 && scrollOffset > 0) {
+                    scrollOffset = newOffset
+                }
             }
         }
         .refreshable {
@@ -2442,11 +2444,12 @@ public struct CollectionDetailView: View {
                                 geo.contentOffset.y + geo.contentInsets.top
                             } action: { _, newOffset in
                                 guard tab.id == selectedTabID else { return }
-                                if abs(newOffset - (scrollOffsetByTab[tab.id] ?? 0)) > 12 {
-                                    scrollOffsetByTab[tab.id] = newOffset
-                                }
-                                if abs(newOffset - scrollOffset) > 4 || (newOffset <= 0 && scrollOffset > 0) {
-                                    scrollOffset = newOffset
+                                scrollOffsetByTab[tab.id] = newOffset
+                                let collapseBoundary = headerHeight + 24
+                                if newOffset <= collapseBoundary || scrollOffset <= collapseBoundary {
+                                    if abs(newOffset - scrollOffset) > 0.5 || (newOffset <= 0 && scrollOffset > 0) {
+                                        scrollOffset = newOffset
+                                    }
                                 }
                             }
                             .refreshable {
