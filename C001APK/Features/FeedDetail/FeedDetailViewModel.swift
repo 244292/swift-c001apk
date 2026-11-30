@@ -109,13 +109,15 @@ public final class FeedDetailViewModel {
             let shouldRefreshProductMeta = !alreadyVerified && initialFeed.priceText.isEmpty && (initialFeed.subTabID == "6" || hasProductRelation)
             appState.cacheFeedDetail(initialFeed, verified: (!initialFeed.needsDetailRefresh && !shouldRefreshProductMeta) || alreadyVerified)
             appState.historyAndFav.recordVisit(initialFeed, enabled: appState.settings.recordHistory)
+            let shouldReloadAnswers = initialFeed.kind == .question && (answers.isEmpty || forceRefreshDetail)
+            let shouldFetchDetail = initialFeed.needsDetailRefresh || shouldRefreshProductMeta
             async let repliesTask: Void = repliesDeferred
                 ? ()
                 : fetchReplies(page: 1, append: false, appState: appState)
-            async let answersTask: Void = (initialFeed.kind == .question && (answers.isEmpty || forceRefreshDetail))
+            async let answersTask: Void = shouldReloadAnswers
                 ? reloadAnswers(appState: appState)
                 : ()
-            async let detailTask: FeedItem? = (initialFeed.needsDetailRefresh || shouldRefreshProductMeta)
+            async let detailTask: FeedItem? = shouldFetchDetail
                 ? fetchFeedDetail(appState: appState)
                 : nil
             _ = await (repliesTask, answersTask)

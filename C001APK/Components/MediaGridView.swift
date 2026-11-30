@@ -983,7 +983,7 @@ public struct AnimatedGIFView: UIViewRepresentable {
         var decodeTask: Task<Void, Never>?
     }
 
-    private static func decodeAnimatedGIF(from data: Data) -> UIImage? {
+    nonisolated private static func decodeAnimatedGIF(from data: Data) -> UIImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let count = CGImageSourceGetCount(source)
         guard count > 1 else { return UIImage(data: data) }
