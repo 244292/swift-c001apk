@@ -1312,11 +1312,7 @@ public struct CollectionRowView: View {
     }
 
     private var hasMatchingLocalFolder: Bool {
-        let norm = HistoryAndFavStore.normalizedFolderTitle(item.title)
-        guard !norm.isEmpty else { return false }
-        return appState.historyAndFav.folders.contains {
-            !$0.isCloudLinked && HistoryAndFavStore.normalizedFolderTitle($0.title) == norm
-        }
+        false
     }
 
     public var body: some View {

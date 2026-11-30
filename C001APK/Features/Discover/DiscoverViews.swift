@@ -2176,18 +2176,9 @@ public struct CollectionDetailView: View {
     }
 
     private var matchedLocalFolder: LocalCollectionFolder? {
-        if isLocalOnlyRoute {
-            let localID = String(collectionID.dropFirst("local:".count))
-            return appState.historyAndFav.folders.first { $0.id == localID }
-        }
-        if let byID = appState.historyAndFav.folders.first(where: { $0.id == collectionID }) {
-            return byID
-        }
-        let targetNorm = HistoryAndFavStore.normalizedFolderTitle(collection?.title ?? initialTitle ?? "")
-        guard !targetNorm.isEmpty else { return nil }
-        return appState.historyAndFav.folders.first {
-            HistoryAndFavStore.normalizedFolderTitle($0.title) == targetNorm
-        }
+        guard isLocalOnlyRoute else { return nil }
+        let localID = String(collectionID.dropFirst("local:".count))
+        return appState.historyAndFav.folders.first { $0.id == localID }
     }
 
     private var matchingLocalEntries: [LocalFavoriteEntry] {

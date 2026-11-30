@@ -381,63 +381,37 @@ public struct FavoritesListView: View {
             return appState.historyAndFav.favorites.contains { $0.resolvedCollectionID == folder.id && !$0.resolvedIsCloudSynced }
         }
         let cloudCols = activeCloudCollections
-
-        var orderedTitles: [String] = []
-        var localByTitle: [String: LocalCollectionFolder] = [:]
-        var cloudByTitle: [String: CollectionItem] = [:]
-
-        for folder in pureLocalFolders {
-            let norm = HistoryAndFavStore.normalizedFolderTitle(folder.title)
-            guard !norm.isEmpty else { continue }
-            if localByTitle[norm] == nil {
-                localByTitle[norm] = folder
-                if !orderedTitles.contains(norm) {
-                    orderedTitles.append(norm)
-                }
-            }
-        }
+        let cloudEntries = activeCloudEntries
+        var result: [MergedFavoriteFolderItem] = []
 
         for col in cloudCols {
-            let norm = HistoryAndFavStore.normalizedFolderTitle(col.title)
-            guard !norm.isEmpty else { continue }
-            if cloudByTitle[norm] == nil {
-                cloudByTitle[norm] = col
-                if !orderedTitles.contains(norm) {
-                    orderedTitles.append(norm)
-                }
-            }
+            let loadedCount = cloudEntries.filter { $0.collectionID == col.id }.count
+            let cloudCount = max(col.itemNum, loadedCount)
+            result.append(MergedFavoriteFolderItem(
+                key: "cloud-\(col.id)",
+                title: col.title,
+                localFolder: nil,
+                cloudCollection: col,
+                localItemCount: 0,
+                cloudItemCount: cloudCount
+            ))
         }
 
-        let cloudEntries = activeCloudEntries
-        return orderedTitles.map { norm in
-            let localFolder = localByTitle[norm]
-            let cloudCol = cloudByTitle[norm]
-            let localCount: Int = {
-                return appState.historyAndFav.favorites.filter { entry in
-                    guard !entry.resolvedIsCloudSynced else { return false }
-                    if let lf = localFolder, entry.resolvedCollectionID == lf.id { return true }
-                    if let cc = cloudCol, entry.resolvedCollectionID == cc.id { return true }
-                    if let matchedFolder = appState.historyAndFav.folders.first(where: { $0.id == entry.resolvedCollectionID }),
-                       HistoryAndFavStore.normalizedFolderTitle(matchedFolder.title) == norm {
-                        return true
-                    }
-                    return false
-                }.count
-            }()
-            let cloudCount: Int = {
-                guard let cc = cloudCol else { return 0 }
-                let loadedCount = cloudEntries.filter { $0.collectionID == cc.id }.count
-                return max(cc.itemNum, loadedCount)
-            }()
-            return MergedFavoriteFolderItem(
-                key: norm,
-                title: cloudCol?.title ?? localFolder?.title ?? norm,
-                localFolder: localFolder,
-                cloudCollection: cloudCol,
+        for folder in pureLocalFolders {
+            let localCount = appState.historyAndFav.favorites.filter { entry in
+                !entry.resolvedIsCloudSynced && entry.resolvedCollectionID == folder.id
+            }.count
+            result.append(MergedFavoriteFolderItem(
+                key: "local-\(folder.id)",
+                title: folder.title,
+                localFolder: folder,
+                cloudCollection: nil,
                 localItemCount: localCount,
-                cloudItemCount: cloudCount
-            )
+                cloudItemCount: 0
+            ))
         }
+
+        return result
     }
 
     private var selectedMergedFolder: MergedFavoriteFolderItem? {
@@ -450,23 +424,16 @@ public struct FavoritesListView: View {
         let cloudFavs: [CachedCloudFavoriteEntry]
 
         if let folder = selectedMergedFolder {
-            localFavs = appState.historyAndFav.favorites.filter { entry in
-                guard !entry.resolvedIsCloudSynced else { return false }
-                if let lf = folder.localFolder, entry.resolvedCollectionID == lf.id { return true }
-                if let cc = folder.cloudCollection, entry.resolvedCollectionID == cc.id { return true }
-                if let matchedFolder = appState.historyAndFav.folders.first(where: { $0.id == entry.resolvedCollectionID }),
-                   HistoryAndFavStore.normalizedFolderTitle(matchedFolder.title) == folder.key {
-                    return true
+            if let lf = folder.localFolder {
+                localFavs = appState.historyAndFav.favorites.filter { entry in
+                    !entry.resolvedIsCloudSynced && entry.resolvedCollectionID == lf.id
                 }
-                return false
-            }
-
-            if let cc = folder.cloudCollection {
-                let directCloud = activeCloudEntries.filter {
-                    $0.collectionID == cc.id || HistoryAndFavStore.normalizedFolderTitle($0.collectionTitle) == folder.key
-                }
-                cloudFavs = directCloud
+                cloudFavs = []
+            } else if let cc = folder.cloudCollection {
+                localFavs = []
+                cloudFavs = activeCloudEntries.filter { $0.collectionID == cc.id }
             } else {
+                localFavs = []
                 cloudFavs = []
             }
         } else {
@@ -1078,7 +1045,10 @@ public struct FavoritesListView: View {
         newFolderTitle = ""
         newFolderDescription = ""
         showCreateFolderSheet = false
-        selectedFolderKey = HistoryAndFavStore.normalizedFolderTitle(title)
+        let norm = HistoryAndFavStore.normalizedFolderTitle(title)
+        if let matched = mergedFolders.first(where: { HistoryAndFavStore.normalizedFolderTitle($0.title) == norm }) {
+            selectedFolderKey = matched.key
+        }
 
         if createdLocal && createdCloud {
             appState.showToast("已创建本机与云端同名收藏夹")
