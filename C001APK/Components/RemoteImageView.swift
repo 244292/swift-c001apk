@@ -8,7 +8,6 @@ public struct RemoteImageView: View {
     public var honorHDR: Bool = false
     public var onImageLoaded: ((CGSize) -> Void)? = nil
 
-    @Environment(AppState.self) private var appState
     @State private var loaded: LoadedImageResult?
     @State private var loadedKey: String = ""
     @State private var didFail = false
@@ -41,7 +40,7 @@ public struct RemoteImageView: View {
     }
 
     public var body: some View {
-        let shouldHDR = honorHDR && !appState.settings.disableHDR
+        let shouldHDR = honorHDR && !UserDefaults.standard.bool(forKey: "settings.disableHDR")
         let taskKey = "\(url)|\(Int(maxPixelSize ?? 0))|\(shouldHDR)"
         let activeLoaded = resolveActiveLoaded(taskKey: taskKey, shouldHDR: shouldHDR)
 
@@ -98,6 +97,10 @@ public struct RemoteImageView: View {
                 loadedKey = taskKey
                 didFail = true
             }
+        }
+        .onDisappear {
+            loaded = nil
+            loadedKey = ""
         }
     }
 }

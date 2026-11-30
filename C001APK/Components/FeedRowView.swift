@@ -18,6 +18,8 @@ public struct FeedRowView: View {
     @State private var isLiked: Bool
     @State private var likeCount: Int
     @State private var isLiking = false
+    @State private var isOnScreen = true
+    @State private var measuredHeight: CGFloat = 0
 
     public init(
         feed: FeedItem,
@@ -40,6 +42,29 @@ public struct FeedRowView: View {
     }
 
     public var body: some View {
+        Group {
+            if !isOnScreen && measuredHeight > 40 {
+                Color.clear
+                    .frame(maxWidth: .infinity)
+                    .frame(height: measuredHeight)
+                    .padding(.horizontal, 12)
+            } else {
+                cardBody
+            }
+        }
+        .onAppear {
+            if !isOnScreen {
+                isOnScreen = true
+            }
+        }
+        .onDisappear {
+            if measuredHeight > 40 {
+                isOnScreen = false
+            }
+        }
+    }
+
+    private var cardBody: some View {
         VStack(alignment: .leading, spacing: 10) {
             authorHeader
             if feed.kind == .answer && !feed.questionID.isEmpty {
@@ -87,6 +112,13 @@ public struct FeedRowView: View {
         }
         .onChange(of: feed.likeNum) { _, newValue in
             likeCount = newValue
+        }
+        .onGeometryChange(for: CGFloat.self) { geo in
+            geo.size.height
+        } action: { _, newHeight in
+            if newHeight > 40, abs(newHeight - measuredHeight) > 2 {
+                measuredHeight = newHeight
+            }
         }
     }
 
