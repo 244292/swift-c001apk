@@ -231,6 +231,10 @@ public struct AppRouteDestinationView: View {
             CollectionDetailView(collectionID: id, initialTitle: initialTitle)
                 .c001NativeTopBar()
                 .applyZoomTransition(sourceID: transitionID, in: zoomNamespace)
+        case let .album(id, initialTitle, transitionID):
+            AlbumDetailView(albumID: id, initialTitle: initialTitle)
+                .c001NativeTopBar()
+                .applyZoomTransition(sourceID: transitionID, in: zoomNamespace)
         case let .dyh(id, initialTitle, transitionID):
             DyhDetailView(dyhID: id, initialTitle: initialTitle)
                 .c001NativeTopBar()

@@ -741,6 +741,8 @@ public enum API: Sendable {
                 }
             case "collection":
                 rows.append(.collection(CollectionItem(json: item)))
+            case "album", "apkAlbum", "apkalbum":
+                rows.append(.album(AlbumItem(json: item)))
             case "event", "activity":
                 rows.append(.event(EventItem(json: item)))
             case "dyh":
@@ -2227,6 +2229,24 @@ public enum API: Sendable {
     public static func collectionDetail(id: String) async throws -> CollectionItem {
         let json = try await client.get("/v6/collection/detail", ["id": id])
         return CollectionItem(json: json.data)
+    }
+
+    public static func albumDetail(id: String) async throws -> (album: AlbumItem, apps: [AppItem]) {
+        let json = try await client.get("/v6/album/detail", ["id": id])
+        let album = AlbumItem(json: json.data)
+        let rawApps = !json.data.apkList.array.isEmpty ? json.data.apkList.array : json.data.entities.array
+        let apps = rawApps.map { AppItem(json: $0) }.filter { !$0.id.isEmpty && !$0.title.isEmpty }
+        return (album, apps)
+    }
+
+    public static func albumFeedList(id: String, page: Int = 1) async throws -> [HomeFeedRow] {
+        let json = try await client.get("/v6/album/feedList", ["id": id, "page": String(page)])
+        return rows(from: json.data.array)
+    }
+
+    public static func followAlbum(id: String, follow: Bool) async throws {
+        let path = follow ? "/v6/album/follow" : "/v6/album/unfollow"
+        _ = try await client.post(path, ["id": id], query: ["id": id])
     }
 
     public static func collectionItems(id: String, type: String? = nil, page: Int = 1) async throws -> [HomeFeedRow] {

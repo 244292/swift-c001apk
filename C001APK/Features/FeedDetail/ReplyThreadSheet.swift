@@ -219,9 +219,11 @@ public struct ReplyThreadSheet: View {
                 Spacer()
                 Button("取消") {
                     isInlineReplyFocused = false
-                    withAnimation(.snappy(duration: 0.22)) {
-                        inlineReplyTarget = nil
-                        inlineReplyText = ""
+                    inlineReplyText = ""
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            inlineReplyTarget = nil
+                        }
                     }
                 }
                 .font(.caption.weight(.medium))
@@ -269,7 +271,7 @@ public struct ReplyThreadSheet: View {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(Color.accentColor.opacity(0.28), lineWidth: 1)
         }
-        .transition(.opacity.combined(with: .move(edge: .top)))
+        .transition(.opacity)
     }
 
     private func sendInlineReply(to target: ReplyItem) async {

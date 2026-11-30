@@ -89,6 +89,9 @@ public struct HomeRowRenderer: View {
         case let .collection(item):
             CollectionRowView(item: item)
 
+        case let .album(item):
+            AlbumRowView(item: item)
+
         case let .event(item):
             EventRowView(event: item)
 
@@ -1347,6 +1350,58 @@ public struct CollectionRowView: View {
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .applyZoomSource(id: "col-\(transitionSeed)", in: zoomNamespace, cornerRadius: 20)
+            .padding(.horizontal, 12)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+public struct AlbumRowView: View {
+    public let item: AlbumItem
+    @Environment(AppState.self) private var appState
+    @Environment(\.zoomNamespace) private var zoomNamespace
+    @State private var transitionSeed = UUID().uuidString
+
+    public init(item: AlbumItem) { self.item = item }
+
+    public var body: some View {
+        Button {
+            appState.push(.album(id: item.id, initialTitle: item.title, transitionID: "album-\(transitionSeed)"))
+        } label: {
+            HStack(spacing: 12) {
+                if !item.cover.isEmpty {
+                    RemoteImageView(url: item.cover, maxPixelSize: 160)
+                        .frame(width: 46, height: 46)
+                        .clipped()
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                } else {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.14))
+                        .frame(width: 46, height: 46)
+                        .overlay {
+                            Image(systemName: "square.stack.3d.up.fill")
+                                .foregroundStyle(Color.accentColor)
+                        }
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.title)
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text("\(item.apkNum) 款应用 · \(Formatting.count(item.followNum)) 订阅")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(14)
+            .c001CardStyle(cornerRadius: 20)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .applyZoomSource(id: "album-\(transitionSeed)", in: zoomNamespace, cornerRadius: 20)
             .padding(.horizontal, 12)
         }
         .buttonStyle(.plain)

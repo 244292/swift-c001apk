@@ -2788,6 +2788,179 @@ public struct CollectionDetailView: View {
     }
 }
 
+// MARK: - Album Detail (应用集详情)
+
+public struct AlbumDetailView: View {
+    public let albumID: String
+    public let initialTitle: String?
+
+    @Environment(AppState.self) private var appState
+    @State private var album: AlbumItem?
+    @State private var apps: [AppItem] = []
+    @State private var feedRows: [HomeFeedRow] = []
+    @State private var isLoading = true
+    @State private var isLoadingMore = false
+    @State private var hasMore = true
+    @State private var currentPage = 1
+    @State private var isTogglingFollow = false
+
+    public init(albumID: String, initialTitle: String? = nil) {
+        self.albumID = albumID
+        self.initialTitle = initialTitle
+    }
+
+    public var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12) {
+                if let album {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 12) {
+                            if !album.cover.isEmpty {
+                                RemoteImageView(url: album.cover, maxPixelSize: 200)
+                                    .frame(width: 60, height: 60)
+                                    .clipped()
+                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            } else {
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(Color.accentColor.opacity(0.14))
+                                    .frame(width: 60, height: 60)
+                                    .overlay {
+                                        Image(systemName: "square.stack.3d.up.fill")
+                                            .font(.title2)
+                                            .foregroundStyle(Color.accentColor)
+                                    }
+                            }
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(album.title.isEmpty ? (initialTitle ?? "应用集") : album.title)
+                                    .font(.headline)
+                                Text("\(max(album.apkNum, apps.count)) 款应用 · \(Formatting.count(album.followNum)) 订阅")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button(album.isFollowed ? "已订阅" : "订阅") {
+                                Task { await toggleFollow(album) }
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .foregroundStyle(album.isFollowed ? Color.primary : Color.white)
+                            .background(album.isFollowed ? Color(uiColor: .tertiarySystemFill) : Color.accentColor, in: Capsule())
+                            .buttonStyle(.plain)
+                            .disabled(isTogglingFollow)
+                        }
+
+                        if !album.intro.isEmpty {
+                            Text(album.intro)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(14)
+                    .c001CardStyle(cornerRadius: 22)
+                    .padding(.horizontal, 12)
+                }
+
+                if isLoading && apps.isEmpty && feedRows.isEmpty {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 48)
+                } else {
+                    if !apps.isEmpty {
+                        Text("收录应用")
+                            .font(.headline)
+                            .padding(.horizontal, 16)
+                        ForEach(apps) { app in
+                            AppRowView(app: app)
+                        }
+                    }
+
+                    if !feedRows.isEmpty {
+                        Text("相关动态")
+                            .font(.headline)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 4)
+                        ForEach(Array(feedRows.enumerated()), id: \.element.id) { idx, row in
+                            HomeRowRenderer(row: row)
+                                .onAppear {
+                                    if idx >= feedRows.count - 4 {
+                                        Task { await loadMore() }
+                                    }
+                                }
+                        }
+                    }
+
+                    if apps.isEmpty && feedRows.isEmpty {
+                        ContentUnavailableView("暂无应用集内容", systemImage: "square.stack.3d.up")
+                            .frame(maxWidth: .infinity, minHeight: 200)
+                    }
+                }
+            }
+            .padding(.vertical, 10)
+        }
+        .refreshable {
+            await loadInitial()
+        }
+        .c001PageBackground()
+        .navigationTitle(album?.title.isEmpty == false ? album!.title : (initialTitle ?? "应用集"))
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: albumID) {
+            await loadInitial()
+        }
+    }
+
+    private func loadInitial() async {
+        isLoading = true
+        defer { isLoading = false }
+        currentPage = 1
+        do {
+            async let detailTask = API.albumDetail(id: albumID)
+            async let feedsTask = (try? API.albumFeedList(id: albumID, page: 1)) ?? []
+            let (detail, feeds) = try await (detailTask, feedsTask)
+            album = detail.album
+            apps = detail.apps
+            feedRows = feeds
+            hasMore = !feeds.isEmpty
+        } catch {
+            _ = await appState.handleAPIError(error)
+        }
+    }
+
+    private func loadMore() async {
+        guard !isLoading, !isLoadingMore, hasMore else { return }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+        let next = currentPage + 1
+        if let fetched = try? await API.albumFeedList(id: albumID, page: next) {
+            var seen = Set(feedRows.map(\.id))
+            let unique = fetched.filter { seen.insert($0.id).inserted }
+            feedRows.append(contentsOf: unique)
+            if unique.isEmpty { hasMore = false } else { currentPage = next }
+        }
+    }
+
+    private func toggleFollow(_ current: AlbumItem) async {
+        guard appState.accounts.isLoggedIn else { appState.showLoginSheet = true; return }
+        guard !isTogglingFollow else { return }
+        isTogglingFollow = true
+        defer { isTogglingFollow = false }
+        let next = !current.isFollowed
+        album?.isFollowed = next
+        if next {
+            album?.followNum += 1
+        } else if (album?.followNum ?? 0) > 0 {
+            album?.followNum -= 1
+        }
+        do {
+            try await API.followAlbum(id: albumID, follow: next)
+        } catch {
+            album?.isFollowed = current.isFollowed
+            album?.followNum = current.followNum
+            _ = await appState.handleAPIError(error)
+        }
+    }
+}
+
 // MARK: - Event Detail
 
 public struct EventDetailView: View {
@@ -4235,9 +4408,6 @@ public struct PartitionHubView: View {
                     scrolledChannelID = next
                 }
             }
-            if let ch = discoverChannels.first(where: { $0.id == next }) {
-                Task { await loadChannel(ch, force: false) }
-            }
         }
         .task(id: selectedChannelID) {
             if let ch = discoverChannels.first(where: { $0.id == selectedChannelID }) {
@@ -4650,6 +4820,14 @@ public struct ProductCategoryBrowserView: View {
             .task {
                 if groups.isEmpty && !Self.cachedGroups.isEmpty {
                     groups = Self.cachedGroups
+                    if !didRedirectChild,
+                       let child = Self.matchingChildItem(in: Self.cachedGroups, for: initialCategory),
+                       !child.url.lowercased().contains("/product/categorylist") {
+                        didRedirectChild = true
+                        isLoading = false
+                        appState.replaceTopProductCategoryBrowser(with: child.url, title: child.title)
+                        return
+                    }
                     if let target = Self.matchingGroup(in: Self.cachedGroups, for: initialCategory) ?? Self.cachedGroups.first {
                         selectedGroupID = target.id
                         scrolledGroupID = target.id

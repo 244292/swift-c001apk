@@ -20,13 +20,13 @@ private final class SyncImageMemoryStore: @unchecked Sendable {
 
     init() {
         let cache = NSCache<NSString, UIImage>()
-        cache.countLimit = 650
-        cache.totalCostLimit = 280 * 1024 * 1024
+        cache.countLimit = 450
+        cache.totalCostLimit = 160 * 1024 * 1024
         self.images = cache
 
         let urlCache = NSCache<NSString, UIImage>()
-        urlCache.countLimit = 650
-        urlCache.totalCostLimit = 180 * 1024 * 1024
+        urlCache.countLimit = 450
+        urlCache.totalCostLimit = 80 * 1024 * 1024
         self.latestByURL = urlCache
     }
 }

@@ -467,7 +467,6 @@ public actor CoolapkClient {
     }
 
     private func applySignedClientHeaders(to request: inout URLRequest, appToken: String, includeAccept: Bool = true) {
-        request.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
         request.setValue(CoolapkToken.packageName, forHTTPHeaderField: "X-App-Id")
         request.setValue(params.appVersion, forHTTPHeaderField: "X-App-Version")
         request.setValue(params.appCode, forHTTPHeaderField: "X-App-Code")

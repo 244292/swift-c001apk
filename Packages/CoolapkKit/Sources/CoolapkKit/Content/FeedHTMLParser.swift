@@ -7,6 +7,7 @@ public enum FeedLink: Hashable, Sendable {
     case product(String)
     case app(String)
     case collection(String)
+    case album(String)
     case dyh(String)
     case question(String)
     case vote(String)
@@ -177,6 +178,12 @@ public enum FeedLink: Hashable, Sendable {
         if let cid = extractLeadingSegment(from: pathOnly, prefix: "/collection/"), isNumericID(cid) {
             return .collection(cid)
         }
+        if lowerPath == "/album/detail", let aid = queryDict["id"], isNumericID(aid) {
+            return .album(aid)
+        }
+        if let aid = extractLeadingSegment(from: pathOnly, prefix: "/album/"), isNumericID(aid) {
+            return .album(aid)
+        }
         if lowerPath == "/dyh/detail",
            let did = queryDict["dyhId"] ?? queryDict["id"], isNumericID(did) {
             return .dyh(did)
@@ -289,6 +296,8 @@ public enum FeedLink: Hashable, Sendable {
             return "app:\(id.lowercased())"
         case let .collection(id):
             return "collection:\(id)"
+        case let .album(id):
+            return "album:\(id)"
         case let .dyh(id):
             return "dyh:\(id)"
         case let .event(id):

@@ -246,6 +246,7 @@ public enum AppRoute: Hashable, Sendable {
     case product(id: String, initialTitle: String? = nil, transitionID: String? = nil)
     case app(id: String, initialTitle: String? = nil, transitionID: String? = nil)
     case collection(id: String, initialTitle: String? = nil, transitionID: String? = nil)
+    case album(id: String, initialTitle: String? = nil, transitionID: String? = nil)
     case dyh(id: String, initialTitle: String? = nil, transitionID: String? = nil)
     case event(id: String, initial: EventItem? = nil, transitionID: String? = nil)
     case page(link: String, title: String, transitionID: String? = nil)
@@ -278,6 +279,7 @@ public enum AppRoute: Hashable, Sendable {
              let .product(_, _, id),
              let .app(_, _, id),
              let .collection(_, _, id),
+             let .album(_, _, id),
              let .dyh(_, _, id),
              let .event(_, _, id),
              let .page(_, _, id),
@@ -314,6 +316,7 @@ public enum AppRoute: Hashable, Sendable {
         case let .product(pid, title, _): return .product(id: pid, initialTitle: title, transitionID: id)
         case let .app(aid, title, _): return .app(id: aid, initialTitle: title, transitionID: id)
         case let .collection(cid, title, _): return .collection(id: cid, initialTitle: title, transitionID: id)
+        case let .album(aid, title, _): return .album(id: aid, initialTitle: title, transitionID: id)
         case let .dyh(did, title, _): return .dyh(id: did, initialTitle: title, transitionID: id)
         case let .event(eid, initial, _): return .event(id: eid, initial: initial, transitionID: id)
         case let .page(link, title, _): return .page(link: link, title: title, transitionID: id)
@@ -350,6 +353,7 @@ public enum AppRoute: Hashable, Sendable {
         case let .product(id): return .product(id: id, initialTitle: titleArg, transitionID: transitionID)
         case let .app(id): return .app(id: id, initialTitle: titleArg, transitionID: transitionID)
         case let .collection(id): return .collection(id: id, initialTitle: titleArg, transitionID: transitionID)
+        case let .album(id): return .album(id: id, initialTitle: titleArg, transitionID: transitionID)
         case let .dyh(id): return .dyh(id: id, initialTitle: titleArg, transitionID: transitionID)
         case let .event(id): return .event(id: id, transitionID: transitionID)
         case let .question(id): return .feed(id: id, transitionID: transitionID)

@@ -366,65 +366,77 @@ public struct FeedDetailView: View {
                         ? viewModel.answers[viewModel.answers.count - 2].id
                         : nil
 
-                    LazyVStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 8) {
-                            Text("全部回答")
-                                .font(.headline)
-                            Spacer()
-                            Menu {
-                                ForEach(FeedDetailViewModel.AnswerSortMode.allCases) { mode in
-                                    Button {
-                                        viewModel.answerSortMode = mode
-                                        Task { await viewModel.reloadAnswers(appState: appState) }
-                                    } label: {
-                                        HStack {
-                                            Text(mode.label)
-                                            if viewModel.answerSortMode == mode { Image(systemName: "checkmark") }
-                                        }
+                    HStack(spacing: 8) {
+                        Text("全部回答")
+                            .font(.headline)
+                        Spacer()
+                        Menu {
+                            ForEach(FeedDetailViewModel.AnswerSortMode.allCases) { mode in
+                                Button {
+                                    viewModel.answerSortMode = mode
+                                    Task { await viewModel.reloadAnswers(appState: appState) }
+                                } label: {
+                                    HStack {
+                                        Text(mode.label)
+                                        if viewModel.answerSortMode == mode { Image(systemName: "checkmark") }
                                     }
                                 }
-                            } label: {
-                                Label(viewModel.answerSortMode.label, systemImage: "arrow.up.arrow.down")
-                                    .font(.caption.weight(.medium))
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .glassEffect(.regular.interactive(), in: .capsule)
-                                    .foregroundStyle(.primary)
                             }
-                        }
-                        .padding(.horizontal, 16)
-
-                        if viewModel.isLoadingAnswers && viewModel.answers.isEmpty {
-                            ProgressView()
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 16)
-                        } else if viewModel.answers.isEmpty {
-                            Text("暂无回答")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .center)
-                                .padding(.vertical, 14)
-                        } else {
-                            ForEach(viewModel.answers) { row in
-                                HomeRowRenderer(row: row)
-                                    .onAppear {
-                                        if row.id == triggerAnswerID {
-                                            Task { await viewModel.loadMoreAnswers(appState: appState) }
-                                        }
-                                    }
-                            }
-                            if viewModel.isLoadingMoreAnswers {
-                                ProgressView()
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 12)
-                            }
+                        } label: {
+                            Label(viewModel.answerSortMode.label, systemImage: "arrow.up.arrow.down")
+                                .font(.caption.weight(.medium))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .glassEffect(.regular.interactive(), in: .capsule)
+                                .foregroundStyle(.primary)
                         }
                     }
+                    .padding(.horizontal, 16)
                     .frame(maxWidth: 760, alignment: .leading)
                     .frame(maxWidth: .infinity)
-                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 4, trailing: 0))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
+
+                    if viewModel.isLoadingAnswers && viewModel.answers.isEmpty {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                    } else if viewModel.answers.isEmpty {
+                        Text("暂无回答")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.vertical, 14)
+                            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                    } else {
+                        ForEach(viewModel.answers) { row in
+                            HomeRowRenderer(row: row)
+                                .frame(maxWidth: 760, alignment: .leading)
+                                .frame(maxWidth: .infinity)
+                                .listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 0))
+                                .listRowSeparator(.hidden)
+                                .listRowBackground(Color.clear)
+                                .onAppear {
+                                    if row.id == triggerAnswerID {
+                                        Task { await viewModel.loadMoreAnswers(appState: appState) }
+                                    }
+                                }
+                        }
+                        if viewModel.isLoadingMoreAnswers {
+                            ProgressView()
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 0))
+                                .listRowSeparator(.hidden)
+                                .listRowBackground(Color.clear)
+                        }
+                    }
                 }
 
                 repliesHeader(feed)

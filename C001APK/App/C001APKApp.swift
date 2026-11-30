@@ -36,6 +36,7 @@ struct C001APKApp: App {
                     }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                    appState.purgeTransientCaches()
                     RichTextRenderer.purgeCache()
                     EmojiBundleStore.purgeCache()
                     Task { await ImagePipeline.shared.purgeMemory() }

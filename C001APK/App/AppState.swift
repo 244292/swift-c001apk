@@ -140,12 +140,32 @@ public final class AppState {
     }
 
     public func cacheUserProfile(_ profile: UserProfile) {
+        if cachedUserProfiles.count > 80 {
+            cachedUserProfiles.removeAll(keepingCapacity: true)
+        }
         if !profile.id.isEmpty {
             cachedUserProfiles[profile.id] = profile
         }
         if !profile.username.isEmpty {
             cachedUserProfiles[profile.username] = profile
         }
+    }
+
+    public func purgeTransientCaches() {
+        if cachedFeedOrder.count > 24 {
+            let dropCount = cachedFeedOrder.count - 24
+            for evicted in cachedFeedOrder.prefix(dropCount) {
+                cachedFeedDetails.removeValue(forKey: evicted)
+                verifiedDetailIDs.remove(evicted)
+            }
+            cachedFeedOrder.removeFirst(dropCount)
+        }
+        cachedUserProfiles.removeAll()
+        cachedTopics.removeAll()
+        cachedProducts.removeAll()
+        cachedApps.removeAll()
+        cachedCollections.removeAll()
+        cachedDyhs.removeAll()
     }
 
     public func markEntityFollowed(kind: String, keys: [String], isFollowed: Bool) {
@@ -650,9 +670,28 @@ public final class AppState {
 
     // MARK: - Navigation & Link Routing
 
+    private func isSameLogicalRoute(_ lhs: AppRoute, _ rhs: AppRoute) -> Bool {
+        switch (lhs, rhs) {
+        case let (.feed(a, _, _), .feed(b, _, _)): return a == b
+        case let (.user(a, _, _, _, t1), .user(b, _, _, _, t2)): return a == b && t1 == t2
+        case let (.topic(a, _), .topic(b, _)): return a == b
+        case let (.product(a, _, _), .product(b, _, _)): return a == b
+        case let (.app(a, _, _), .app(b, _, _)): return a == b
+        case let (.collection(a, _, _), .collection(b, _, _)): return a == b
+        case let (.album(a, _, _), .album(b, _, _)): return a == b
+        case let (.dyh(a, _, _), .dyh(b, _, _)): return a == b
+        case let (.event(a, _, _), .event(b, _, _)): return a == b
+        case let (.page(a, _, _), .page(b, _, _)): return a == b
+        default: return false
+        }
+    }
+
     public func push(_ route: AppRoute) {
         if let activeModal = modalPushStack.last {
             activeModal.handler(route)
+            return
+        }
+        if let top = currentActiveNavigationPath().last, isSameLogicalRoute(top, route) {
             return
         }
         switch selectedTab {

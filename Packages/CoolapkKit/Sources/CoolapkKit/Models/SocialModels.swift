@@ -1046,6 +1046,67 @@ public struct SidebarSection: Identifiable, Hashable, Sendable {
     }
 }
 
+public struct AlbumItem: Identifiable, Hashable, Sendable {
+    public let id: String
+    public var title: String
+    public var intro: String
+    public var cover: String
+    public var apkNum: Int
+    public var followNum: Int
+    public var commentNum: Int
+    public var isFollowed: Bool
+    public var url: String
+    public var username: String
+    public var avatar: String
+    public var uid: String
+
+    public init(
+        id: String,
+        title: String = "",
+        intro: String = "",
+        cover: String = "",
+        apkNum: Int = 0,
+        followNum: Int = 0,
+        commentNum: Int = 0,
+        isFollowed: Bool = false,
+        url: String = "",
+        username: String = "",
+        avatar: String = "",
+        uid: String = ""
+    ) {
+        self.id = id
+        self.title = title
+        self.intro = intro
+        self.cover = cover
+        self.apkNum = apkNum
+        self.followNum = followNum
+        self.commentNum = commentNum
+        self.isFollowed = isFollowed
+        self.url = url
+        self.username = username
+        self.avatar = avatar
+        self.uid = uid
+    }
+
+    public init(json: JSON) {
+        let rawID = [json.id.identifier, json.album_id.identifier, json.albumId.identifier, json.entityId.identifier]
+            .first { !$0.isEmpty && $0 != "0" } ?? ""
+        id = rawID
+        title = json.title.string
+        intro = [json.intro.string, json.description.string, json.sub_title.string].first { !$0.isEmpty } ?? ""
+        cover = coolapkNormalizedURL([json.cover.string, json.logo.string, json.pic.string].first { !$0.isEmpty } ?? "")
+        apkNum = [json.apknum.int, json.apk_num.int, json.item_num.int].first { $0 > 0 } ?? 0
+        followNum = [json.follownum.int, json.follow_num.int, json.subnum.int].first { $0 > 0 } ?? 0
+        commentNum = [json.commentnum.int, json.replynum.int].first { $0 > 0 } ?? 0
+        isFollowed = parseEntityFollowedState(json)
+        let rawURL = json.url.string
+        url = !rawURL.isEmpty ? rawURL : (rawID.isEmpty ? "" : "/album/\(rawID)")
+        username = json.username.string.isEmpty ? json.userInfo.username.string : json.username.string
+        avatar = coolapkNormalizedURL(json.userAvatar.string.isEmpty ? json.userInfo.userAvatar.string : json.userAvatar.string)
+        uid = json.uid.identifier.isEmpty ? json.userInfo.uid.identifier : json.uid.identifier
+    }
+}
+
 public enum HomeFeedRow: Identifiable, Hashable, Sendable {
     case feed(FeedItem)
     case product(ProductItem)
@@ -1066,6 +1127,7 @@ public enum HomeFeedRow: Identifiable, Hashable, Sendable {
     case lives(String, [LiveTopic])
     case browse(BrowseItem)
     case collection(CollectionItem)
+    case album(AlbumItem)
     case event(EventItem)
     case dyh(DyhItem)
     case goodsRanking(GoodsRankingItem)
@@ -1091,6 +1153,7 @@ public enum HomeFeedRow: Identifiable, Hashable, Sendable {
         case let .lives(key, _): return "lives-\(key)"
         case let .browse(item): return "browse-\(item.id)"
         case let .collection(item): return "collection-\(item.id)"
+        case let .album(item): return "album-\(item.id)"
         case let .event(item): return "event-\(item.id)"
         case let .dyh(item): return "dyh-\(item.id)"
         case let .goodsRanking(item): return "goodsranking-\(item.id)"
