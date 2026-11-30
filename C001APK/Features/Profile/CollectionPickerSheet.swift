@@ -114,6 +114,8 @@ public struct CollectionPickerSheet: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .c001NativeTopBar()
             .navigationTitle("选择收藏夹")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

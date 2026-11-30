@@ -141,7 +141,6 @@ public struct ReplyThreadSheet: View {
             .refreshable {
                 await loadInitial()
             }
-            .c001PageBackground()
             .c001NativeTopBar()
             .navigationTitle("评论详情")
             .navigationBarTitleDisplayMode(.inline)

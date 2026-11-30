@@ -590,40 +590,17 @@ public struct SecondHandOrExtraCard: View {
                         }
                         .padding(10)
                         .c001NestedSurface(cornerRadius: 16)
+                        .overlay {
+                            NativeLinkContextMenuOverlay(
+                                urlString: link.url,
+                                cornerRadius: 16,
+                                onTap: {
+                                    openLink(link.url, title: link.title, preferSystemApp: isTrade, transitionID: linkSourceID)
+                                }
+                            )
+                        }
                         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .applyZoomSource(id: linkSourceID, in: zoomNamespace, cornerRadius: 16)
-                        .onTapGesture {
-                            openLink(link.url, title: link.title, preferSystemApp: isTrade, transitionID: linkSourceID)
-                        }
-                        .contextMenu {
-                            Button {
-                                openLink(link.url, title: link.title, preferSystemApp: isTrade, transitionID: linkSourceID)
-                            } label: {
-                                Label("打开链接", systemImage: "arrow.up.right.square")
-                            }
-
-                            Button {
-                                appState.copyLinkToPasteboard(link.url)
-                            } label: {
-                                Label("复制链接", systemImage: "doc.on.doc")
-                            }
-
-                            if let externalURL = URL(string: link.url),
-                               externalURL.scheme?.lowercased().hasPrefix("http") == true {
-                                Button {
-                                    UIApplication.shared.open(externalURL)
-                                } label: {
-                                    Label("在系统浏览器中打开", systemImage: "safari")
-                                }
-                            }
-
-                            if let shareURL = URL(string: link.url) {
-                                ShareLink(item: shareURL) {
-                                    Label("分享", systemImage: "square.and.arrow.up")
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -1060,3 +1037,143 @@ public struct FeedVideoCardView: View {
 }
 
 
+
+
+/// Native UIContextMenuInteraction overlay for URL cards so SwiftUI `List`
+/// never hoists a child link card's `.contextMenu` onto the entire enclosing row cell.
+public struct NativeLinkContextMenuOverlay: UIViewRepresentable {
+    public let urlString: String
+    public var cornerRadius: CGFloat = 16
+    public let onTap: () -> Void
+
+    @Environment(AppState.self) private var appState
+
+    public init(
+        urlString: String,
+        cornerRadius: CGFloat = 16,
+        onTap: @escaping () -> Void
+    ) {
+        self.urlString = urlString
+        self.cornerRadius = cornerRadius
+        self.onTap = onTap
+    }
+
+    public func makeCoordinator() -> Coordinator {
+        Coordinator(urlString: urlString, cornerRadius: cornerRadius, appState: appState, onTap: onTap)
+    }
+
+    public func makeUIView(context: Context) -> UIView {
+        let view = UIView(frame: .zero)
+        view.backgroundColor = .clear
+        view.isOpaque = false
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap))
+        view.addGestureRecognizer(tap)
+        let interaction = UIContextMenuInteraction(delegate: context.coordinator)
+        view.addInteraction(interaction)
+        context.coordinator.hostView = view
+        return view
+    }
+
+    public func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.urlString = urlString
+        context.coordinator.cornerRadius = cornerRadius
+        context.coordinator.appState = appState
+        context.coordinator.onTap = onTap
+    }
+
+    @MainActor
+    public final class Coordinator: NSObject, UIContextMenuInteractionDelegate {
+        var urlString: String
+        var cornerRadius: CGFloat
+        var appState: AppState
+        var onTap: () -> Void
+        weak var hostView: UIView?
+
+        init(urlString: String, cornerRadius: CGFloat, appState: AppState, onTap: @escaping () -> Void) {
+            self.urlString = urlString
+            self.cornerRadius = cornerRadius
+            self.appState = appState
+            self.onTap = onTap
+        }
+
+        @objc func handleTap() {
+            onTap()
+        }
+
+        public func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction,
+            configurationForMenuAtLocation location: CGPoint
+        ) -> UIContextMenuConfiguration? {
+            let currentURLString = urlString
+            let currentAppState = appState
+            let openAction = onTap
+            let sourceView = hostView
+            return UIContextMenuConfiguration(
+                identifier: nil,
+                previewProvider: nil,
+                actionProvider: { _ in
+                    var actions: [UIAction] = [
+                        UIAction(title: "打开链接", image: UIImage(systemName: "arrow.up.right.square")) { _ in
+                            openAction()
+                        },
+                        UIAction(title: "复制链接", image: UIImage(systemName: "doc.on.doc")) { _ in
+                            currentAppState.copyLinkToPasteboard(currentURLString)
+                        }
+                    ]
+                    if let externalURL = URL(string: currentURLString) {
+                        if externalURL.scheme?.lowercased().hasPrefix("http") == true {
+                            actions.append(
+                                UIAction(title: "在系统浏览器中打开", image: UIImage(systemName: "safari")) { _ in
+                                    UIApplication.shared.open(externalURL)
+                                }
+                            )
+                        }
+                        actions.append(
+                            UIAction(title: "分享", image: UIImage(systemName: "square.and.arrow.up")) { _ in
+                                let activity = UIActivityViewController(activityItems: [externalURL], applicationActivities: nil)
+                                if let pop = activity.popoverPresentationController, let sourceView {
+                                    pop.sourceView = sourceView
+                                    pop.sourceRect = sourceView.bounds
+                                }
+                                if let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
+                                   var top = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController {
+                                    while let presented = top.presentedViewController {
+                                        top = presented
+                                    }
+                                    top.present(activity, animated: true)
+                                }
+                            }
+                        )
+                    }
+                    return UIMenu(children: actions)
+                }
+            )
+        }
+
+        public func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction,
+            previewForHighlightingMenuWithConfiguration configuration: UIContextMenuConfiguration
+        ) -> UITargetedPreview? {
+            guard let view = hostView else { return nil }
+            let params = UIPreviewParameters()
+            params.backgroundColor = .clear
+            let path = UIBezierPath(roundedRect: view.bounds, cornerRadius: cornerRadius)
+            params.visiblePath = path
+            params.shadowPath = path
+            return UITargetedPreview(view: view, parameters: params)
+        }
+
+        public func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction,
+            previewForDismissingMenuWithConfiguration configuration: UIContextMenuConfiguration
+        ) -> UITargetedPreview? {
+            guard let view = hostView else { return nil }
+            let params = UIPreviewParameters()
+            params.backgroundColor = .clear
+            let path = UIBezierPath(roundedRect: view.bounds, cornerRadius: cornerRadius)
+            params.visiblePath = path
+            params.shadowPath = path
+            return UITargetedPreview(view: view, parameters: params)
+        }
+    }
+}
