@@ -172,11 +172,6 @@ public final class FeedDetailViewModel {
                 repliesDeferred = true
             }
         }
-        if appState.settings.protocolParameters.szlmID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-           appState.settings.autoAcquireSzlmOnLaunch,
-           appState.settings.szlmNextAllowedAt == nil {
-            _ = try? await appState.settings.acquireSzlmID()
-        }
         await fetchReplies(page: 1, append: false, appState: appState)
     }
 

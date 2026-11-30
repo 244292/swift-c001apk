@@ -74,7 +74,11 @@ public struct ProtocolParamsView: View {
                     draft.sdkInt = preset.sdkInt
                     draft.userAgent = preset.userAgent
                     draft.deviceCode = preset.deviceCode
-                    appState.showToast("已随机生成 \(preset.brand) \(preset.model) 参数")
+                    if draft.szlmID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        appState.showToast("已随机生成 \(preset.brand) \(preset.model) 参数")
+                    } else {
+                        appState.showToast("已随机生成 \(preset.brand) \(preset.model)（注意：当前仍沿用原数盟 ID）")
+                    }
                 }
 
                 Button("保存协议参数") {
@@ -94,6 +98,10 @@ public struct ProtocolParamsView: View {
                         await appState.settings.syncProtocolToClient()
                         appState.showToast("已恢复内置默认机型参数")
                     }
+                }
+            } footer: {
+                if !draft.szlmID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text("当前已绑定数盟设备标识；若更改模拟品牌或型号后频繁触发验证，请在“设备标识”中重新获取或导入对应设备的 ShuzlmID。")
                 }
             }
         }

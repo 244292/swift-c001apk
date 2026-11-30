@@ -185,7 +185,6 @@ public struct SettingsView: View {
             }
 
             Section("协议与设备") {
-                Toggle("启动时自动获取数盟 DUID", isOn: $settings.autoAcquireSzlmOnLaunch)
                 NavigationLink(value: AppRoute.deviceIdentity()) {
                     Text("设备标识（数盟 DUID）")
                 }

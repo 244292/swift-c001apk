@@ -84,6 +84,7 @@ private struct CaptchaWebViewRepresentable: UIViewRepresentable {
         let controller = WKUserContentController()
         controller.add(context.coordinator, name: "captchaVerified")
         let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
         config.userContentController = controller
         let webView = WKWebView(frame: .zero, configuration: config)
         if !userAgent.isEmpty {
