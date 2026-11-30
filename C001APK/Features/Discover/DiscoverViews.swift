@@ -2155,7 +2155,21 @@ public struct CollectionDetailView: View {
             return tabs
         }
         if !serverTabs.isEmpty {
-            return serverTabs
+            var merged = serverTabs
+            let localSnapshotEntries = localOnlyEntries
+            if !localSnapshotEntries.isEmpty {
+                let coveredFilters = Set(merged.compactMap(\.fallbackFilter))
+                for f in CollectionFilterTab.allCases where f != .all && !coveredFilters.contains(f) {
+                    let hasLocalMatch = localSnapshotEntries.contains { entry in
+                        if let snap = entry.feed { return f.matches(snap) }
+                        return f == .feed
+                    }
+                    if hasLocalMatch {
+                        merged.append(CollectionDynamicTab(id: f.rawValue, title: f.rawValue, url: nil, fallbackFilter: f))
+                    }
+                }
+            }
+            return merged
         }
         guard didResolveTabs else { return [] }
         let currentRows = rowsByTab[CollectionFilterTab.all.rawValue] ?? []
@@ -2186,7 +2200,9 @@ public struct CollectionDetailView: View {
     }
 
     private var selectedTabItem: CollectionDynamicTab {
-        activeTabs.first { $0.id == selectedTabID } ?? activeTabs[0]
+        activeTabs.first { $0.id == selectedTabID }
+            ?? activeTabs.first
+            ?? CollectionDynamicTab(id: CollectionFilterTab.all.rawValue, title: "全部", url: nil, fallbackFilter: .all)
     }
 
     private var allTabID: String {
@@ -2617,18 +2633,18 @@ public struct CollectionDetailView: View {
             return exact
         }
         if title.contains("全部") { return .all }
-        if title.contains("图文") { return .article }
+        if title.contains("图文") || title.contains("文章") || title.contains("评测") { return .article }
         if title.contains("回答") { return .answer }
         if title.contains("提问") || title.contains("问答") { return .question }
         if title.contains("视频") { return .video }
-        if title.contains("点评") { return .rating }
+        if title.contains("点评") || title.contains("评分") { return .rating }
         if title.contains("评论") { return .comment }
-        if title.contains("应用") || title.contains("游戏") { return .apk }
+        if title.contains("应用") || title.contains("游戏") || title.contains("软件") { return .apk }
         if title.contains("发现") { return .discovery }
         if title.contains("好物") { return .goods }
-        if title.contains("二手") { return .ershou }
-        if title.contains("酷图") { return .coolpic }
-        if title.contains("动态") { return .feed }
+        if title.contains("二手") || title.contains("闲置") { return .ershou }
+        if title.contains("酷图") || title.contains("壁纸") { return .coolpic }
+        if title.contains("动态") || title.contains("帖子") { return .feed }
         return nil
     }
 
@@ -3941,9 +3957,9 @@ public struct PartitionHubView: View {
 
     public static let featuredShortcuts: [PartitionItem] = [
         PartitionItem(id: "feat-digital", title: "数码分类库", subtitle: "品牌与机型大全", systemImage: "cpu.fill", tint: .blue, action: .route(.productCategoryBrowser())),
-        PartitionItem(id: "feat-ershou", title: "二手市场", subtitle: "闲置优品与估价", systemImage: "tag.fill", tint: .orange, action: .rawLink("#/page?url=V11_FIND_GOOD_GOODS_HOME&title=二手", "二手市场")),
+        PartitionItem(id: "feat-ershou", title: "好物推荐", subtitle: "精选好物与闲置优选", systemImage: "tag.fill", tint: .orange, action: .rawLink("#/page?url=V11_FIND_GOOD_GOODS_HOME&title=好物推荐", "好物推荐")),
         PartitionItem(id: "feat-review", title: "评测专区", subtitle: "深度首发数码测评", systemImage: "checkmark.seal.fill", tint: .teal, action: .rawLink("#/board/数码测评", "评测专区")),
-        PartitionItem(id: "feat-goods", title: "好物榜单", subtitle: "酷友真实投票排行", systemImage: "crown.fill", tint: .pink, action: .rawLink("#/page?url=V11_FIND_GOODS&title=好物", "好物推荐")),
+        PartitionItem(id: "feat-goods", title: "好物", subtitle: "酷友真实投票排行", systemImage: "crown.fill", tint: .pink, action: .rawLink("#/page?url=V11_FIND_GOODS&title=好物", "好物")),
         PartitionItem(id: "feat-coolpic", title: "酷图精选", subtitle: "高清壁纸与摄影", systemImage: "photo.on.rectangle.angled", tint: .purple, action: .route(.coolpic(tag: "全部"))),
         PartitionItem(id: "feat-apps", title: "应用中心", subtitle: "精品应用与排行", systemImage: "square.stack.3d.up.fill", tint: .green, action: .rawLink("/v6/apk/index?apkType=1", "应用中心")),
         PartitionItem(id: "feat-games", title: "游戏中心", subtitle: "热门手游与新游", systemImage: "gamecontroller.fill", tint: .indigo, action: .rawLink("/v6/apk/index?apkType=2", "游戏中心")),
@@ -3959,7 +3975,7 @@ public struct PartitionHubView: View {
                 PartitionItem(id: "dig-lib", title: "品牌机型分类库", subtitle: "按品牌查看全部手机/平板/电脑/外设", systemImage: "square.grid.3x2.fill", tint: .blue, action: .route(.productCategoryBrowser())),
                 PartitionItem(id: "dig-home", title: "数码综合广场", subtitle: "热门新机热议与机主真实到手价", systemImage: "cpu", tint: .cyan, action: .rawLink("#/page?url=V10_DIGITAL_HOME&title=数码", "数码广场")),
                 PartitionItem(id: "dig-review", title: "数码评测专栏", subtitle: "硬核开箱、长测体验与横评", systemImage: "checkmark.seal.fill", tint: .teal, action: .rawLink("#/board/数码测评", "数码评测专栏")),
-                PartitionItem(id: "dig-ershou", title: "酷安二手闲置", subtitle: "官方严选与个人闲置交易区", systemImage: "tag.fill", tint: .orange, action: .rawLink("#/page?url=V11_FIND_GOOD_GOODS_HOME&title=二手", "二手市场"))
+                PartitionItem(id: "dig-ershou", title: "好物推荐", subtitle: "官方严选与热门好物合集", systemImage: "tag.fill", tint: .orange, action: .rawLink("#/page?url=V11_FIND_GOOD_GOODS_HOME&title=好物推荐", "好物推荐"))
             ]
         ),
         PartitionGroup(
@@ -3980,7 +3996,7 @@ public struct PartitionHubView: View {
             title: "福利、活动与好物",
             icon: "gift.fill",
             items: [
-                PartitionItem(id: "act-goods", title: "好物推荐与榜单", subtitle: "TOP 排行榜与真实买点推荐", systemImage: "bag.fill", tint: .pink, action: .rawLink("#/page?url=V11_FIND_GOODS&title=好物", "好物推荐与榜单")),
+                PartitionItem(id: "act-goods", title: "好物", subtitle: "TOP 排行榜与真实买点推荐", systemImage: "bag.fill", tint: .pink, action: .rawLink("#/page?url=V11_FIND_GOODS&title=好物", "好物")),
                 PartitionItem(id: "act-events", title: "酷友圈活动", subtitle: "众测体验、征文打卡与有奖话题", systemImage: "flag.2.crossed.fill", tint: .orange, action: .rawLink("/v6/event/list", "酷友圈活动")),
                 PartitionItem(id: "act-apps", title: "应用推荐", subtitle: "Android / iOS 优质软件合集", systemImage: "app.badge.checkmark.fill", tint: .green, action: .rawLink("/v6/apk/index?apkType=1", "应用中心")),
                 PartitionItem(id: "act-games", title: "游戏发现", subtitle: "高分独立游戏与热门新游榜", systemImage: "gamecontroller.fill", tint: .indigo, action: .rawLink("/v6/apk/index?apkType=2", "游戏中心"))

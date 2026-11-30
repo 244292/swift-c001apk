@@ -1573,12 +1573,11 @@ public struct GoodsRankingCardView: View {
                 let cols = Array(repeating: GridItem(.flexible(), spacing: 10), count: min(3, max(1, topProducts.count)))
                 LazyVGrid(columns: cols, spacing: 10) {
                     ForEach(topProducts) { prod in
-                        let prodSourceID = "goodsprod-\(transitionSeed)-\(prod.id)"
                         Button {
                             if !prod.url.isEmpty {
-                                appState.openRawLink(prod.url, title: prod.title, transitionID: prodSourceID)
+                                appState.openRawLink(prod.url, title: prod.title, transitionID: nil)
                             } else {
-                                openRanking(transitionID: prodSourceID)
+                                openRanking(transitionID: sourceID)
                             }
                         } label: {
                             VStack(alignment: .leading, spacing: 6) {
@@ -1612,7 +1611,6 @@ public struct GoodsRankingCardView: View {
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .applyZoomSource(id: prodSourceID, in: zoomNamespace, cornerRadius: 12)
                         }
                         .buttonStyle(.plain)
                     }

@@ -1268,7 +1268,19 @@ public struct GoodsRankingItem: Identifiable, Hashable, Sendable {
                 return rawPrice
             }()
             let pID = [p.product_goods_id.identifier, p.id.identifier, p.entityId.identifier].first { !$0.isEmpty && $0 != "0" } ?? "\(rawID)-p-\(idx)"
-            let pURL = [p.url.string, p.goods_url.string, p.target_url.string].first { !$0.isEmpty } ?? url
+            let sourceGoods = p.extra_entities.array.first ?? p.extraEntities.array.first ?? p
+            let pURL = [
+                sourceGoods.product_goods_url.string,
+                sourceGoods.goods_url.string,
+                sourceGoods.sell_url.string,
+                sourceGoods.goods_buy_url.string,
+                sourceGoods.url.string,
+                p.product_goods_url.string,
+                p.goods_url.string,
+                p.sell_url.string,
+                p.target_url.string,
+                p.url.string
+            ].first { !$0.isEmpty } ?? url
             let pRank = p.sort.int > 0 ? p.sort.int : (idx + 1)
             parsedProducts.append(GoodsRankingProduct(
                 id: "\(rawID)-\(idx)-\(pID)",

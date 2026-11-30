@@ -216,37 +216,48 @@ public struct ReplyThreadSheet: View {
                     MediaGridView(items: reply.mediaItems)
                 }
 
-                GlassEffectContainer(spacing: 6) {
-                    HStack(spacing: 8) {
-                        Button {
-                            Task { await toggleReplyLike(reply) }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: reply.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
-                                if reply.likeNum > 0 { Text("\(reply.likeNum)").monospacedDigit() }
+                HStack(spacing: 6) {
+                    Button {
+                        Task { await toggleReplyLike(reply) }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: reply.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
+                                .contentTransition(.symbolEffect(.replace))
+                            if reply.likeNum > 0 {
+                                Text("\(reply.likeNum)")
+                                    .monospacedDigit()
+                                    .contentTransition(.numericText())
                             }
-                            .font(.caption.weight(.medium))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .glassEffect(.regular.interactive(), in: .capsule)
-                            .foregroundStyle(reply.isLiked ? Color.pink : Color.secondary)
                         }
-                        .buttonStyle(.plain)
-
-                        Button {
-                            openReplyComposer(for: reply)
-                        } label: {
-                            Label("回复", systemImage: "bubble.right")
-                                .font(.caption.weight(.medium))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .glassEffect(.regular.interactive(), in: .capsule)
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-
-                        Spacer()
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(
+                            (reply.isLiked ? Color.pink.opacity(0.12) : Color(uiColor: .tertiarySystemFill)),
+                            in: Capsule()
+                        )
+                        .contentShape(Capsule())
+                        .foregroundStyle(reply.isLiked ? Color.pink : Color.secondary)
                     }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        openReplyComposer(for: reply)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "bubble.right")
+                            Text("回复")
+                        }
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                        .contentShape(Capsule())
+                        .foregroundStyle(Color.secondary)
+                    }
+                    .buttonStyle(.plain)
+
+                    Spacer()
                 }
                 .padding(.top, 2)
             }

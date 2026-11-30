@@ -2907,8 +2907,8 @@ public enum API: Sendable {
     public static func voteGoodsListItem(goodsListID: String, itemID: String, vote: Int) async throws {
         _ = try await client.post("/v6/goodsList/vote", [
             "id": goodsListID,
-            "itemId": itemID,
-            "vote": String(vote)
+            "item_id": itemID,
+            "value": String(vote)
         ])
     }
 
