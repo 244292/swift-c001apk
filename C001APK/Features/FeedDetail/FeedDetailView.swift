@@ -355,7 +355,11 @@ public struct FeedDetailView: View {
                 .frame(maxWidth: .infinity)
 
                 if feed.kind == .question {
-                    VStack(alignment: .leading, spacing: 10) {
+                    let triggerAnswerID: String? = viewModel.answers.count >= 5
+                        ? viewModel.answers[viewModel.answers.count - 2].id
+                        : nil
+
+                    LazyVStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 8) {
                             Text("全部回答")
                                 .font(.headline)
@@ -394,10 +398,10 @@ public struct FeedDetailView: View {
                                 .frame(maxWidth: .infinity, alignment: .center)
                                 .padding(.vertical, 14)
                         } else {
-                            ForEach(Array(viewModel.answers.enumerated()), id: \.element.id) { idx, row in
+                            ForEach(viewModel.answers) { row in
                                 HomeRowRenderer(row: row)
                                     .onAppear {
-                                        if viewModel.answers.count >= 5 && idx >= viewModel.answers.count - 2 {
+                                        if row.id == triggerAnswerID {
                                             Task { await viewModel.loadMoreAnswers(appState: appState) }
                                         }
                                     }
@@ -411,7 +415,6 @@ public struct FeedDetailView: View {
                     }
                     .frame(maxWidth: 760, alignment: .leading)
                     .frame(maxWidth: .infinity)
-                    .transition(.opacity)
                 }
 
                 repliesHeader(feed)

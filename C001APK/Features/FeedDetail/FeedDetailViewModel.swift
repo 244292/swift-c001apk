@@ -228,9 +228,7 @@ public final class FeedDetailViewModel {
             if append {
                 var seen = Set(answers.map(\.id))
                 let unique = fetched.filter { seen.insert($0.id).inserted }
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    answers.append(contentsOf: unique)
-                }
+                answers.append(contentsOf: unique)
                 hasMoreAnswers = !unique.isEmpty
             } else {
                 withAnimation(.easeInOut(duration: 0.2)) {
