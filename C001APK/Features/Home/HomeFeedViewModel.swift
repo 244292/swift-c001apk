@@ -230,6 +230,8 @@ public final class HomeFeedViewModel {
                 loaded = try await API.pageFeed(pageName: "V11_FIND_COOLPIC", page: page)
             case .app:
                 loaded = try await API.appIndex(type: 1, page: page)
+            case .album:
+                loaded = try await API.albumList(page: page)
             case .follow:
                 loaded = try await API.pageFeed(pageName: API.followPageName, page: page)
             case .none:

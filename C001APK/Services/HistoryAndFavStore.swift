@@ -129,6 +129,7 @@ public final class HistoryAndFavStore {
 
     public private(set) var history: [LocalHistoryEntry] = []
     public private(set) var favorites: [LocalFavoriteEntry] = []
+    private var localFavoriteIDSet: Set<String> = []
     public private(set) var folders: [LocalCollectionFolder] = []
     public private(set) var cachedCloudCollections: [CollectionItem] = []
     public private(set) var cachedCloudEntries: [CachedCloudFavoriteEntry] = []
@@ -151,6 +152,7 @@ public final class HistoryAndFavStore {
             cachedCloudCollections = decoded.collections
             cachedCloudEntries = decoded.entries
         }
+        rebuildLocalFavoriteIDSet()
         ensureDefaultFolderExists()
         deduplicateLocalFoldersIfNeeded()
     }
@@ -366,7 +368,11 @@ public final class HistoryAndFavStore {
     }
 
     public func isLocallyFavorited(id: String) -> Bool {
-        favorites.contains { $0.id == id && !$0.resolvedIsCloudSynced }
+        localFavoriteIDSet.contains(id)
+    }
+
+    private func rebuildLocalFavoriteIDSet() {
+        localFavoriteIDSet = Set(favorites.lazy.filter { !$0.resolvedIsCloudSynced }.map(\.id))
     }
 
     public func isFavorited(feedID: String, inFolder folderID: String) -> Bool {
@@ -534,6 +540,7 @@ public final class HistoryAndFavStore {
     }
 
     private func persistFavorites() {
+        rebuildLocalFavoriteIDSet()
         if let data = try? JSONEncoder().encode(favorites) {
             defaults.set(data, forKey: Self.favoritesKey)
         }

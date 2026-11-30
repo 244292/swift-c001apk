@@ -146,6 +146,7 @@ public actor ImagePipeline {
     }
 
     public func preheat(urls: [String], maxPixelSize: CGFloat? = nil) {
+        guard inFlightTasks.count < 24 else { return }
         let targets = urls.prefix(8)
         for raw in targets {
             guard !raw.isEmpty,
@@ -154,6 +155,40 @@ public actor ImagePipeline {
             }
             Task.detached(priority: .background) {
                 _ = await ImagePipeline.shared.loadImage(urlString: raw, maxPixelSize: maxPixelSize, preferHDR: false)
+            }
+        }
+    }
+
+    public nonisolated func preheatRows(_ rows: [HomeFeedRow], from index: Int) {
+        let upper = min(rows.count, index + 7)
+        guard index + 1 < upper else { return }
+        var avatarURLs: [String] = []
+        var mediaURLs: [String] = []
+        for row in rows[(index + 1)..<upper] {
+            switch row {
+            case let .feed(feed):
+                if !feed.avatar.isEmpty { avatarURLs.append(feed.avatar) }
+                if let firstThumb = feed.mediaItems.first?.thumbnailUrl, !firstThumb.isEmpty {
+                    mediaURLs.append(firstThumb)
+                }
+            case let .app(app):
+                if !app.logo.isEmpty { avatarURLs.append(app.logo) }
+            case let .album(album):
+                if !album.cover.isEmpty { mediaURLs.append(album.cover) }
+                if !album.avatar.isEmpty { avatarURLs.append(album.avatar) }
+            case let .user(user):
+                if !user.avatar.isEmpty { avatarURLs.append(user.avatar) }
+            default:
+                break
+            }
+        }
+        guard !avatarURLs.isEmpty || !mediaURLs.isEmpty else { return }
+        Task(priority: .background) {
+            if !avatarURLs.isEmpty {
+                await preheat(urls: avatarURLs, maxPixelSize: 240)
+            }
+            if !mediaURLs.isEmpty {
+                await preheat(urls: mediaURLs, maxPixelSize: 720)
             }
         }
     }
@@ -267,17 +302,20 @@ public actor ImagePipeline {
     }
 
     public func diskCacheByteCount() -> Int64 {
-        guard let enumerator = FileManager.default.enumerator(
+        var total: Int64 = 0
+        if let enumerator = FileManager.default.enumerator(
             at: diskDirectory,
             includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey]
-        ) else { return 0 }
-        var total: Int64 = 0
-        for case let fileURL as URL in enumerator {
-            if let values = try? fileURL.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
-               values.isRegularFile == true {
-                total += Int64(values.fileSize ?? 0)
+        ) {
+            for case let fileURL as URL in enumerator {
+                if let values = try? fileURL.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+                   values.isRegularFile == true {
+                    total += Int64(values.fileSize ?? 0)
+                }
             }
         }
+        total += Int64(URLCache.shared.currentDiskUsage)
+        total += Self.temporaryMediaCacheByteCount()
         return total
     }
 
@@ -289,6 +327,8 @@ public actor ImagePipeline {
         diskWritesSincePrune = 0
         try? FileManager.default.removeItem(at: diskDirectory)
         try? FileManager.default.createDirectory(at: diskDirectory, withIntermediateDirectories: true)
+        URLCache.shared.removeAllCachedResponses()
+        Self.pruneTemporaryCaches(maxAgeSeconds: 0, maxBytes: 0)
     }
 
     /// Trims the oldest cached files when disk usage exceeds `maxDiskBytes`, down to 85% of the limit.
@@ -297,6 +337,67 @@ public actor ImagePipeline {
         let limit = maxDiskBytes
         Task.detached(priority: .background) {
             Self.pruneDiskCache(in: dir, maxDiskBytes: limit)
+            Self.pruneTemporaryCaches(maxAgeSeconds: 24 * 3600, maxBytes: 100 * 1024 * 1024)
+        }
+    }
+
+    private nonisolated static func temporaryMediaCacheByteCount() -> Int64 {
+        let tempDir = FileManager.default.temporaryDirectory
+        guard let items = try? FileManager.default.contentsOfDirectory(
+            at: tempDir,
+            includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey]
+        ) else { return 0 }
+        var total: Int64 = 0
+        for item in items {
+            let name = item.lastPathComponent
+            guard name.hasPrefix("c001vid-") || name == "Exports" || name.hasSuffix(".tmp") else { continue }
+            if let values = try? item.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+               values.isRegularFile == true {
+                total += Int64(values.fileSize ?? 0)
+            } else if name == "Exports",
+                      let subEnum = FileManager.default.enumerator(at: item, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey]) {
+                for case let sub as URL in subEnum {
+                    if let v = try? sub.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]), v.isRegularFile == true {
+                        total += Int64(v.fileSize ?? 0)
+                    }
+                }
+            }
+        }
+        return total
+    }
+
+    private nonisolated static func pruneTemporaryCaches(maxAgeSeconds: TimeInterval, maxBytes: Int64) {
+        let tempDir = FileManager.default.temporaryDirectory
+        guard let items = try? FileManager.default.contentsOfDirectory(
+            at: tempDir,
+            includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
+        ) else { return }
+        let now = Date()
+        var candidates: [(url: URL, size: Int64, date: Date)] = []
+        var total: Int64 = 0
+
+        for item in items {
+            let name = item.lastPathComponent
+            guard name.hasPrefix("c001vid-") || name == "Exports" || name.hasSuffix(".tmp") else { continue }
+            let values = try? item.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+            let modDate = values?.contentModificationDate ?? .distantPast
+            if maxAgeSeconds == 0 || now.timeIntervalSince(modDate) > maxAgeSeconds {
+                try? FileManager.default.removeItem(at: item)
+                continue
+            }
+            let size = Int64(values?.fileSize ?? 0)
+            total += size
+            candidates.append((item, size, modDate))
+        }
+
+        guard maxBytes > 0, total > maxBytes else { return }
+        candidates.sort { $0.date < $1.date }
+        let target = Int64(Double(maxBytes) * 0.7)
+        for entry in candidates {
+            guard total > target else { break }
+            if (try? FileManager.default.removeItem(at: entry.url)) != nil {
+                total -= entry.size
+            }
         }
     }
 

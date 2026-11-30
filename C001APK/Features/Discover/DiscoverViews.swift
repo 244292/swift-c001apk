@@ -436,7 +436,8 @@ public struct TopicDetailView: View {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { idx, row in
                             HomeRowRenderer(row: row)
                                 .onAppear {
-                                    if idx >= rows.count - 4 { Task { await loadMore(for: tabItem) } }
+                                    ImagePipeline.shared.preheatRows(rows, from: idx)
+                                    if idx >= rows.count - 8 { Task { await loadMore(for: tabItem) } }
                                 }
                         }
                     }
@@ -449,8 +450,10 @@ public struct TopicDetailView: View {
             geo.contentOffset.y + geo.contentInsets.top
         } action: { _, newOffset in
             guard tabItem.id == activeTabID else { return }
-            scrollOffsetByTab[tabItem.id] = newOffset
-            if abs(newOffset - scrollOffset) > 0.5 || (newOffset <= 0 && scrollOffset > 0) {
+            if abs(newOffset - (scrollOffsetByTab[tabItem.id] ?? 0)) > 12 {
+                scrollOffsetByTab[tabItem.id] = newOffset
+            }
+            if abs(newOffset - scrollOffset) > 4 || (newOffset <= 0 && scrollOffset > 0) {
                 scrollOffset = newOffset
             }
         }
@@ -643,8 +646,8 @@ public struct ProductDetailView: View {
     @Environment(AppState.self) private var appState
     @State private var product: ProductItem?
     @State private var apiTabs: [HomeSection] = []
-    @State private var activeTabID = "lastupdate_desc"
-    @State private var scrolledTabID: String? = "lastupdate_desc"
+    @State private var activeTabID = "all_product_feeds"
+    @State private var scrolledTabID: String? = "all_product_feeds"
     @State private var sortOptionsByTab: [String: [HomeSection]] = [:]
     @State private var selectedSortIDByTab: [String: String] = [:]
     @State private var rowsByTab: [String: [HomeFeedRow]] = [:]
@@ -954,7 +957,8 @@ public struct ProductDetailView: View {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { idx, row in
                             HomeRowRenderer(row: row)
                                 .onAppear {
-                                    if idx >= rows.count - 4 { Task { await loadMore(for: chip.id) } }
+                                    ImagePipeline.shared.preheatRows(rows, from: idx)
+                                    if idx >= rows.count - 8 { Task { await loadMore(for: chip.id) } }
                                 }
                         }
                     }
@@ -967,8 +971,10 @@ public struct ProductDetailView: View {
             geo.contentOffset.y + geo.contentInsets.top
         } action: { _, newOffset in
             guard chip.id == activeTabID else { return }
-            scrollOffsetByTab[chip.id] = newOffset
-            if abs(newOffset - scrollOffset) > 0.5 || (newOffset <= 0 && scrollOffset > 0) {
+            if abs(newOffset - (scrollOffsetByTab[chip.id] ?? 0)) > 12 {
+                scrollOffsetByTab[chip.id] = newOffset
+            }
+            if abs(newOffset - scrollOffset) > 4 || (newOffset <= 0 && scrollOffset > 0) {
                 scrollOffset = newOffset
             }
         }
@@ -1288,10 +1294,11 @@ public struct ProductDetailView: View {
         if let saved, resolvedChoices.contains(where: { $0.id == saved }) {
             activeTabID = saved
             scrolledTabID = saved
-        } else if !resolvedChoices.contains(where: { $0.id == activeTabID }),
-                  let first = resolvedChoices.first?.id {
-            activeTabID = first
-            scrolledTabID = first
+        } else if let preferredDiscussion = resolvedChoices.first(where: {
+            !isConfigTab(id: $0.id, title: $0.title) && ($0.title.contains("讨论") || $0.id == "all_product_feeds")
+        })?.id ?? resolvedChoices.first(where: { !isConfigTab(id: $0.id, title: $0.title) })?.id ?? resolvedChoices.first?.id {
+            activeTabID = preferredDiscussion
+            scrolledTabID = preferredDiscussion
         }
         didResolveProductTabs = true
         await reloadFeeds(for: activeTabID, force: true)
@@ -1600,7 +1607,7 @@ public struct AppDetailView: View {
                         ForEach(Array(comments.enumerated()), id: \.element.id) { idx, row in
                             HomeRowRenderer(row: row)
                                 .onAppear {
-                                    if idx >= comments.count - 4 { Task { await loadMore() } }
+                                    if idx >= comments.count - 8 { Task { await loadMore() } }
                                 }
                         }
                     }
@@ -1878,7 +1885,8 @@ public struct DyhDetailView: View {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { idx, row in
                             HomeRowRenderer(row: row)
                                 .onAppear {
-                                    if idx >= rows.count - 4 { Task { await loadMore() } }
+                                    ImagePipeline.shared.preheatRows(rows, from: idx)
+                                    if idx >= rows.count - 8 { Task { await loadMore() } }
                                 }
                         }
                     }
@@ -2230,8 +2238,10 @@ public struct CollectionDetailView: View {
     }
 
     private var localOnlyEntries: [LocalFavoriteEntry] {
+        let local = matchingLocalEntries
+        guard !local.isEmpty else { return [] }
         let cIDs = cloudFeedIDSet
-        return matchingLocalEntries.filter { !cIDs.contains($0.id) }
+        return local.filter { !cIDs.contains($0.id) }
     }
 
     private var resolvedCollectionLogoURL: String {
@@ -2249,8 +2259,8 @@ public struct CollectionDetailView: View {
 
     public var body: some View {
         let localEntries = matchingLocalEntries
-        let localOnly = localOnlyEntries
-        let localMap = localFeedByID
+        let localOnly = localEntries.isEmpty ? [] : localOnlyEntries
+        let localMap = localEntries.isEmpty ? [:] : localFeedByID
         let hasLocalFolder = matchedLocalFolder != nil || !localEntries.isEmpty
         let hasCloudFolder = !isLocalOnlyRoute && (collection != nil || !rows.isEmpty)
         let coverURL = resolvedCollectionLogoURL
@@ -2362,7 +2372,8 @@ public struct CollectionDetailView: View {
                                                     }
                                                 }
                                                 .onAppear {
-                                                    if idx >= tabRows.count - 4 {
+                                                    ImagePipeline.shared.preheatRows(tabRows, from: idx)
+                                                    if idx >= tabRows.count - 8 {
                                                         let loadTabItem = tabHasServerRows ? tab : (activeTabs.first(where: { $0.id == allTabID }) ?? tab)
                                                         Task { await loadMore(for: loadTabItem) }
                                                     }
@@ -2378,8 +2389,10 @@ public struct CollectionDetailView: View {
                                 geo.contentOffset.y + geo.contentInsets.top
                             } action: { _, newOffset in
                                 guard tab.id == selectedTabID else { return }
-                                scrollOffsetByTab[tab.id] = newOffset
-                                if abs(newOffset - scrollOffset) > 0.5 || (newOffset <= 0 && scrollOffset > 0) {
+                                if abs(newOffset - (scrollOffsetByTab[tab.id] ?? 0)) > 12 {
+                                    scrollOffsetByTab[tab.id] = newOffset
+                                }
+                                if abs(newOffset - scrollOffset) > 4 || (newOffset <= 0 && scrollOffset > 0) {
                                     scrollOffset = newOffset
                                 }
                             }
@@ -2883,7 +2896,8 @@ public struct AlbumDetailView: View {
                         ForEach(Array(feedRows.enumerated()), id: \.element.id) { idx, row in
                             HomeRowRenderer(row: row)
                                 .onAppear {
-                                    if idx >= feedRows.count - 4 {
+                                    ImagePipeline.shared.preheatRows(feedRows, from: idx)
+                                    if idx >= feedRows.count - 8 {
                                         Task { await loadMore() }
                                     }
                                 }
@@ -3083,7 +3097,8 @@ public struct EventDetailView: View {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { idx, row in
                         HomeRowRenderer(row: row)
                             .onAppear {
-                                if idx >= rows.count - 4 { Task { await loadMore() } }
+                                ImagePipeline.shared.preheatRows(rows, from: idx)
+                                    if idx >= rows.count - 8 { Task { await loadMore() } }
                             }
                     }
                 } else {
@@ -3316,7 +3331,8 @@ public struct PageFeedView: View {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { idx, row in
                             HomeRowRenderer(row: row)
                                 .onAppear {
-                                    if idx >= rows.count - 4 { Task { await loadMore(tabID: tabID, url: tabURL) } }
+                                    ImagePipeline.shared.preheatRows(rows, from: idx)
+                                    if idx >= rows.count - 8 { Task { await loadMore(tabID: tabID, url: tabURL) } }
                                 }
                         }
                     }
@@ -3681,7 +3697,8 @@ public struct CoolPicView: View {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { idx, row in
                             HomeRowRenderer(row: row)
                                 .onAppear {
-                                    if idx >= rows.count - 4 { Task { await loadMore(sort: sort) } }
+                                    ImagePipeline.shared.preheatRows(rows, from: idx)
+                                    if idx >= rows.count - 8 { Task { await loadMore(sort: sort) } }
                                 }
                         }
                     }
@@ -4123,6 +4140,7 @@ public struct PartitionHubView: View {
                 PartitionItem(id: "act-goods", title: "好物", subtitle: "TOP 排行榜与真实买点推荐", systemImage: "bag.fill", tint: .pink, action: .rawLink("#/page?url=V11_FIND_GOODS&title=好物", "好物")),
                 PartitionItem(id: "act-events", title: "酷友圈活动", subtitle: "众测体验、征文打卡与有奖话题", systemImage: "flag.2.crossed.fill", tint: .orange, action: .rawLink("/v6/event/list", "酷友圈活动")),
                 PartitionItem(id: "act-apps", title: "应用推荐", subtitle: "Android / iOS 优质软件合集", systemImage: "app.badge.checkmark.fill", tint: .green, action: .rawLink("/v6/apk/index?apkType=1", "应用中心")),
+                PartitionItem(id: "act-albums", title: "应用集", subtitle: "酷友精选应用合集与专题推荐", systemImage: "square.stack.3d.down.right.fill", tint: .mint, action: .rawLink("/v6/album/list", "应用集")),
                 PartitionItem(id: "act-games", title: "游戏发现", subtitle: "高分独立游戏与热门新游榜", systemImage: "gamecontroller.fill", tint: .indigo, action: .rawLink("/v6/apk/index?apkType=2", "游戏中心"))
             ]
         ),
@@ -4436,7 +4454,8 @@ public struct PartitionHubView: View {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { idx, row in
                             HomeRowRenderer(row: row)
                                 .onAppear {
-                                    if idx >= rows.count - 4 {
+                                    ImagePipeline.shared.preheatRows(rows, from: idx)
+                                    if idx >= rows.count - 8 {
                                         Task { await loadMoreChannel(channel) }
                                     }
                                 }

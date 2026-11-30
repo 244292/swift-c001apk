@@ -15,9 +15,7 @@ public struct HomeView: View {
     public init() {}
 
     public var body: some View {
-        let visibleBuiltins = appState.settings.homeTabConfig.visibleTabs
-        let visibleServer = appState.settings.homeTabConfig.visibleServerTabs
-        let displayTabs: [HomeDisplayTab] = visibleBuiltins.map { .builtin($0) } + visibleServer.map { .server($0) }
+        let displayTabs: [HomeDisplayTab] = appState.settings.homeTabConfig.visibleDisplayTabs
         let activeDisplayTab = displayTabs.contains(selectedDisplayTab) ? selectedDisplayTab : .builtin(.feed)
 
         ScrollViewReader { proxy in
@@ -169,7 +167,7 @@ public struct HomeView: View {
                         selectedDisplayTab = matched
                         scrolledDisplayTab = matched
                     }
-                } else if visibleBuiltins.contains(appState.homeSelectedTab) {
+                } else if appState.settings.homeTabConfig.visibleTabs.contains(appState.homeSelectedTab) {
                     let target: HomeDisplayTab = .builtin(appState.homeSelectedTab)
                     if selectedDisplayTab != target {
                         selectedDisplayTab = target
@@ -233,22 +231,7 @@ public struct HomeView: View {
     }
 
     private func preheatUpcomingMedia(in rows: [HomeFeedRow], from index: Int) {
-        let upper = min(rows.count, index + 6)
-        guard index + 1 < upper else { return }
-        var avatarURLs: [String] = []
-        var mediaURLs: [String] = []
-        for row in rows[(index + 1)..<upper] {
-            if case let .feed(feed) = row {
-                if !feed.avatar.isEmpty { avatarURLs.append(feed.avatar) }
-                if let firstThumb = feed.mediaItems.first?.thumbnailUrl, !firstThumb.isEmpty {
-                    mediaURLs.append(firstThumb)
-                }
-            }
-        }
-        Task {
-            await ImagePipeline.shared.preheat(urls: avatarURLs, maxPixelSize: 240)
-            await ImagePipeline.shared.preheat(urls: mediaURLs, maxPixelSize: 960)
-        }
+        ImagePipeline.shared.preheatRows(rows, from: index)
     }
 
     private func subCategoryStrip(categories: [HomeSection], for tab: HomeTabType) -> some View {
@@ -318,7 +301,7 @@ public struct HomeView: View {
                             HomeRowRenderer(row: row)
                                 .onAppear {
                                     preheatUpcomingMedia(in: rows, from: index)
-                                    if index >= rows.count - 4 {
+                                    if index >= rows.count - 8 {
                                         Task { await viewModel.loadMore(tab: tab, appState: appState) }
                                     }
                                 }
@@ -382,7 +365,7 @@ public struct HomeView: View {
                             HomeRowRenderer(row: row)
                                 .onAppear {
                                     preheatUpcomingMedia(in: rows, from: index)
-                                    if index >= rows.count - 4 {
+                                    if index >= rows.count - 8 {
                                         Task { await viewModel.loadMoreServerTab(tab, appState: appState) }
                                     }
                                 }
@@ -419,9 +402,8 @@ public struct HomeView: View {
 struct HomeTabsEditorSheet: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
-    @State private var draftOrder: [HomeTabType] = []
+    @State private var draftDisplayTabs: [HomeDisplayTab] = []
     @State private var draftHidden: Set<HomeTabType> = []
-    @State private var draftServerTabs: [ServerHomeTab] = []
     @State private var draftHiddenServerIDs: Set<String> = []
     @State private var isFetchingServerTabs = false
 
@@ -429,37 +411,30 @@ struct HomeTabsEditorSheet: View {
         NavigationStack {
             List {
                 Section {
-                    ForEach(draftOrder) { tab in
-                        HStack {
-                            Image(systemName: tab == .feed ? "checkmark.circle.fill" : (draftHidden.contains(tab) ? "circle" : "checkmark.circle.fill"))
-                                .foregroundStyle(tab == .feed || !draftHidden.contains(tab) ? Color.accentColor : Color.secondary)
-                                .onTapGesture {
-                                    guard tab != .feed else { return }
-                                    if draftHidden.contains(tab) {
-                                        draftHidden.remove(tab)
-                                    } else {
-                                        draftHidden.insert(tab)
+                    ForEach(draftDisplayTabs) { dTab in
+                        switch dTab {
+                        case let .builtin(tab):
+                            HStack {
+                                Image(systemName: tab == .feed ? "checkmark.circle.fill" : (draftHidden.contains(tab) ? "circle" : "checkmark.circle.fill"))
+                                    .foregroundStyle(tab == .feed || !draftHidden.contains(tab) ? Color.accentColor : Color.secondary)
+                                    .onTapGesture {
+                                        guard tab != .feed else { return }
+                                        if draftHidden.contains(tab) {
+                                            draftHidden.remove(tab)
+                                        } else {
+                                            draftHidden.insert(tab)
+                                        }
                                     }
+                                Text(tab.label)
+                                Spacer()
+                                if tab == .feed {
+                                    Text("固定显示")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
                                 }
-                            Text(tab.label)
-                            Spacer()
-                            if tab == .feed {
-                                Text("固定显示")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
                             }
-                        }
-                    }
-                    .onMove { indices, newOffset in
-                        draftOrder.move(fromOffsets: indices, toOffset: newOffset)
-                    }
-                } header: {
-                    Text("勾选显示分类，拖动右侧手柄调整顺序")
-                }
-
-                if !draftServerTabs.isEmpty {
-                    Section {
-                        ForEach(draftServerTabs) { sTab in
+                            .deleteDisabled(true)
+                        case let .server(sTab):
                             let isVisible = !draftHiddenServerIDs.contains(sTab.id)
                             HStack {
                                 Image(systemName: isVisible ? "checkmark.circle.fill" : "circle")
@@ -478,17 +453,21 @@ struct HomeTabsEditorSheet: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
-                        .onMove { indices, newOffset in
-                            draftServerTabs.move(fromOffsets: indices, toOffset: newOffset)
-                        }
-                        .onDelete { indices in
-                            let removedIDs = indices.map { draftServerTabs[$0].id }
-                            draftServerTabs.remove(atOffsets: indices)
-                            for id in removedIDs { draftHiddenServerIDs.remove(id) }
-                        }
-                    } header: {
-                        Text("服务端获取的分类（可勾选显示与拖动排序）")
                     }
+                    .onMove { indices, newOffset in
+                        draftDisplayTabs.move(fromOffsets: indices, toOffset: newOffset)
+                    }
+                    .onDelete { indices in
+                        for idx in indices.sorted(by: >) {
+                            guard idx < draftDisplayTabs.count else { continue }
+                            if case let .server(sTab) = draftDisplayTabs[idx] {
+                                draftDisplayTabs.remove(at: idx)
+                                draftHiddenServerIDs.remove(sTab.id)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("勾选显示分类，拖动右侧手柄调整顺序（支持本机与服务端分类混合排序）")
                 }
 
                 Section {
@@ -507,9 +486,8 @@ struct HomeTabsEditorSheet: View {
 
                     Button("恢复默认顺序") {
                         let def = HomeTabConfiguration()
-                        draftOrder = def.order
+                        draftDisplayTabs = def.allDisplayTabs
                         draftHidden = def.hidden
-                        draftServerTabs = []
                         draftHiddenServerIDs = []
                     }
                 }
@@ -523,11 +501,25 @@ struct HomeTabsEditorSheet: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") {
+                        var newBuiltinOrder: [HomeTabType] = []
+                        var newServerTabs: [ServerHomeTab] = []
+                        var newMixedIDs: [String] = []
+                        var seenMixed = Set<String>()
+                        for dTab in draftDisplayTabs where seenMixed.insert(dTab.id).inserted {
+                            newMixedIDs.append(dTab.id)
+                            switch dTab {
+                            case let .builtin(b):
+                                newBuiltinOrder.append(b)
+                            case let .server(s):
+                                newServerTabs.append(s)
+                            }
+                        }
                         appState.settings.homeTabConfig = HomeTabConfiguration(
-                            order: draftOrder,
+                            order: newBuiltinOrder,
                             hidden: draftHidden,
-                            serverTabs: draftServerTabs,
+                            serverTabs: newServerTabs,
                             hiddenServerTabIDs: draftHiddenServerIDs,
+                            mixedOrderIDs: newMixedIDs,
                             didAutoFetchServerTabs: appState.settings.homeTabConfig.didAutoFetchServerTabs
                         )
                         dismiss()
@@ -536,24 +528,47 @@ struct HomeTabsEditorSheet: View {
                 }
             }
             .onAppear {
-                draftOrder = appState.settings.homeTabConfig.order
+                draftDisplayTabs = appState.settings.homeTabConfig.allDisplayTabs
                 draftHidden = appState.settings.homeTabConfig.hidden
-                draftServerTabs = appState.settings.homeTabConfig.serverTabs
                 draftHiddenServerIDs = appState.settings.homeTabConfig.hiddenServerTabIDs
             }
         }
     }
+
     private func fetchServerTabs() async {
         isFetchingServerTabs = true
         defer { isFetchingServerTabs = false }
         do {
             let fetched = try await API.homeTabChannels()
+            var currentServerTabs = draftDisplayTabs.compactMap { item -> ServerHomeTab? in
+                if case let .server(s) = item { return s }
+                return nil
+            }
             let result = HomeTabConfiguration.mergeServerTabs(
                 fetched,
-                into: &draftServerTabs,
+                into: &currentServerTabs,
                 hiddenIDs: &draftHiddenServerIDs,
                 defaultHidden: false
             )
+            // Rebuild draftDisplayTabs preserving existing order and appending newly added server tabs
+            var updatedDraft: [HomeDisplayTab] = []
+            let updatedServerMap = Dictionary(uniqueKeysWithValues: currentServerTabs.map { ($0.id, $0) })
+            var seenServerIDs = Set<String>()
+            for item in draftDisplayTabs {
+                switch item {
+                case .builtin:
+                    updatedDraft.append(item)
+                case let .server(s):
+                    if let updated = updatedServerMap[s.id], seenServerIDs.insert(updated.id).inserted {
+                        updatedDraft.append(.server(updated))
+                    }
+                }
+            }
+            for s in currentServerTabs where seenServerIDs.insert(s.id).inserted {
+                updatedDraft.append(.server(s))
+            }
+            draftDisplayTabs = updatedDraft
+
             if result.addedCount > 0 && result.updatedCount > 0 {
                 appState.showToast("已新增 \(result.addedCount) 个、更新 \(result.updatedCount) 个服务端分类")
             } else if result.addedCount > 0 {

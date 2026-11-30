@@ -317,8 +317,10 @@ public struct UserDetailView: View {
             geo.contentOffset.y + geo.contentInsets.top
         } action: { _, newOffset in
             guard item == tab else { return }
-            scrollOffsetByTab[item] = newOffset
-            if abs(newOffset - scrollOffset) > 0.5 || (newOffset <= 0 && scrollOffset > 0) {
+            if abs(newOffset - (scrollOffsetByTab[item] ?? 0)) > 12 {
+                scrollOffsetByTab[item] = newOffset
+            }
+            if abs(newOffset - scrollOffset) > 4 || (newOffset <= 0 && scrollOffset > 0) {
                 scrollOffset = newOffset
             }
         }
@@ -684,7 +686,7 @@ public struct UserDetailView: View {
                 ForEach(Array(userCollections.enumerated()), id: \.element.id) { idx, col in
                     CollectionRowView(item: col)
                         .onAppear {
-                            if idx >= userCollections.count - 4 { Task { await loadMore(for: .collections) } }
+                            if idx >= userCollections.count - 8 { Task { await loadMore(for: .collections) } }
                         }
                 }
             case .following:
@@ -716,14 +718,14 @@ public struct UserDetailView: View {
                         showBothOriginBadges: alsoLocal
                     )
                     .onAppear {
-                        if idx >= following.count - 4 { Task { await loadMore(for: .following) } }
+                        if idx >= following.count - 8 { Task { await loadMore(for: .following) } }
                     }
                 }
             case .fans:
                 ForEach(Array(followers.enumerated()), id: \.element.id) { idx, user in
                     UserRowView(user: user)
                         .onAppear {
-                            if idx >= followers.count - 4 { Task { await loadMore(for: .fans) } }
+                            if idx >= followers.count - 8 { Task { await loadMore(for: .fans) } }
                         }
                 }
             }
@@ -868,7 +870,8 @@ public struct UserDetailView: View {
         ForEach(Array(items.enumerated()), id: \.element.id) { idx, row in
             HomeRowRenderer(row: row)
                 .onAppear {
-                    if idx >= items.count - 4 { Task { await loadMore(for: activeTab) } }
+                    ImagePipeline.shared.preheatRows(items, from: idx)
+                    if idx >= items.count - 8 { Task { await loadMore(for: activeTab) } }
                 }
         }
     }

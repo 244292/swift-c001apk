@@ -15,8 +15,11 @@ struct C001APKApp: App {
                 .tint(appState.settings.accentColor)
                 .preferredColorScheme(appState.settings.appearanceMode.colorScheme)
                 .task {
+                    URLCache.shared.memoryCapacity = 16 * 1024 * 1024
+                    URLCache.shared.diskCapacity = 48 * 1024 * 1024
                     await appState.bootstrap()
                     appState.checkClipboardForCoolapkLink()
+                    await ImagePipeline.shared.pruneDiskCacheIfNeeded()
                 }
                 .onOpenURL { url in
                     appState.handleIncomingOpenURL(url)

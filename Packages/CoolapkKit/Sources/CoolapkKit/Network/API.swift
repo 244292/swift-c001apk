@@ -264,6 +264,9 @@ public enum API: Sendable {
         if lower == "/user/dyhsubscribe" || lower == "/v6/user/dyhsubscribe" || lower == "#/user/dyhsubscribe" {
             return try await dyhSubscribe(page: page)
         }
+        if lower == "/album/list" || lower == "/v6/album/list" || lower == "#/album/list" {
+            return try await albumList(page: page)
+        }
         if let topicLink = FeedLink.resolve(trimmed), case let .topic(tag) = topicLink {
             return try await topicFeeds(tag: tag, page: page)
         }
@@ -2229,6 +2232,11 @@ public enum API: Sendable {
     public static func collectionDetail(id: String) async throws -> CollectionItem {
         let json = try await client.get("/v6/collection/detail", ["id": id])
         return CollectionItem(json: json.data)
+    }
+
+    public static func albumList(page: Int = 1) async throws -> [HomeFeedRow] {
+        let json = try await client.get("/v6/album/list", ["page": String(page)])
+        return rows(from: json.data.array)
     }
 
     public static func albumDetail(id: String) async throws -> (album: AlbumItem, apps: [AppItem]) {
