@@ -2138,26 +2138,7 @@ public struct CollectionDetailView: View {
         if isLocalOnlyRoute {
             return Self.defaultFallbackTabs
         }
-        let baseCloudTabs = serverTabs.isEmpty ? Self.defaultFallbackTabs : serverTabs
-        let localSnapshotEntries = localOnlyEntries
-        guard !localSnapshotEntries.isEmpty else {
-            return baseCloudTabs
-        }
-        var combined = baseCloudTabs
-        var seenIDs = Set(combined.map(\.id))
-        for f in CollectionFilterTab.allCases where f != .all {
-            let hasLocalMatch = localSnapshotEntries.contains { entry in
-                if let snap = entry.feed { return f.matches(snap) }
-                return f == .feed
-            }
-            if hasLocalMatch {
-                let localTabID = "local-tab-\(f.rawValue)"
-                if seenIDs.insert(localTabID).inserted {
-                    combined.append(CollectionDynamicTab(id: localTabID, title: f.rawValue, url: nil, fallbackFilter: f))
-                }
-            }
-        }
-        return combined
+        return serverTabs.isEmpty ? Self.defaultFallbackTabs : serverTabs
     }
 
     private var selectedTabItem: CollectionDynamicTab {
@@ -2210,19 +2191,11 @@ public struct CollectionDetailView: View {
     }
 
     private var matchingLocalEntries: [LocalFavoriteEntry] {
-        let targetNorm = HistoryAndFavStore.normalizedFolderTitle(effectiveTitle)
+        guard isLocalOnlyRoute else { return [] }
         let localFolderID = matchedLocalFolder?.id
         return appState.historyAndFav.favorites.filter { entry in
             guard !entry.resolvedIsCloudSynced else { return false }
             if let localFolderID, entry.resolvedCollectionID == localFolderID {
-                return true
-            }
-            if !isLocalOnlyRoute && entry.resolvedCollectionID == collectionID {
-                return true
-            }
-            if !targetNorm.isEmpty,
-               let folder = appState.historyAndFav.folders.first(where: { $0.id == entry.resolvedCollectionID }),
-               HistoryAndFavStore.normalizedFolderTitle(folder.title) == targetNorm {
                 return true
             }
             return false
@@ -2614,12 +2587,13 @@ public struct CollectionDetailView: View {
     }
 
     private static func stripCategoryBars(from items: [HomeFeedRow]) -> [HomeFeedRow] {
-        items.filter { row in
+        var seenIDs = Set<String>()
+        return items.filter { row in
             switch row {
             case .linkBar, .linkList, .columnTabs, .sectionTitle:
                 return false
             default:
-                return true
+                return seenIDs.insert(row.id).inserted
             }
         }
     }

@@ -630,7 +630,7 @@ public struct UserDetailView: View {
         switch item {
         case .home:
             let cards = (profile ?? appState.cachedUserProfile(uid: uid))?.homeTabCards ?? []
-            return cards.isEmpty && (feedRowsByTab[.home] ?? []).isEmpty
+            return cards.isEmpty
         case .feeds, .replies, .htmlFeeds, .qa, .coolpic, .ratings, .goods, .ershou, .likes:
             return (feedRowsByTab[item] ?? []).isEmpty
         case .collections: return userCollections.isEmpty
@@ -830,35 +830,6 @@ public struct UserDetailView: View {
                     FeedRowView(feed: feed)
                 }
             }
-
-            let cardFeedIDs = Set(cards.flatMap { $0.feeds.map(\.id) })
-            let extraHomeRows = (feedRowsByTab[.home] ?? []).filter { !cardFeedIDs.contains($0.id) }
-            if !extraHomeRows.isEmpty {
-                HStack {
-                    Text("热门动态")
-                        .font(.headline)
-                    Spacer()
-                    Button {
-                        withAnimation(.snappy(duration: 0.22)) { tab = .feeds }
-                    } label: {
-                        HStack(spacing: 3) {
-                            Text("查看全部")
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 10, weight: .bold))
-                        }
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .glassEffect(.regular.interactive(), in: .capsule)
-                        .foregroundStyle(Color.accentColor)
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 4)
-
-                feedList(extraHomeRows, for: .home)
-            }
         }
     }
 
@@ -935,13 +906,12 @@ public struct UserDetailView: View {
             tabErrors[targetTab] = nil
             switch targetTab {
             case .home:
-                let fetched = try await API.userFeeds(uid: targetUID, page: 1)
-                guard !Task.isCancelled else { return }
-                withAnimation(.smooth(duration: 0.24)) {
-                    feedRowsByTab[.home] = fetched
-                    loadedTabs.insert(.home)
+                if profile == nil {
+                    await reloadProfileHeader(showPromptOnCaptcha: false)
                 }
-                hasMoreByTab[.home] = !fetched.isEmpty
+                guard !Task.isCancelled else { return }
+                loadedTabs.insert(.home)
+                hasMoreByTab[.home] = false
             case .ratings:
                 let fetched = try await API.userRatingFeeds(uid: targetUID, targetType: ratingTargetFilter, page: 1)
                 guard !Task.isCancelled else { return }
@@ -1048,12 +1018,7 @@ public struct UserDetailView: View {
         do {
             switch targetTab {
             case .home:
-                let fetched = try await API.userFeeds(uid: targetUID, page: next)
-                let current = feedRowsByTab[.home] ?? []
-                var seen = Set(current.map(\.id))
-                let unique = fetched.filter { seen.insert($0.id).inserted }
-                feedRowsByTab[.home] = current + unique
-                hasMoreByTab[.home] = !unique.isEmpty
+                hasMoreByTab[.home] = false
             case .ratings:
                 let fetched = try await API.userRatingFeeds(uid: targetUID, targetType: ratingTargetFilter, page: next)
                 let current = feedRowsByTab[targetTab] ?? []
