@@ -13,7 +13,7 @@ public struct FollowView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 0) {
                     ForEach(FollowSegment.allCases) { seg in
-                        segmentContent(for: seg)
+                        FollowSegmentPageView(viewModel: viewModel, seg: seg)
                             .containerRelativeFrame(.horizontal)
                             .frame(maxHeight: .infinity)
                             .id(seg)
@@ -76,9 +76,25 @@ public struct FollowView: View {
             }
         )
     }
+}
 
-    @ViewBuilder
-    private func segmentContent(for seg: FollowSegment) -> some View {
+public struct FollowSegmentPageView: View {
+    @Environment(AppState.self) private var appState
+    let viewModel: FollowViewModel
+    let seg: FollowSegment
+    var onScrollDelta: ((CGFloat, CGFloat) -> Void)? = nil
+
+    public init(
+        viewModel: FollowViewModel,
+        seg: FollowSegment,
+        onScrollDelta: ((CGFloat, CGFloat) -> Void)? = nil
+    ) {
+        self.viewModel = viewModel
+        self.seg = seg
+        self.onScrollDelta = onScrollDelta
+    }
+
+    public var body: some View {
         let segRows = viewModel.rowsBySegment[seg] ?? []
         let segLoading = viewModel.loadingSegments.contains(seg)
         let segHasLoaded = viewModel.loadedSegments.contains(seg)
@@ -135,7 +151,8 @@ public struct FollowView: View {
                         ForEach(Array(segRows.enumerated()), id: \.element.id) { index, row in
                             HomeRowRenderer(row: row)
                                 .onAppear {
-                                    if index >= segRows.count - 4 {
+                                    ImagePipeline.shared.preheatRows(segRows, from: index)
+                                    if index >= segRows.count - 8 {
                                         Task { await viewModel.loadMore(segment: seg, appState: appState) }
                                     }
                                 }
@@ -149,6 +166,11 @@ public struct FollowView: View {
                     .padding(.top, 2)
                     .padding(.bottom, 16)
                 }
+            }
+            .onScrollGeometryChange(for: CGFloat.self) { geo in
+                geo.contentOffset.y + geo.contentInsets.top
+            } action: { oldOffset, newOffset in
+                onScrollDelta?(oldOffset, newOffset)
             }
             .refreshable {
                 await viewModel.loadInitial(segment: seg, appState: appState, force: true)

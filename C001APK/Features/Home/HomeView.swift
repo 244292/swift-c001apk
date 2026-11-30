@@ -6,6 +6,7 @@ public struct HomeView: View {
     @Environment(\.zoomNamespace) private var zoomNamespace
     @Namespace private var fallbackNamespace
     @State private var viewModel = HomeFeedViewModel()
+    @State private var followViewModel = FollowViewModel()
     @State private var selectedDisplayTab: HomeDisplayTab = .builtin(.feed)
     @State private var scrolledDisplayTab: HomeDisplayTab? = .builtin(.feed)
     @State private var showTabEditor = false
@@ -44,9 +45,12 @@ public struct HomeView: View {
             .safeAreaBar(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
                     floatingCategoryStrip(displayTabs: displayTabs, activeTab: activeDisplayTab, proxy: proxy)
-                    if case let .builtin(builtinTab) = activeDisplayTab,
-                       let subCategories = viewModel.subCategoriesByTab[builtinTab], !subCategories.isEmpty {
-                        subCategoryStrip(categories: subCategories, for: builtinTab)
+                    if case let .builtin(builtinTab) = activeDisplayTab {
+                        if builtinTab == .follow {
+                            followSegmentStrip(proxy: proxy)
+                        } else if let subCategories = viewModel.subCategoriesByTab[builtinTab], !subCategories.isEmpty {
+                            subCategoryStrip(categories: subCategories, for: builtinTab)
+                        }
                     }
                 }
             }
@@ -193,11 +197,15 @@ public struct HomeView: View {
                     appState.settings.homeTabConfig = config
                 }
             }
-            .task(id: "\(appState.isSessionBootstrapped)|\(appState.settings.onboardingCompleted)|\(appState.sessionVersion)|\(activeDisplayTab.id)") {
+            .task(id: "\(appState.isSessionBootstrapped)|\(appState.settings.onboardingCompleted)|\(appState.sessionVersion)|\(appState.settings.enableCloudFollowLoad)|\(activeDisplayTab.id)|\(followViewModel.segment.rawValue)") {
                 guard appState.isSessionBootstrapped, appState.settings.onboardingCompleted else { return }
                 switch activeDisplayTab {
                 case let .builtin(tab):
-                    await viewModel.loadInitial(tab: tab, appState: appState)
+                    if tab == .follow {
+                        await followViewModel.loadInitial(segment: followViewModel.segment, appState: appState)
+                    } else {
+                        await viewModel.loadInitial(tab: tab, appState: appState)
+                    }
                 case let .server(sTab):
                     await viewModel.loadInitialServerTab(sTab, appState: appState)
                 }
@@ -207,7 +215,11 @@ public struct HomeView: View {
                 Task {
                     switch activeDisplayTab {
                     case let .builtin(tab):
-                        await viewModel.loadInitial(tab: tab, appState: appState, force: true)
+                        if tab == .follow {
+                            await followViewModel.loadInitial(segment: followViewModel.segment, appState: appState, force: true)
+                        } else {
+                            await viewModel.loadInitial(tab: tab, appState: appState, force: true)
+                        }
                     case let .server(sTab):
                         await viewModel.loadInitialServerTab(sTab, appState: appState, force: true)
                     }
@@ -215,13 +227,21 @@ public struct HomeView: View {
             }
             .onChange(of: appState.homeDoubleTapTrigger) { _, _ in
                 withAnimation(.snappy) {
-                    proxy.scrollTo("home-top-\(activeDisplayTab.id)", anchor: .top)
+                    if case .builtin(.follow) = activeDisplayTab {
+                        proxy.scrollTo("follow-top-\(followViewModel.segment.rawValue)", anchor: .top)
+                    } else {
+                        proxy.scrollTo("home-top-\(activeDisplayTab.id)", anchor: .top)
+                    }
                     fabState.isCollapsed = false
                 }
                 Task {
                     switch activeDisplayTab {
                     case let .builtin(tab):
-                        await viewModel.loadInitial(tab: tab, appState: appState, force: true)
+                        if tab == .follow {
+                            await followViewModel.loadInitial(segment: followViewModel.segment, appState: appState, force: true)
+                        } else {
+                            await viewModel.loadInitial(tab: tab, appState: appState, force: true)
+                        }
                     case let .server(sTab):
                         await viewModel.loadInitialServerTab(sTab, appState: appState, force: true)
                     }
@@ -232,6 +252,23 @@ public struct HomeView: View {
 
     private func preheatUpcomingMedia(in rows: [HomeFeedRow], from index: Int) {
         ImagePipeline.shared.preheatRows(rows, from: index)
+    }
+
+    private func followSegmentStrip(proxy: ScrollViewProxy) -> some View {
+        FloatingTabStrip(
+            items: FollowSegment.allCases,
+            selection: followViewModel.segment,
+            titleProvider: { $0.rawValue },
+            onSelect: { seg in
+                followViewModel.segment = seg
+            },
+            onReselect: { seg in
+                withAnimation(.snappy) {
+                    proxy.scrollTo("follow-top-\(seg.rawValue)", anchor: .top)
+                    fabState.isCollapsed = false
+                }
+            }
+        )
     }
 
     private func subCategoryStrip(categories: [HomeSection], for tab: HomeTabType) -> some View {
@@ -272,6 +309,19 @@ public struct HomeView: View {
 
     @ViewBuilder
     private func tabContent(for tab: HomeTabType) -> some View {
+        if tab == .follow {
+            FollowSegmentPageView(viewModel: followViewModel, seg: followViewModel.segment) { oldOffset, newOffset in
+                guard HomeDisplayTab.builtin(.follow) == selectedDisplayTab else { return }
+                let delta = newOffset - oldOffset
+                if newOffset <= 12 {
+                    if fabState.isCollapsed { fabState.isCollapsed = false }
+                } else if delta > 8 && newOffset > 40 {
+                    if !fabState.isCollapsed { fabState.isCollapsed = true }
+                } else if delta < -8 {
+                    if fabState.isCollapsed { fabState.isCollapsed = false }
+                }
+            }
+        } else {
         let rows = viewModel.rowsByTab[tab] ?? []
         let isLoading = viewModel.loadingTabs.contains(tab)
         let hasLoaded = viewModel.loadedTabs.contains(tab)
@@ -332,6 +382,7 @@ public struct HomeView: View {
                 await viewModel.loadInitial(tab: tab, appState: appState, force: true)
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
+        }
         }
     }
     @ViewBuilder
