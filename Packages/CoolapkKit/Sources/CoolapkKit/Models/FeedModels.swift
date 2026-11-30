@@ -1547,7 +1547,7 @@ public struct FeedItem: Identifiable, Hashable, Sendable, Codable {
         case "dyh", "dyhArticle": kind = .dyh
         case "ershou": kind = .ershou
         case "rating", "ratingFeed", "feed_rating", "nodeRating": kind = .rating
-        case "feed": kind = isArticle ? .feedArticle : (parsedRatingInfo != nil ? .rating : (isSecondHandPost ? .ershou : .feed))
+        case "feed", "feed_reply", "reply", "comment", "apkcomment", "apkComment": kind = isArticle ? .feedArticle : (parsedRatingInfo != nil ? .rating : (isSecondHandPost ? .ershou : .feed))
         default: kind = !questionID.isEmpty ? .answer : (parsedRatingInfo != nil ? .rating : (isSecondHandPost ? .ershou : (parsedType.isEmpty ? .feed : .unknown)))
         }
 

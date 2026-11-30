@@ -6,6 +6,7 @@ public enum FollowSegment: String, CaseIterable, Identifiable, Sendable {
     case all = "全部"
     case users = "关注用户"
     case topics = "话题"
+    case forums = "论坛"
     case products = "数码"
     case apps = "应用"
     case dyh = "看看号"
@@ -18,7 +19,7 @@ public enum FollowSegment: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .all, .users, .local:
             return false
-        case .topics, .products, .apps, .dyh, .collections:
+        case .topics, .forums, .products, .apps, .dyh, .collections:
             return true
         }
     }
@@ -220,6 +221,20 @@ public final class FollowViewModel {
                     return copy
                 }
                 loaded = apps.map { .app($0) }
+
+            case .forums:
+                guard appState.settings.enableCloudFollowLoad, appState.accounts.isLoggedIn else {
+                    if !append { rowsBySegment[targetSegment] = [] }
+                    hasMoreBySegment[targetSegment] = false
+                    return
+                }
+                let forums = try await API.followedForums(uid: appState.accounts.activeUID, page: page).map { item -> TopicItem in
+                    var copy = item
+                    copy.isFollowed = true
+                    appState.cacheTopicDetail(copy)
+                    return copy
+                }
+                loaded = forums.map { .topic($0) }
 
             case .dyh:
                 guard appState.settings.enableCloudFollowLoad, appState.accounts.isLoggedIn else {

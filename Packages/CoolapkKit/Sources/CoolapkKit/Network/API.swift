@@ -1709,11 +1709,23 @@ public enum API: Sendable {
             let json = try await client.get("/v6/user/profile", ["uid": cleanUID])
             var parsed = UserProfile(json: json.data)
             if !parsed.id.isEmpty || !parsed.username.isEmpty {
-                if parsed.homeTabCards.isEmpty,
+                if parsed.homeTabCards.isEmpty || !parsed.homeTabCards.contains(where: { !$0.feeds.isEmpty }),
                    let spaceJSON = try? await client.get("/v6/user/space", ["uid": cleanUID], clearProofOnCaptcha: false) {
                     let spaceProfile = UserProfile(json: spaceJSON.data)
-                    if !spaceProfile.homeTabCards.isEmpty {
+                    if parsed.homeTabCards.isEmpty && !spaceProfile.homeTabCards.isEmpty {
                         parsed.homeTabCards = spaceProfile.homeTabCards
+                    } else if !spaceProfile.homeTabCards.isEmpty {
+                        let existingIDs = Set(parsed.homeTabCards.map(\.title))
+                        let extraCards = spaceProfile.homeTabCards.filter { !existingIDs.contains($0.title) || !$0.feeds.isEmpty }
+                        for card in extraCards {
+                            if let idx = parsed.homeTabCards.firstIndex(where: { $0.title == card.title }) {
+                                if parsed.homeTabCards[idx].feeds.isEmpty && !card.feeds.isEmpty {
+                                    parsed.homeTabCards[idx] = card
+                                }
+                            } else {
+                                parsed.homeTabCards.append(card)
+                            }
+                        }
                     }
                     if parsed.astro.isEmpty { parsed.astro = spaceProfile.astro }
                     if parsed.ipLocation.isEmpty { parsed.ipLocation = spaceProfile.ipLocation }
@@ -2713,8 +2725,26 @@ public enum API: Sendable {
 
     public static func userReplies(uid: String, received: Bool = false, page: Int) async throws -> [HomeFeedRow] {
         let path = received ? "/v6/user/replyToMeList" : "/v6/user/replyList"
-        let json = try await client.get(path, ["uid": uid, "page": String(page)])
-        return rows(from: json.data.array)
+        do {
+            let json = try await client.get(path, ["uid": uid, "page": String(page), "isIncludeTop": "1"])
+            return rows(from: json.data.array)
+        } catch {
+            if !received,
+               let fallback = try? await linkFeed(link: "#/user/replyList?uid=\(uid)", page: page),
+               !fallback.isEmpty {
+                return fallback
+            }
+            throw error
+        }
+    }
+
+    public static func followedForums(uid: String? = nil, page: Int = 1) async throws -> [TopicItem] {
+        var parameters = ["page": String(page), "firstItem": "", "lastItem": ""]
+        var target = uid ?? ""
+        if target.isEmpty { target = await client.sessionSnapshot().uid }
+        if !target.isEmpty { parameters["uid"] = target }
+        let json = try await client.get("/v6/user/forumFollowList", parameters)
+        return json.data.array.map { TopicItem(json: $0) }
     }
 
     public static func homeTabChannels() async throws -> [ServerHomeTab] {

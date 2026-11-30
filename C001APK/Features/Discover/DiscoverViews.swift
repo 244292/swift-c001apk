@@ -2038,6 +2038,8 @@ private enum CollectionFilterTab: String, CaseIterable, Identifiable, Hashable {
     case video = "视频"
     case comment = "评论"
     case rating = "点评"
+    case goods = "好物"
+    case ershou = "二手"
     case apk = "应用"
     case discovery = "发现"
     case coolpic = "酷图"
@@ -2073,6 +2075,10 @@ private enum CollectionFilterTab: String, CaseIterable, Identifiable, Hashable {
         case .rating:
             return feed.ratingInfo != nil || fType == "rating" || fType == "ratingfeed" || fType == "feed_rating"
                 || feed.feedTypeName.contains("点评") || feed.feedTypeName.contains("评分")
+        case .goods:
+            return fType == "goods" || fType == "feedgoods" || feed.feedTypeName.contains("好物")
+        case .ershou:
+            return feed.kind == .ershou || fType == "ershou" || !feed.xianyuURL.isEmpty || feed.feedTypeName.contains("二手")
         case .apk:
             return fType == "apk" || fType == "app"
                 || feed.extraURL.lowercased().contains("/apk/")
@@ -2089,6 +2095,8 @@ private enum CollectionFilterTab: String, CaseIterable, Identifiable, Hashable {
                 && !CollectionFilterTab.video.matches(feed)
                 && !CollectionFilterTab.comment.matches(feed)
                 && !CollectionFilterTab.rating.matches(feed)
+                && !CollectionFilterTab.goods.matches(feed)
+                && !CollectionFilterTab.ershou.matches(feed)
                 && !CollectionFilterTab.apk.matches(feed)
                 && !CollectionFilterTab.discovery.matches(feed)
                 && !CollectionFilterTab.coolpic.matches(feed)
@@ -2123,13 +2131,33 @@ public struct CollectionDetailView: View {
     @State private var scrollOffsetByTab: [String: CGFloat] = [:]
     @State private var selectedTabID: String = CollectionFilterTab.all.rawValue
     @State private var scrolledTabID: String? = CollectionFilterTab.all.rawValue
+    @State private var didResolveTabs = false
 
     private static let defaultFallbackTabs: [CollectionDynamicTab] = CollectionFilterTab.allCases.map {
         CollectionDynamicTab(id: $0.rawValue, title: $0.rawValue, url: nil, fallbackFilter: $0)
     }
 
     private var activeTabs: [CollectionDynamicTab] {
-        (!isLocalOnlyRoute && !serverTabs.isEmpty) ? serverTabs : Self.defaultFallbackTabs
+        if isLocalOnlyRoute {
+            let entries = matchingLocalEntries
+            var tabs: [CollectionDynamicTab] = [
+                CollectionDynamicTab(id: CollectionFilterTab.all.rawValue, title: "全部", url: nil, fallbackFilter: .all)
+            ]
+            for f in CollectionFilterTab.allCases where f != .all {
+                let hasAny = entries.contains { entry in
+                    if let snap = entry.feed { return f.matches(snap) }
+                    return f == .feed
+                }
+                if hasAny {
+                    tabs.append(CollectionDynamicTab(id: f.rawValue, title: f.rawValue, url: nil, fallbackFilter: f))
+                }
+            }
+            return tabs
+        }
+        if !serverTabs.isEmpty {
+            return serverTabs
+        }
+        return didResolveTabs ? [CollectionDynamicTab(id: CollectionFilterTab.all.rawValue, title: "全部", url: nil, fallbackFilter: .all)] : []
     }
 
     private var selectedTabItem: CollectionDynamicTab {
@@ -2249,6 +2277,11 @@ public struct CollectionDetailView: View {
         let topInsetHeight = (hasHeader ? headerHeight : 0) + max(stripHeight, 52)
 
         ScrollViewReader { proxy in
+            Group {
+            if !isLocalOnlyRoute && !didResolveTabs && serverTabs.isEmpty {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
             ZStack(alignment: .top) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 0) {
@@ -2476,6 +2509,8 @@ public struct CollectionDetailView: View {
                     )
                 }
             }
+            }
+            }
             .onChange(of: scrolledTabID) { _, next in
                 if let next, next != selectedTabID {
                     selectedTabID = next
@@ -2565,6 +2600,8 @@ public struct CollectionDetailView: View {
         if title.contains("评论") { return .comment }
         if title.contains("应用") || title.contains("游戏") { return .apk }
         if title.contains("发现") { return .discovery }
+        if title.contains("好物") { return .goods }
+        if title.contains("二手") { return .ershou }
         if title.contains("酷图") { return .coolpic }
         if title.contains("动态") { return .feed }
         return nil
@@ -2626,6 +2663,7 @@ public struct CollectionDetailView: View {
         defer {
             loadingTabs.remove(targetAllID)
             loadedTabs.insert(targetAllID)
+            didResolveTabs = true
         }
         pageByTab[targetAllID] = 1
         async let detailTask = try? API.collectionDetail(id: collectionID)

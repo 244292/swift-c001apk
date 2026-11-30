@@ -110,13 +110,26 @@ public struct UserProfile: Identifiable, Hashable, Sendable {
         deviceTitle = json.device_title.string.isEmpty ? json.user_device.string : json.device_title.string
 
         var parsedCards: [UserHomeSectionCard] = []
+        var topLevelHotFeeds: [FeedItem] = []
         for (idx, cardJSON) in json.homeTabCardRows.array.enumerated() {
             let tpl = cardJSON.entityTemplate.string
             if tpl == "configCard" || tpl == "fabCard" || tpl == "sponsorCard" { continue }
             let cardTitle = cardJSON.title.string
             let cardURL = cardJSON.url.string
-            let entities = cardJSON.entities.array
-            guard !entities.isEmpty else { continue }
+            let rawEntities = !cardJSON.entities.array.isEmpty
+                ? cardJSON.entities.array
+                : (!cardJSON.items.array.isEmpty ? cardJSON.items.array : cardJSON.list.array)
+            if rawEntities.isEmpty {
+                let cType = cardJSON.entityType.string.lowercased()
+                if cType == "feed" || !cardJSON.message.string.isEmpty {
+                    let f = FeedItem(json: cardJSON)
+                    if !f.id.isEmpty {
+                        topLevelHotFeeds.append(f)
+                    }
+                }
+                continue
+            }
+            let entities = rawEntities
             var cardUsers: [UserBrief] = []
             var cardLinks: [HomeIconLink] = []
             var cardFeeds: [FeedItem] = []
@@ -158,6 +171,16 @@ public struct UserProfile: Identifiable, Hashable, Sendable {
                     feeds: cardFeeds
                 ))
             }
+        }
+        if !topLevelHotFeeds.isEmpty {
+            parsedCards.append(UserHomeSectionCard(
+                id: "uhsec-hot-feeds",
+                title: "热门动态",
+                url: "",
+                users: [],
+                links: [],
+                feeds: topLevelHotFeeds
+            ))
         }
         homeTabCards = parsedCards
     }
