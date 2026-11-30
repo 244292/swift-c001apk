@@ -311,7 +311,7 @@ public enum FeedLink: Hashable, Sendable {
 
     public var isInAppCoolapkDestination: Bool {
         switch self {
-        case .feed, .topic, .user, .product, .app, .collection, .dyh, .question, .vote, .event:
+        case .feed, .topic, .user, .product, .app, .collection, .album, .dyh, .question, .vote, .event:
             return true
         case .page, .web:
             return false
