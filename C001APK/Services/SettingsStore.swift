@@ -294,10 +294,6 @@ public final class SettingsStore {
             }
             self.protocolParameters = initial
         }
-        let initialUA = self.protocolParameters.userAgent
-        Task {
-            await ImagePipeline.shared.updateUserAgent(initialUA)
-        }
 
         if let ts = defaults.object(forKey: "settings.szlmLastAcquiredAt") as? TimeInterval {
             self.szlmLastAcquiredAt = Date(timeIntervalSince1970: ts)
@@ -307,6 +303,10 @@ public final class SettingsStore {
         let attemptTimes = defaults.array(forKey: "settings.szlmAcquisitionAttempts") as? [TimeInterval] ?? []
         self.szlmAcquisitionAttempts = attemptTimes.map(Date.init(timeIntervalSince1970:))
         self.ignoreSzlmCooldown = defaults.bool(forKey: "settings.ignoreSzlmCooldown")
+        let initialUA = self.protocolParameters.userAgent
+        Task {
+            await ImagePipeline.shared.updateUserAgent(initialUA)
+        }
     }
 
     public func syncProtocolToClient() async {
