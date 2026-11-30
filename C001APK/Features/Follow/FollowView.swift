@@ -9,14 +9,22 @@ public struct FollowView: View {
     public init() {}
 
     public var body: some View {
+        let allSegs = FollowSegment.allCases
+        let activeSegIdx = allSegs.firstIndex(of: viewModel.segment) ?? 0
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 0) {
-                    ForEach(FollowSegment.allCases) { seg in
-                        FollowSegmentPageView(viewModel: viewModel, seg: seg)
-                            .containerRelativeFrame(.horizontal)
-                            .frame(maxHeight: .infinity)
-                            .id(seg)
+                    ForEach(Array(allSegs.enumerated()), id: \.element.id) { segIdx, seg in
+                        Group {
+                            if abs(segIdx - activeSegIdx) <= 1 {
+                                FollowSegmentPageView(viewModel: viewModel, seg: seg)
+                            } else {
+                                Color.clear
+                            }
+                        }
+                        .containerRelativeFrame(.horizontal)
+                        .frame(maxHeight: .infinity)
+                        .id(seg)
                     }
                 }
                 .scrollTargetLayout()

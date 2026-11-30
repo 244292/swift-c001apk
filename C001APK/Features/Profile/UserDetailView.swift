@@ -124,15 +124,23 @@ public struct UserDetailView: View {
     }
 
     public var body: some View {
+        let userTabs = visibleUserTabs
+        let activeUserTabIdx = userTabs.firstIndex(of: tab) ?? 0
         ScrollViewReader { proxy in
             ZStack(alignment: .top) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 0) {
-                        ForEach(visibleUserTabs) { item in
-                            tabScrollPage(for: item)
-                                .containerRelativeFrame(.horizontal)
-                                .frame(maxHeight: .infinity)
-                                .id(item)
+                        ForEach(Array(userTabs.enumerated()), id: \.element.id) { idx, item in
+                            Group {
+                                if abs(idx - activeUserTabIdx) <= 1 {
+                                    tabScrollPage(for: item)
+                                } else {
+                                    Color.clear
+                                }
+                            }
+                            .containerRelativeFrame(.horizontal)
+                            .frame(maxHeight: .infinity)
+                            .id(item)
                         }
                     }
                     .scrollTargetLayout()

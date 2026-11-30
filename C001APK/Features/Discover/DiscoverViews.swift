@@ -131,14 +131,21 @@ public struct TopicDetailView: View {
                     ProgressView()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
+                    let activeTopicIdx = activeTabs.firstIndex(where: { $0.id == activeTabID }) ?? 0
                     ZStack(alignment: .top) {
                         ScrollView(.horizontal, showsIndicators: false) {
                             LazyHStack(spacing: 0) {
-                                ForEach(activeTabs) { tabItem in
-                                    topicFeedScrollPage(for: tabItem)
-                                        .containerRelativeFrame(.horizontal)
-                                        .frame(maxHeight: .infinity)
-                                        .id(tabItem.id)
+                                ForEach(Array(activeTabs.enumerated()), id: \.element.id) { idx, tabItem in
+                                    Group {
+                                        if abs(idx - activeTopicIdx) <= 1 {
+                                            topicFeedScrollPage(for: tabItem)
+                                        } else {
+                                            Color.clear
+                                        }
+                                    }
+                                    .containerRelativeFrame(.horizontal)
+                                    .frame(maxHeight: .infinity)
+                                    .id(tabItem.id)
                                 }
                             }
                             .scrollTargetLayout()
@@ -755,14 +762,21 @@ public struct ProductDetailView: View {
                     ProgressView()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
+                    let activeProdIdx = activeChips.firstIndex(where: { $0.id == activeTabID }) ?? 0
                     ZStack(alignment: .top) {
                         ScrollView(.horizontal, showsIndicators: false) {
                             LazyHStack(spacing: 0) {
-                                ForEach(activeChips) { chip in
-                                    productFeedPage(for: chip)
-                                        .containerRelativeFrame(.horizontal)
-                                        .frame(maxHeight: .infinity)
-                                        .id(chip.id)
+                                ForEach(Array(activeChips.enumerated()), id: \.element.id) { idx, chip in
+                                    Group {
+                                        if abs(idx - activeProdIdx) <= 1 {
+                                            productFeedPage(for: chip)
+                                        } else {
+                                            Color.clear
+                                        }
+                                    }
+                                    .containerRelativeFrame(.horizontal)
+                                    .frame(maxHeight: .infinity)
+                                    .id(chip.id)
                                 }
                             }
                             .scrollTargetLayout()
@@ -2270,11 +2284,19 @@ public struct CollectionDetailView: View {
         let hasHeader = collection != nil || hasLocalFolder
         let topInsetHeight = (hasHeader ? headerHeight : 0) + max(stripHeight, 52)
 
+        let colTabs = activeTabs
+        let activeColIdx = colTabs.firstIndex(where: { $0.id == selectedTabID }) ?? 0
         ScrollViewReader { proxy in
             ZStack(alignment: .top) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 0) {
-                        ForEach(activeTabs) { tab in
+                        ForEach(Array(colTabs.enumerated()), id: \.element.id) { tabIdx, tab in
+                            if abs(tabIdx - activeColIdx) > 1 {
+                                Color.clear
+                                    .containerRelativeFrame(.horizontal)
+                                    .frame(maxHeight: .infinity)
+                                    .id(tab.id)
+                            } else {
                             let isAllTab = (tab.id == allTabID || tab.fallbackFilter == .all || tab.title == "全部")
                             let isDedicatedLocalTab = isLocalOnlyRoute
                             let tabHasServerRows = rowsByTab[tab.id] != nil
@@ -2406,6 +2428,7 @@ public struct CollectionDetailView: View {
                             .containerRelativeFrame(.horizontal)
                             .frame(maxHeight: .infinity)
                             .id(tab.id)
+                            }
                         }
                     }
                     .scrollTargetLayout()
@@ -4092,6 +4115,7 @@ public struct PartitionHubView: View {
     @State private var loadedChannels: Set<String> = []
     @State private var pageByChannel: [String: Int] = [:]
     @State private var hasMoreByChannel: [String: Bool] = [:]
+    @State private var recentChannelOrder: [String] = []
     @State private var myServerCards: [HomeFeedRow] = []
 
     public init() {}
@@ -4401,13 +4425,20 @@ public struct PartitionHubView: View {
     }
 
     private func discoverChannelsBody(proxy: ScrollViewProxy) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        let activeChIdx = discoverChannels.firstIndex(where: { $0.id == selectedChannelID }) ?? 0
+        return ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(spacing: 0) {
-                ForEach(discoverChannels) { ch in
-                    discoverChannelPage(for: ch)
-                        .containerRelativeFrame(.horizontal)
-                        .frame(maxHeight: .infinity)
-                        .id(ch.id)
+                ForEach(Array(discoverChannels.enumerated()), id: \.element.id) { idx, ch in
+                    Group {
+                        if abs(idx - activeChIdx) <= 1 {
+                            discoverChannelPage(for: ch)
+                        } else {
+                            Color.clear
+                        }
+                    }
+                    .containerRelativeFrame(.horizontal)
+                    .frame(maxHeight: .infinity)
+                    .id(ch.id)
                 }
             }
             .scrollTargetLayout()
@@ -4516,7 +4547,21 @@ public struct PartitionHubView: View {
         return result
     }
 
+    private func touchChannel(_ id: String) {
+        recentChannelOrder.removeAll { $0 == id }
+        recentChannelOrder.append(id)
+        while recentChannelOrder.count > 5 {
+            let evicted = recentChannelOrder.removeFirst()
+            guard evicted != id, evicted != selectedChannelID else { continue }
+            rowsByChannel.removeValue(forKey: evicted)
+            loadedChannels.remove(evicted)
+            pageByChannel.removeValue(forKey: evicted)
+            hasMoreByChannel.removeValue(forKey: evicted)
+        }
+    }
+
     private func loadChannel(_ channel: HomeSection, force: Bool) async {
+        touchChannel(channel.id)
         if !force && (loadedChannels.contains(channel.id) || loadingChannels.contains(channel.id)) { return }
         loadingChannels.insert(channel.id)
         defer { loadingChannels.remove(channel.id) }

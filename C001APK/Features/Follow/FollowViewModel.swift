@@ -50,6 +50,24 @@ public final class FollowViewModel {
     private var cachedFollowedUsers: [UserBrief] = []
     private var sessionMarker = -1
     private var cloudFollowMarker: Bool?
+    private var recentSegmentOrder: [FollowSegment] = []
+    private let maxCachedSegments = 5
+
+    private func touchSegment(_ seg: FollowSegment) {
+        recentSegmentOrder.removeAll { $0 == seg }
+        recentSegmentOrder.append(seg)
+        while recentSegmentOrder.count > maxCachedSegments {
+            let evicted = recentSegmentOrder.removeFirst()
+            guard evicted != seg else { continue }
+            activeTasks[evicted]?.cancel()
+            activeTasks.removeValue(forKey: evicted)
+            rowsBySegment.removeValue(forKey: evicted)
+            loadedSegments.remove(evicted)
+            pageBySegment.removeValue(forKey: evicted)
+            hasMoreBySegment.removeValue(forKey: evicted)
+            errorBySegment.removeValue(forKey: evicted)
+        }
+    }
 
     public init() {}
 
@@ -67,6 +85,7 @@ public final class FollowViewModel {
             hasMoreBySegment.removeAll()
             errorBySegment.removeAll()
             pageBySegment.removeAll()
+            recentSegmentOrder.removeAll()
             followedTopics = []
             selectedTopicTag = Self.allTopicsChipID
             followedProducts = []
@@ -78,6 +97,7 @@ public final class FollowViewModel {
 
     public func loadInitial(segment targetSegment: FollowSegment, appState: AppState, force: Bool = false) async {
         syncSessionIfNeeded(appState: appState)
+        touchSegment(targetSegment)
         if !force, let existing = rowsBySegment[targetSegment], !existing.isEmpty {
             return
         }

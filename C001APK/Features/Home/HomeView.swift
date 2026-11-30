@@ -18,17 +18,22 @@ public struct HomeView: View {
     public var body: some View {
         let displayTabs: [HomeDisplayTab] = appState.settings.homeTabConfig.visibleDisplayTabs
         let activeDisplayTab = displayTabs.contains(selectedDisplayTab) ? selectedDisplayTab : .builtin(.feed)
+        let activeDisplayIndex = displayTabs.firstIndex(of: activeDisplayTab) ?? 0
 
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 0) {
-                    ForEach(displayTabs) { dTab in
+                    ForEach(Array(displayTabs.enumerated()), id: \.element.id) { tabIdx, dTab in
                         Group {
-                            switch dTab {
-                            case let .builtin(tab):
-                                tabContent(for: tab)
-                            case let .server(sTab):
-                                serverTabContent(for: sTab)
+                            if abs(tabIdx - activeDisplayIndex) <= 1 {
+                                switch dTab {
+                                case let .builtin(tab):
+                                    tabContent(for: tab)
+                                case let .server(sTab):
+                                    serverTabContent(for: sTab)
+                                }
+                            } else {
+                                Color.clear
                             }
                         }
                         .containerRelativeFrame(.horizontal)

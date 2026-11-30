@@ -27,6 +27,37 @@ public final class HomeFeedViewModel {
     private var sessionMarker = -1
     private var dynamicURLByTab: [HomeTabType: String] = [:]
     private var didLoadDynamicTabs = false
+    private var recentBuiltinOrder: [HomeTabType] = []
+    private var recentServerOrder: [String] = []
+    private let maxCachedTabs = 5
+
+    private func touchBuiltinTab(_ tab: HomeTabType) {
+        recentBuiltinOrder.removeAll { $0 == tab }
+        recentBuiltinOrder.append(tab)
+        while recentBuiltinOrder.count > maxCachedTabs {
+            let evicted = recentBuiltinOrder.removeFirst()
+            guard evicted != tab else { continue }
+            rowsByTab.removeValue(forKey: evicted)
+            loadedTabs.remove(evicted)
+            pageByTab.removeValue(forKey: evicted)
+            hasMoreByTab.removeValue(forKey: evicted)
+            errorByTab.removeValue(forKey: evicted)
+        }
+    }
+
+    private func touchServerTab(_ id: String) {
+        recentServerOrder.removeAll { $0 == id }
+        recentServerOrder.append(id)
+        while recentServerOrder.count > maxCachedTabs {
+            let evicted = recentServerOrder.removeFirst()
+            guard evicted != id else { continue }
+            serverRowsByID.removeValue(forKey: evicted)
+            loadedServerTabIDs.remove(evicted)
+            pageByServerTabID.removeValue(forKey: evicted)
+            hasMoreByServerTabID.removeValue(forKey: evicted)
+            errorByServerTabID.removeValue(forKey: evicted)
+        }
+    }
 
     public init() {}
 
@@ -49,6 +80,8 @@ public final class HomeFeedViewModel {
             errorByServerTabID.removeAll()
             pageByServerTabID.removeAll()
             pageByTab.removeAll()
+            recentBuiltinOrder.removeAll()
+            recentServerOrder.removeAll()
         }
     }
 
@@ -61,6 +94,7 @@ public final class HomeFeedViewModel {
 
     public func loadInitial(tab: HomeTabType, appState: AppState, force: Bool = false) async {
         syncSessionIfNeeded(appState: appState)
+        touchBuiltinTab(tab)
         if !force, loadedTabs.contains(tab), let existing = rowsByTab[tab], !existing.isEmpty { return }
         guard !loadingTabs.contains(tab) else { return }
 
@@ -91,6 +125,7 @@ public final class HomeFeedViewModel {
 
     public func loadInitialServerTab(_ tab: ServerHomeTab, appState: AppState, force: Bool = false) async {
         syncSessionIfNeeded(appState: appState)
+        touchServerTab(tab.id)
         if !force && (loadedServerTabIDs.contains(tab.id) || loadingServerTabIDs.contains(tab.id)) {
             return
         }
