@@ -528,6 +528,8 @@ public struct FeedDetailView: View {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
                 }
+                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .applyZoomSource(id: "\(itemPrefix)-\(idx)", in: zoomNamespace, cornerRadius: 14)
                 .overlay {
                     NativeMediaContextMenuOverlay(
                         item: media,
@@ -537,8 +539,6 @@ public struct FeedDetailView: View {
                         onShareFile: { articleShareImageURL = $0 }
                     )
                 }
-                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .applyZoomSource(id: "\(itemPrefix)-\(idx)", in: zoomNamespace, cornerRadius: 14)
         }
     }
 
@@ -562,6 +562,8 @@ public struct FeedDetailView: View {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
                 }
+                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .applyZoomSource(id: "\(coverPrefix)-0", in: zoomNamespace, cornerRadius: 14)
                 .overlay {
                     NativeMediaContextMenuOverlay(
                         item: coverMedia,
@@ -571,8 +573,6 @@ public struct FeedDetailView: View {
                         onShareFile: { articleShareImageURL = $0 }
                     )
                 }
-                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .applyZoomSource(id: "\(coverPrefix)-0", in: zoomNamespace, cornerRadius: 14)
         }
 
         ForEach(feed.articleParts) { part in
@@ -607,6 +607,8 @@ public struct FeedDetailView: View {
                                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                                     .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
                             }
+                            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .applyZoomSource(id: "\(partPrefix)-0", in: zoomNamespace, cornerRadius: 14)
                             .overlay {
                                 NativeMediaContextMenuOverlay(
                                     item: partMedia,
@@ -616,8 +618,6 @@ public struct FeedDetailView: View {
                                     onShareFile: { articleShareImageURL = $0 }
                                 )
                             }
-                            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .applyZoomSource(id: "\(partPrefix)-0", in: zoomNamespace, cornerRadius: 14)
                         if !part.description.isEmpty {
                             Text(part.description)
                                 .font(.caption)

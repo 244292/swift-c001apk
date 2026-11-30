@@ -74,6 +74,7 @@ public struct MediaGridView: View {
                         .clipped()
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .applyZoomSource(id: sourceID, in: zoomNamespace, cornerRadius: 14)
                         .overlay {
                             NativeMediaContextMenuOverlay(
                                 item: item,
@@ -83,7 +84,6 @@ public struct MediaGridView: View {
                                 onShareFile: { shareFileURL = $0 }
                             )
                         }
-                        .applyZoomSource(id: sourceID, in: zoomNamespace, cornerRadius: 14)
 
                     badgeStack(for: item)
 
@@ -137,6 +137,7 @@ public struct MediaGridView: View {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
             }
+            .applyZoomSource(id: sourceID, in: zoomNamespace, cornerRadius: 14)
             .overlay {
                 NativeMediaContextMenuOverlay(
                     item: item,
@@ -146,7 +147,6 @@ public struct MediaGridView: View {
                     onShareFile: { shareFileURL = $0 }
                 )
             }
-            .applyZoomSource(id: sourceID, in: zoomNamespace, cornerRadius: 14)
 
             badgeStack(for: item, isLong: (ratio < 0.44))
         }
@@ -736,11 +736,12 @@ public struct PhotoStackCardView<MenuContent: View>: View {
                     ZStack {
                         RemoteImageView(
                             url: item.thumbnailUrl,
-                            maxPixelSize: 120,
+                            maxPixelSize: 80,
                             contentMode: .fill
                         )
                         .blur(radius: 14)
                         .opacity(0.45)
+                        .drawingGroup()
                         RemoteImageView(
                             url: item.sourceUrl,
                             maxPixelSize: 960,
@@ -2113,6 +2114,7 @@ public struct NativeMediaContextMenuOverlay: UIViewRepresentable {
             super.init(frame: frame)
             backingImageView.contentMode = .scaleAspectFill
             backingImageView.clipsToBounds = true
+            backingImageView.layer.cornerCurve = .continuous
             backingImageView.isHidden = true
             backingImageView.isUserInteractionEnabled = false
             addSubview(backingImageView)
@@ -2274,6 +2276,7 @@ public struct NativeMediaContextMenuOverlay: UIViewRepresentable {
             animator: (any UIContextMenuInteractionAnimating)?
         ) {
             let view = hostView
+            activePreviewController?.prepareForDismissal()
             activePreviewController = nil
             if let animator {
                 animator.addCompletion {

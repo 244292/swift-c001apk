@@ -61,7 +61,7 @@ public struct SwipeDeckView: View {
                     let stagePhase = clampedPhase(maxIndex: max(0, viewModel.cards.count - 1))
                     let baseSlot = Int(floor(stagePhase))
                     let lowSlot = max(0, baseSlot - 1)
-                    let highSlot = min(max(0, viewModel.cards.count - 1), baseSlot + 2)
+                    let highSlot = min(max(0, viewModel.cards.count - 1), baseSlot + 1)
                     let visibleSlots = !viewModel.cards.isEmpty && lowSlot <= highSlot ? Array(lowSlot...highSlot) : []
                     let mediaHitZone = CGRect(x: 12, y: 12, width: max(120, cardWidth - 24), height: max(120, mediaHeight - 12))
 
@@ -70,6 +70,7 @@ public struct SwipeDeckView: View {
                             let card = viewModel.cards[index]
                             SwipeFeedCardItemView(
                                 card: card,
+                                isFrontCard: index == baseSlot,
                                 cardWidth: cardWidth,
                                 cardHeight: cardHeight,
                                 mediaHeight: mediaHeight,
@@ -156,6 +157,7 @@ public struct SwipeDeckView: View {
                                     deckPhase = CGFloat(targetIndex)
                                 }
                                 viewModel.currentIndex = targetIndex
+                                preheatUpcomingCards(from: targetIndex)
                                 Task { await viewModel.loadMoreIfNeeded(appState: appState) }
                             }
                     )
@@ -212,6 +214,7 @@ public struct SwipeDeckView: View {
         .task(id: "\(appState.isSessionBootstrapped)|\(appState.settings.onboardingCompleted)|\(appState.sessionVersion)|\(viewModel.sourceMode.rawValue)") {
             guard appState.isSessionBootstrapped, appState.settings.onboardingCompleted else { return }
             await viewModel.reload(appState: appState, force: viewModel.cards.isEmpty)
+            preheatUpcomingCards(from: viewModel.currentIndex)
         }
         .onChange(of: viewModel.sourceMode) { _, _ in
             guard appState.isSessionBootstrapped, appState.settings.onboardingCompleted else { return }
@@ -239,7 +242,33 @@ public struct SwipeDeckView: View {
             deckPhase = CGFloat(target)
         }
         viewModel.currentIndex = target
+        preheatUpcomingCards(from: target)
         Task { await viewModel.loadMoreIfNeeded(appState: appState) }
+    }
+
+    private func preheatUpcomingCards(from index: Int) {
+        let start = index + 1
+        let end = min(viewModel.cards.count, index + 4)
+        guard start < end else { return }
+        var avatars: [String] = []
+        var covers: [String] = []
+        for card in viewModel.cards[start..<end] {
+            if !card.feed.avatar.isEmpty {
+                avatars.append(card.feed.avatar)
+            }
+            if let first = card.feed.mediaItems.first {
+                let target = first.thumbnailUrl.isEmpty ? first.sourceUrl : first.thumbnailUrl
+                if !target.isEmpty { covers.append(target) }
+            }
+        }
+        Task(priority: .background) {
+            if !avatars.isEmpty {
+                await ImagePipeline.shared.preheat(urls: avatars, maxPixelSize: 240)
+            }
+            if !covers.isEmpty {
+                await ImagePipeline.shared.preheat(urls: covers, maxPixelSize: 960)
+            }
+        }
     }
 
     private func openFeedDetail(_ feed: FeedItem, transitionID: String) {
@@ -255,6 +284,7 @@ public struct SwipeDeckView: View {
 
 private struct SwipeFeedCardItemView: View {
     let card: SwipeFeedCard
+    let isFrontCard: Bool
     let cardWidth: CGFloat
     let cardHeight: CGFloat
     let mediaHeight: CGFloat
@@ -311,12 +341,22 @@ private struct SwipeFeedCardItemView: View {
                 }
 
                 // Subtle source badge top-left inside photo section
-                Text(card.sourceLabel)
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .glassEffect(.regular, in: .capsule)
-                    .foregroundStyle(.primary)
+                Group {
+                    if isFrontCard {
+                        Text(card.sourceLabel)
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .glassEffect(.regular, in: .capsule)
+                    } else {
+                        Text(card.sourceLabel)
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(Color(.tertiarySystemFill), in: Capsule())
+                    }
+                }
+                .foregroundStyle(.primary)
                     .padding(.leading, items.count > 2 ? 32 : 22)
                     .padding(.top, 22)
                     .allowsHitTesting(false)
@@ -401,62 +441,66 @@ private struct SwipeFeedCardItemView: View {
 
                 Spacer(minLength: 0)
 
-                GlassEffectContainer(spacing: 8) {
-                    HStack(spacing: 8) {
-                        Button(action: onToggleLike) {
-                            HStack(spacing: 4) {
-                                Image(systemName: feed.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
-                                Text(feed.likeNum > 0 ? Formatting.count(feed.likeNum) : "赞")
-                                    .monospacedDigit()
-                            }
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(feed.isLiked ? Color.accentColor : Color.primary)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 6)
-                            .glassEffect(.regular.interactive(), in: .capsule)
+                HStack(spacing: 8) {
+                    Button(action: onToggleLike) {
+                        HStack(spacing: 4) {
+                            Image(systemName: feed.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
+                            Text(feed.likeNum > 0 ? Formatting.count(feed.likeNum) : "赞")
+                                .monospacedDigit()
                         }
-                        .buttonStyle(.plain)
-
-                        Button(action: onOpenFeed) {
-                            HStack(spacing: 4) {
-                                Image(systemName: "bubble.right")
-                                Text(feed.replyNum > 0 ? Formatting.count(feed.replyNum) : "评论")
-                                    .monospacedDigit()
-                            }
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.primary)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 6)
-                            .glassEffect(.regular.interactive(), in: .capsule)
-                        }
-                        .buttonStyle(.plain)
-
-                        Button {
-                            appState.favoritePickerFeed = feed
-                        } label: {
-                            Image(systemName: feed.isFavorited ? "star.fill" : "star")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(feed.isFavorited ? Color.orange : Color.primary)
-                                .frame(width: 30, height: 28)
-                                .glassEffect(.regular.interactive(), in: .circle)
-                        }
-                        .buttonStyle(.plain)
-
-                        Spacer(minLength: 0)
-
-                        Button(action: onOpenFeed) {
-                            HStack(spacing: 3) {
-                                Text("详情")
-                                Image(systemName: "chevron.right")
-                            }
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.accentColor)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .glassEffect(.regular.interactive(), in: .capsule)
-                        }
-                        .buttonStyle(.plain)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(feed.isLiked ? Color.accentColor : Color.primary)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(
+                            feed.isLiked ? Color.accentColor.opacity(0.14) : Color(.tertiarySystemFill),
+                            in: Capsule()
+                        )
                     }
+                    .buttonStyle(.plain)
+
+                    Button(action: onOpenFeed) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "bubble.right")
+                            Text(feed.replyNum > 0 ? Formatting.count(feed.replyNum) : "评论")
+                                .monospacedDigit()
+                        }
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(Color(.tertiarySystemFill), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        appState.favoritePickerFeed = feed
+                    } label: {
+                        Image(systemName: feed.isFavorited ? "star.fill" : "star")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(feed.isFavorited ? Color.orange : Color.primary)
+                            .frame(width: 30, height: 28)
+                            .background(
+                                feed.isFavorited ? Color.orange.opacity(0.14) : Color(.tertiarySystemFill),
+                                in: Circle()
+                            )
+                    }
+                    .buttonStyle(.plain)
+
+                    Spacer(minLength: 0)
+
+                    Button(action: onOpenFeed) {
+                        HStack(spacing: 3) {
+                            Text("详情")
+                            Image(systemName: "chevron.right")
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .glassEffect(.regular.interactive(), in: .capsule)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 14)
@@ -488,9 +532,10 @@ private struct SwipeFeedCardItemView: View {
                 .overlay {
                     if shouldLetterboxWide {
                         ZStack {
-                            RemoteImageView(url: item.thumbnailUrl, maxPixelSize: 120, contentMode: .fill)
+                            RemoteImageView(url: item.thumbnailUrl, maxPixelSize: 80, contentMode: .fill)
                                 .blur(radius: 14)
                                 .opacity(0.45)
+                                .drawingGroup()
                             RemoteImageView(url: item.sourceUrl, maxPixelSize: 960, contentMode: .fit)
                         }
                     } else {
@@ -517,7 +562,7 @@ private struct SwipeFeedCardItemView: View {
                     MediaContextMenuPreview(item: item, disableHDR: appState.settings.disableHDR)
                 }
 
-            if showLive || showHDR || item.isGif || isLong {
+            if isFrontCard && (showLive || showHDR || item.isGif || isLong) {
                 HStack(spacing: 4) {
                     if showLive {
                         HStack(spacing: 2) {
