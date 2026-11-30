@@ -225,9 +225,6 @@ public final class SettingsStore {
     public var szlmAcquisitionAttempts: [Date] {
         didSet { defaults.set(szlmAcquisitionAttempts.map(\.timeIntervalSince1970), forKey: "settings.szlmAcquisitionAttempts") }
     }
-    public var ignoreSzlmCooldown: Bool {
-        didSet { defaults.set(ignoreSzlmCooldown, forKey: "settings.ignoreSzlmCooldown") }
-    }
 
     public var accentColor: Color {
         BrandPreset.presets.first { $0.id == brandPresetIndex }?.color ?? BrandPreset.presets[0].color
@@ -302,7 +299,6 @@ public final class SettingsStore {
         }
         let attemptTimes = defaults.array(forKey: "settings.szlmAcquisitionAttempts") as? [TimeInterval] ?? []
         self.szlmAcquisitionAttempts = attemptTimes.map(Date.init(timeIntervalSince1970:))
-        self.ignoreSzlmCooldown = defaults.bool(forKey: "settings.ignoreSzlmCooldown")
         let initialUA = self.protocolParameters.userAgent
         Task {
             await ImagePipeline.shared.updateUserAgent(initialUA)
@@ -333,7 +329,6 @@ public final class SettingsStore {
     // MARK: - SZLM Acquisition Rate Limiter
 
     public var szlmNextAllowedAt: Date? {
-        guard !ignoreSzlmCooldown else { return nil }
         let now = Date()
         let threshold = now.addingTimeInterval(-86400)
         let recent = szlmAcquisitionAttempts.filter { $0 > threshold }.sorted()
@@ -416,19 +411,11 @@ public final class SettingsStore {
         return created
     }
 
-    public func acquireSzlmID(
-        forceBypassCooldown: Bool = false,
-        randomizeDeviceFirst: Bool = false
-    ) async throws -> String {
-        if !forceBypassCooldown, let next = szlmNextAllowedAt {
+    public func acquireSzlmID() async throws -> String {
+        if let next = szlmNextAllowedAt {
             let formatter = DateFormatter()
             formatter.dateFormat = "yyyy-MM-dd HH:mm"
             throw SzlmDuidError("可再次获取时间：\(formatter.string(from: next))")
-        }
-        if randomizeDeviceFirst {
-            let updatedParams = randomizeDeviceParameters()
-            await CoolapkClient.shared.updateParameters(updatedParams)
-            await ImagePipeline.shared.updateUserAgent(updatedParams.userAgent)
         }
         let now = Date()
         let threshold = now.addingTimeInterval(-86400)

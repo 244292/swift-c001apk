@@ -27,12 +27,12 @@ public struct DeviceIdentityView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } footer: {
-                Text("当遇到「系统环境存在异常」或频繁人机验证时，可点击下方随机生成新机型参数并强制重新获取数盟标识。")
+                Text("数盟设备标识与底层硬件指纹绑定，无需频繁更换。若已有官方酷安客户端，推荐直接从下方手动导入。")
             }
 
             Section("自动获取") {
                 Button {
-                    Task { await acquire(forceBypass: false, randomizeFirst: false) }
+                    Task { await acquire() }
                 } label: {
                     HStack {
                         Text("立即向数盟获取设备标识")
@@ -42,21 +42,8 @@ public struct DeviceIdentityView: View {
                 }
                 .disabled(isAcquiring)
 
-                Button {
-                    Task { await acquire(forceBypass: true, randomizeFirst: true) }
-                } label: {
-                    HStack {
-                        Text("随机机型参数并强制获取新标识")
-                        Spacer()
-                        if isAcquiring { ProgressView() }
-                    }
-                }
-                .disabled(isAcquiring)
-
-                Toggle("无视冷却冻结时间限制", isOn: $settings.ignoreSzlmCooldown)
-
                 if let next = settings.szlmNextAllowedAt {
-                    Text("默认冷却至：\(next.formatted(date: .abbreviated, time: .shortened))")
+                    Text("冷却至：\(next.formatted(date: .abbreviated, time: .shortened))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -88,15 +75,12 @@ public struct DeviceIdentityView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func acquire(forceBypass: Bool, randomizeFirst: Bool) async {
+    private func acquire() async {
         isAcquiring = true
         defer { isAcquiring = false }
         do {
-            _ = try await appState.settings.acquireSzlmID(
-                forceBypassCooldown: forceBypass,
-                randomizeDeviceFirst: randomizeFirst
-            )
-            appState.showToast(randomizeFirst ? "已随机机型并更新数盟设备标识" : "已获取并保存数盟设备标识")
+            _ = try await appState.settings.acquireSzlmID()
+            appState.showToast("已获取并保存数盟设备标识")
         } catch {
             appState.showToast(error.localizedDescription)
         }

@@ -69,7 +69,7 @@ public struct OnboardingView: View {
                         Task { await acquireIdentity() }
                     } label: {
                         HStack {
-                            Text("随机机型参数并获取数盟设备标识")
+                            Text("获取数盟设备标识")
                             Spacer()
                             if isAcquiringID { ProgressView() }
                         }
@@ -147,10 +147,7 @@ public struct OnboardingView: View {
                         Task { @MainActor in
                             await appState.settings.syncProtocolToClient()
                             if appState.settings.protocolParameters.szlmID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                _ = try? await appState.settings.acquireSzlmID(
-                                    forceBypassCooldown: true,
-                                    randomizeDeviceFirst: true
-                                )
+                                _ = try? await appState.settings.acquireSzlmID()
                             }
                             await appState.refreshLoginAndBadge()
                             appState.settings.onboardingCompleted = true
@@ -176,10 +173,12 @@ public struct OnboardingView: View {
         szlmStatus = "正在自动随机机型参数并获取数盟设备标识…"
         defer { isAcquiringID = false }
         do {
-            let id = try await appState.settings.acquireSzlmID(
-                forceBypassCooldown: true,
-                randomizeDeviceFirst: true
-            )
+            if isStillDefaultModel {
+                let updatedParams = appState.settings.randomizeDeviceParameters()
+                await CoolapkClient.shared.updateParameters(updatedParams)
+                await ImagePipeline.shared.updateUserAgent(updatedParams.userAgent)
+            }
+            let id = try await appState.settings.acquireSzlmID()
             szlmStatus = "已保存设备标识：\(id)"
         } catch {
             szlmStatus = "自动获取失败：\(error.localizedDescription)"
@@ -191,10 +190,7 @@ public struct OnboardingView: View {
         isAcquiringID = true
         defer { isAcquiringID = false }
         do {
-            let id = try await appState.settings.acquireSzlmID(
-                forceBypassCooldown: true,
-                randomizeDeviceFirst: true
-            )
+            let id = try await appState.settings.acquireSzlmID()
             szlmStatus = "已保存设备标识：\(id)"
         } catch {
             szlmStatus = "获取失败：\(error.localizedDescription)"

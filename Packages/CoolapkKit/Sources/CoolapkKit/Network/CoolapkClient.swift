@@ -222,11 +222,11 @@ public actor CoolapkClient {
         self.uid = uid
         self.username = username
         self.token = token
-        if !sessid.isEmpty {
-            self.sessid = sessid
-        }
         if uidChanged {
             clearAPISessionAndValidation()
+        }
+        if !sessid.isEmpty {
+            self.sessid = sessid
         }
     }
 
