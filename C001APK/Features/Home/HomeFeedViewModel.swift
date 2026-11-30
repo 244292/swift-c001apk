@@ -85,11 +85,10 @@ public final class HomeFeedViewModel {
         loadingMoreTabs.insert(tab)
         let nextPage = (pageByTab[tab] ?? 1) + 1
         let expectedSession = appState.sessionVersion
-        await fetch(tab: tab, page: nextPage, append: true, appState: appState, expectedSession: expectedSession)
+        _ = await fetch(tab: tab, page: nextPage, append: true, appState: appState, expectedSession: expectedSession)
         loadingMoreTabs.remove(tab)
     }
 
-    @discardableResult
     public func loadInitialServerTab(_ tab: ServerHomeTab, appState: AppState, force: Bool = false) async {
         syncSessionIfNeeded(appState: appState)
         if !force && (loadedServerTabIDs.contains(tab.id) || loadingServerTabIDs.contains(tab.id)) {

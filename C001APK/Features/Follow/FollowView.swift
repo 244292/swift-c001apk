@@ -161,6 +161,7 @@ public struct FollowView: View {
         switch seg {
         case .all, .users: return "person.2"
         case .topics: return "number"
+        case .forums: return "rectangle.stack"
         case .products: return "iphone"
         case .apps: return "app.badge.checkmark"
         case .dyh: return "newspaper"
@@ -177,6 +178,8 @@ public struct FollowView: View {
             return appState.accounts.isLoggedIn ? "暂未关注任何酷友，或所关注用户暂无最新动态。" : "登录后可查看关注的酷友动态。"
         case .topics:
             return "暂未关注任何话题，关注感兴趣的话题即可在这里查看。"
+        case .forums:
+            return "暂未关注任何板块，关注感兴趣的板块即可在这里查看。"
         case .products:
             return "暂未关注任何数码设备或机型吧。"
         case .apps:

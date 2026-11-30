@@ -332,12 +332,7 @@ public struct FeedRowView: View {
     // Subview helper kept above is replaced by shared FeedRelationEntitiesView below.
 
     private func hotReplyPreview(_ reply: ReplyItem) -> some View {
-        (Text("\(reply.username)：")
-            .font(.system(size: 13.5 * appState.settings.fontScale, weight: .semibold))
-            .foregroundStyle(Color.primary.opacity(0.82))
-         + Text(FeedHTMLParser.plainText(reply.message))
-            .font(.system(size: 13.5 * appState.settings.fontScale))
-            .foregroundStyle(Color.secondary))
+        Text("\(Text("\(reply.username)：").font(.system(size: 13.5 * appState.settings.fontScale, weight: .semibold)).foregroundStyle(Color.primary.opacity(0.82)))\(Text(FeedHTMLParser.plainText(reply.message)).font(.system(size: 13.5 * appState.settings.fontScale)).foregroundStyle(Color.secondary))")
         .lineLimit(2)
         .padding(.horizontal, 12)
         .padding(.vertical, 9)

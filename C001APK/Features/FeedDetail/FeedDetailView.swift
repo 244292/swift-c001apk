@@ -975,12 +975,7 @@ public struct FeedDetailView: View {
                         } label: {
                             VStack(alignment: .leading, spacing: 6) {
                                 ForEach(reply.nested.prefix(3)) { sub in
-                                    (Text("\(sub.username)：")
-                                        .font(.system(size: 13.5 * appState.settings.fontScale, weight: .semibold))
-                                        .foregroundStyle(Color.primary.opacity(0.85))
-                                     + Text(FeedHTMLParser.plainText(sub.message))
-                                        .font(.system(size: 13.5 * appState.settings.fontScale))
-                                        .foregroundStyle(Color.secondary))
+                                    Text("\(Text("\(sub.username)：").font(.system(size: 13.5 * appState.settings.fontScale, weight: .semibold)).foregroundStyle(Color.primary.opacity(0.85)))\(Text(FeedHTMLParser.plainText(sub.message)).font(.system(size: 13.5 * appState.settings.fontScale)).foregroundStyle(Color.secondary))")
                                         .lineLimit(2)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
