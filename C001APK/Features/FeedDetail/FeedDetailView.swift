@@ -949,7 +949,8 @@ public struct FeedDetailView: View {
     }
 
     private func goodsListRow(_ item: FeedGoodsListItem, feed: FeedItem) -> some View {
-        HStack(spacing: 10) {
+        let goodsSourceID = "goodsitem-\(detailSeed)-\(item.id)"
+        return HStack(spacing: 10) {
             ZStack(alignment: .topLeading) {
                 if !item.cover.isEmpty {
                     RemoteImageView(url: item.cover, maxPixelSize: 180, contentMode: .fill)
@@ -1044,9 +1045,10 @@ public struct FeedDetailView: View {
         .padding(10)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .applyZoomSource(id: goodsSourceID, in: zoomNamespace, cornerRadius: 12)
         .onTapGesture {
             if !item.buyURL.isEmpty {
-                appState.openRawLink(item.buyURL, title: item.title)
+                appState.openRawLink(item.buyURL, title: item.title, transitionID: goodsSourceID)
             }
         }
     }

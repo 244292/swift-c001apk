@@ -139,15 +139,20 @@ public struct CollapsedNavEntityToolbar: ToolbarContent {
                                         .font(.system(size: 11, weight: .semibold))
                                         .foregroundStyle(Color(uiColor: .label))
                                         .lineLimit(1)
+                                        .truncationMode(.tail)
                                 }
                                 if !secondaryLine.isEmpty {
                                     Text(secondaryLine)
                                         .font(.system(size: 10.5, weight: .regular))
                                         .foregroundStyle(Color(uiColor: .secondaryLabel))
                                         .lineLimit(1)
+                                        .truncationMode(.tail)
                                 }
                             }
-                            .frame(height: 24, alignment: .center)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .frame(maxWidth: 165, minHeight: 24, maxHeight: 24, alignment: .leading)
+                            .clipped()
+                            .layoutPriority(1)
                         }
                     }
                     .frame(height: 24)

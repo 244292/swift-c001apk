@@ -219,13 +219,14 @@ struct BannerCarouselView: View {
                             RoundedRectangle(cornerRadius: 18, style: .continuous)
                                 .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.4)
                         }
+                        .applyZoomSource(id: tid, in: zoomNamespace, cornerRadius: 18)
                         .onTapGesture {
                             guard isFront,
                                   !isHorizontalDragging,
                                   abs(dragProgress) < 0.04,
                                   Date().timeIntervalSince(lastDragEndedAt) > 0.30,
                                   !banner.url.isEmpty else { return }
-                            appState.openRawLink(banner.url, title: banner.title, transitionID: nil)
+                            appState.openRawLink(banner.url, title: banner.title, transitionID: tid)
                         }
                 }
                 .padding(.leading, leftInset)
@@ -243,7 +244,7 @@ struct BannerCarouselView: View {
                                   banners.indices.contains(activeIdx) else { return }
                             let banner = banners[activeIdx]
                             if !banner.url.isEmpty {
-                                appState.openRawLink(banner.url, title: banner.title, transitionID: nil)
+                                appState.openRawLink(banner.url, title: banner.title, transitionID: "banner-\(transitionSeed)-\(activeIdx)")
                             }
                         },
                         onDragChanged: { dx in
@@ -291,8 +292,8 @@ struct BannerCarouselView: View {
                                 .monospacedDigit()
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
-                                .glassEffect(.regular, in: .capsule)
-                                .foregroundStyle(.primary)
+                                .background(Color.black.opacity(0.56), in: Capsule())
+                                .foregroundStyle(.white)
                         }
                         .allowsHitTesting(false)
 
@@ -322,7 +323,8 @@ struct BannerCarouselView: View {
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
-                            .glassEffect(.regular.interactive(), in: .capsule)
+                            .background(Color.black.opacity(0.56), in: Capsule())
+                            .foregroundStyle(.white)
                         }
                     }
                     .padding(10)
@@ -726,8 +728,8 @@ struct ImageTextSectionsView: View {
                                 .monospacedDigit()
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
-                                .glassEffect(.regular, in: .capsule)
-                                .foregroundStyle(.primary)
+                                .background(Color.black.opacity(0.56), in: Capsule())
+                                .foregroundStyle(.white)
                         }
                         .allowsHitTesting(false)
 
@@ -757,7 +759,8 @@ struct ImageTextSectionsView: View {
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
-                            .glassEffect(.regular.interactive(), in: .capsule)
+                            .background(Color.black.opacity(0.56), in: Capsule())
+                            .foregroundStyle(.white)
                         }
                     }
                     .padding(10)
@@ -1573,11 +1576,12 @@ public struct GoodsRankingCardView: View {
                 let cols = Array(repeating: GridItem(.flexible(), spacing: 10), count: min(3, max(1, topProducts.count)))
                 LazyVGrid(columns: cols, spacing: 10) {
                     ForEach(topProducts) { prod in
+                        let prodSourceID = "goodsprod-\(transitionSeed)-\(prod.id)"
                         Button {
                             if !prod.url.isEmpty {
-                                appState.openRawLink(prod.url, title: prod.title, transitionID: nil)
+                                appState.openRawLink(prod.url, title: prod.title, transitionID: prodSourceID)
                             } else {
-                                openRanking(transitionID: sourceID)
+                                openRanking(transitionID: prodSourceID)
                             }
                         } label: {
                             VStack(alignment: .leading, spacing: 6) {
@@ -1610,7 +1614,10 @@ public struct GoodsRankingCardView: View {
                                         .lineLimit(1)
                                 }
                             }
+                            .padding(4)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .applyZoomSource(id: prodSourceID, in: zoomNamespace, cornerRadius: 14)
                         }
                         .buttonStyle(.plain)
                     }

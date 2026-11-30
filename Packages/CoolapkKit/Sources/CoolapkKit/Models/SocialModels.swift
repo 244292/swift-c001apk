@@ -1190,8 +1190,11 @@ public struct GoodsRankingItem: Identifiable, Hashable, Sendable {
             ? json.goodsListInfo
             : (json.goods_list_info.isObject ? json.goods_list_info : (json.targetRow.isObject ? json.targetRow : json))
         let rawID = [
-            info.id.identifier,
+            json.feed_id.identifier,
+            json.feedId.identifier,
             json.id.identifier,
+            info.feed_id.identifier,
+            info.id.identifier,
             json.entityId.identifier
         ].first { !$0.isEmpty && $0 != "0" } ?? UUID().uuidString
         id = rawID
@@ -1225,8 +1228,14 @@ public struct GoodsRankingItem: Identifiable, Hashable, Sendable {
             dateText = ""
         }
 
-        let directURL = [info.url.string, json.url.string].first { !$0.isEmpty } ?? ""
-        if !directURL.isEmpty {
+        let feedMainID = [json.feed_id.identifier, json.feedId.identifier, json.id.identifier, info.feed_id.identifier]
+            .first { !$0.isEmpty && $0 != "0" && $0.allSatisfy(\.isNumber) }
+        let directURL = [json.url.string, info.url.string].first { !$0.isEmpty } ?? ""
+        if directURL.contains("/feed/") {
+            url = directURL
+        } else if let feedMainID {
+            url = "/feed/\(feedMainID)"
+        } else if !directURL.isEmpty {
             url = directURL
         } else if rawID.allSatisfy(\.isNumber) {
             url = "/feed/\(rawID)"

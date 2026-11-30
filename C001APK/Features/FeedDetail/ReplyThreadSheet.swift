@@ -149,11 +149,16 @@ public struct ReplyThreadSheet: View {
             MediaViewerView(presentation: presentation)
                 .environment(\.zoomNamespace, sheetZoomNamespace)
         }
-        .overlay {
-            ComposeFloatingOverlayHost(composeMode: $threadComposeMode)
+        .sheet(item: $threadComposeMode) { mode in
+            ComposeSheet(mode: mode)
+                .presentationDetents([.height(340), .medium, .large])
+                .presentationDragIndicator(.hidden)
+                .presentationBackground(.clear)
+                .presentationCornerRadius(28)
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .presentationContentInteraction(.scrolls)
     }
 
     private func sectionHeader(_ text: String) -> some View {
