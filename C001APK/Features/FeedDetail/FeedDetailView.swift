@@ -628,22 +628,21 @@ public struct FeedDetailView: View {
             case "shareUrl":
                 if !part.url.isEmpty {
                     let shareSourceID = "shareurl-\(detailSeed)-\(part.id)"
-                    Label(part.title.isEmpty ? part.url : part.title, systemImage: "link")
-                        .font(.subheadline)
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .c001NestedSurface(cornerRadius: 14)
-                        .overlay {
-                            NativeLinkContextMenuOverlay(
-                                urlString: part.url,
-                                cornerRadius: 14,
-                                onTap: {
-                                    appState.openRawLink(part.url, title: part.title, transitionID: shareSourceID)
-                                }
-                            )
+                    NativeLinkContextMenuContainer(
+                        urlString: part.url,
+                        cornerRadius: 14,
+                        onTap: {
+                            appState.openRawLink(part.url, title: part.title, transitionID: shareSourceID)
                         }
-                        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .applyZoomSource(id: shareSourceID, in: zoomNamespace, cornerRadius: 14)
+                    ) {
+                        Label(part.title.isEmpty ? part.url : part.title, systemImage: "link")
+                            .font(.subheadline)
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .c001NestedSurface(cornerRadius: 14)
+                            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .applyZoomSource(id: shareSourceID, in: zoomNamespace, cornerRadius: 14)
                 }
             default:
                 EmptyView()

@@ -551,6 +551,13 @@ public struct SecondHandOrExtraCard: View {
                     ForEach(Array(links.enumerated()), id: \.offset) { idx, link in
                         let isTrade = link.isTradeLink || feed.isSecondHand || FeedItem.isXianyuOrTradeURL(link.url)
                         let linkSourceID = "extralink-\(transitionSeed)-\(idx)"
+                        NativeLinkContextMenuContainer(
+                            urlString: link.url,
+                            cornerRadius: 16,
+                            onTap: {
+                                openLink(link.url, title: link.title, preferSystemApp: isTrade, transitionID: linkSourceID)
+                            }
+                        ) {
                         HStack(spacing: 10) {
                             if !link.pic.isEmpty {
                                 RemoteImageView(url: link.pic, maxPixelSize: 120)
@@ -560,46 +567,8 @@ public struct SecondHandOrExtraCard: View {
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                                     .fill((isTrade ? Color.yellow : Color.accentColor).opacity(0.18))
                                     .frame(width: 40, height: 40)
-                                    .overlay {
-                                        Image(systemName: isTrade ? "bag.fill" : "link")
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(isTrade ? Color.orange : Color.accentColor)
-                                    }
-                            }
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(link.title.isEmpty ? link.url : link.title)
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-
-                                Text(link.subtitle.isEmpty ? link.url : link.subtitle)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-
-                            Spacer(minLength: 4)
-
-                            Text("打开")
-                                .font(.caption.weight(.semibold))
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 5)
-                                .background((isTrade ? Color.orange : Color.accentColor).opacity(0.14), in: Capsule())
-                                .foregroundStyle(isTrade ? Color.orange : Color.accentColor)
+                                    .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         }
-                        .padding(10)
-                        .c001NestedSurface(cornerRadius: 16)
-                        .overlay {
-                            NativeLinkContextMenuOverlay(
-                                urlString: link.url,
-                                cornerRadius: 16,
-                                onTap: {
-                                    openLink(link.url, title: link.title, preferSystemApp: isTrade, transitionID: linkSourceID)
-                                }
-                            )
-                        }
-                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .applyZoomSource(id: linkSourceID, in: zoomNamespace, cornerRadius: 16)
                     }
                 }
@@ -1039,46 +1008,80 @@ public struct FeedVideoCardView: View {
 
 
 
-/// Native UIContextMenuInteraction overlay for URL cards so SwiftUI `List`
-/// never hoists a child link card's `.contextMenu` onto the entire enclosing row cell.
-public struct NativeLinkContextMenuOverlay: UIViewRepresentable {
+/// Native UIContextMenuInteraction container hosting the URL card SwiftUI view so UIKit
+/// shows a genuine targeted highlight preview on the URL card while `List` never hoists it.
+public struct NativeLinkContextMenuContainer<Content: View>: UIViewRepresentable {
     public let urlString: String
     public var cornerRadius: CGFloat = 16
     public let onTap: () -> Void
+    @ViewBuilder public let content: Content
 
     @Environment(AppState.self) private var appState
 
     public init(
         urlString: String,
         cornerRadius: CGFloat = 16,
-        onTap: @escaping () -> Void
+        onTap: @escaping () -> Void,
+        @ViewBuilder content: () -> Content
     ) {
         self.urlString = urlString
         self.cornerRadius = cornerRadius
         self.onTap = onTap
+        self.content = content()
     }
 
     public func makeCoordinator() -> Coordinator {
         Coordinator(urlString: urlString, cornerRadius: cornerRadius, appState: appState, onTap: onTap)
     }
 
-    public func makeUIView(context: Context) -> UIView {
-        let view = UIView(frame: .zero)
-        view.backgroundColor = .clear
-        view.isOpaque = false
+    public func makeUIView(context: Context) -> ContainerView {
+        let hosting = UIHostingController(rootView: content)
+        hosting.view.backgroundColor = .clear
+        hosting.view.translatesAutoresizingMaskIntoConstraints = false
+        let container = ContainerView(hostingController: hosting)
+        container.backgroundColor = .clear
+        container.addSubview(hosting.view)
+        NSLayoutConstraint.activate([
+            hosting.view.topAnchor.constraint(equalTo: container.topAnchor),
+            hosting.view.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            hosting.view.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            hosting.view.trailingAnchor.constraint(equalTo: container.trailingAnchor)
+        ])
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap))
-        view.addGestureRecognizer(tap)
+        container.addGestureRecognizer(tap)
         let interaction = UIContextMenuInteraction(delegate: context.coordinator)
-        view.addInteraction(interaction)
-        context.coordinator.hostView = view
-        return view
+        container.addInteraction(interaction)
+        context.coordinator.hostView = container
+        return container
     }
 
-    public func updateUIView(_ uiView: UIView, context: Context) {
+    public func updateUIView(_ uiView: ContainerView, context: Context) {
+        uiView.hostingController.rootView = content
+        uiView.invalidateIntrinsicContentSize()
         context.coordinator.urlString = urlString
         context.coordinator.cornerRadius = cornerRadius
         context.coordinator.appState = appState
         context.coordinator.onTap = onTap
+    }
+
+    public func sizeThatFits(_ proposal: ProposedViewSize, uiView: ContainerView, context: Context) -> CGSize? {
+        let width = proposal.width ?? 340
+        guard width > 0 else { return nil }
+        let fitted = uiView.hostingController.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+        return CGSize(width: width, height: ceil(fitted.height))
+    }
+
+    public final class ContainerView: UIView {
+        let hostingController: UIHostingController<Content>
+
+        init(hostingController: UIHostingController<Content>) {
+            self.hostingController = hostingController
+            super.init(frame: .zero)
+        }
+
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
     }
 
     @MainActor
@@ -1087,7 +1090,7 @@ public struct NativeLinkContextMenuOverlay: UIViewRepresentable {
         var cornerRadius: CGFloat
         var appState: AppState
         var onTap: () -> Void
-        weak var hostView: UIView?
+        weak var hostView: ContainerView?
 
         init(urlString: String, cornerRadius: CGFloat, appState: AppState, onTap: @escaping () -> Void) {
             self.urlString = urlString

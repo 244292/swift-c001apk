@@ -2136,6 +2136,7 @@ public struct NativeMediaContextMenuOverlay: UIViewRepresentable {
         var onTap: () -> Void
         var onShareFile: (URL) -> Void
         weak var hostView: BackingPreviewHostView?
+        private var activePreviewController: MediaContextMenuPreviewController?
 
         init(
             item: FeedMedia,
@@ -2159,16 +2160,33 @@ public struct NativeMediaContextMenuOverlay: UIViewRepresentable {
 
         private func cachedThumbnailImage() -> UIImage? {
             let preferHDR = !disableHDR
-            return ImagePipeline.cachedImageSync(urlString: item.thumbnailUrl, maxPixelSize: 1080, preferHDR: preferHDR)?.image
-                ?? ImagePipeline.cachedAnyImageSync(urlString: item.thumbnailUrl)?.image
-                ?? ImagePipeline.cachedAnyImageSync(urlString: item.sourceUrl)?.image
+            let candidateSizes: [CGFloat?] = [1080, 420, 1400, 960, nil]
+            for url in [item.thumbnailUrl, item.sourceUrl] where !url.isEmpty {
+                for size in candidateSizes {
+                    if let img = ImagePipeline.cachedImageSync(urlString: url, maxPixelSize: size, preferHDR: preferHDR)?.image {
+                        return img
+                    }
+                    if preferHDR, let img = ImagePipeline.cachedImageSync(urlString: url, maxPixelSize: size, preferHDR: false)?.image {
+                        return img
+                    }
+                }
+                if let img = ImagePipeline.cachedAnyImageSync(urlString: url)?.image {
+                    return img
+                }
+            }
+            return nil
+        }
+
+        private func prepareBackingView(_ view: BackingPreviewHostView, image: UIImage? = nil) {
+            if let img = image ?? cachedThumbnailImage() {
+                view.backingImageView.image = img
+                view.backingImageView.layer.cornerRadius = cornerRadius
+                view.backingImageView.isHidden = false
+            }
         }
 
         private func targetedPreview(for view: BackingPreviewHostView) -> UITargetedPreview {
-            if let img = cachedThumbnailImage() {
-                view.backingImageView.image = img
-                view.backingImageView.isHidden = false
-            }
+            prepareBackingView(view)
             let params = UIPreviewParameters()
             params.backgroundColor = .clear
             let path = UIBezierPath(roundedRect: view.bounds, cornerRadius: cornerRadius)
@@ -2188,21 +2206,28 @@ public struct NativeMediaContextMenuOverlay: UIViewRepresentable {
             let currentAppState = appState
             let viewAction = onTap
             let shareAction = onShareFile
-            let thumbImg = cachedThumbnailImage()
+            let cachedImg = cachedThumbnailImage()
+            let previewSize = MediaContextMenuPreview.preferredSize(for: currentItem, imageSize: cachedImg?.size)
+            if let view = hostView {
+                prepareBackingView(view, image: cachedImg)
+            }
             return UIContextMenuConfiguration(
                 identifier: nil,
-                previewProvider: {
-                    let preview = MediaContextMenuPreview(
+                previewProvider: { [weak self] in
+                    let controller = MediaContextMenuPreviewController(
                         item: currentItem,
+                        initialImage: cachedImg,
                         disableHDR: currentDisableHDR,
                         cornerRadius: currentCornerRadius,
-                        initialImage: thumbImg
+                        appState: currentAppState,
+                        targetSize: previewSize,
+                        onImageUpgraded: { [weak self] upgraded in
+                            guard let self, let view = self.hostView else { return }
+                            view.backingImageView.image = upgraded
+                        }
                     )
-                    let vc = UIHostingController(rootView: preview)
-                    vc.view.backgroundColor = .clear
-                    let fitted = vc.sizeThatFits(in: CGSize(width: 360, height: 520))
-                    vc.preferredContentSize = CGSize(width: max(120, fitted.width), height: max(120, fitted.height))
-                    return vc
+                    self?.activePreviewController = controller
+                    return controller
                 },
                 actionProvider: { _ in
                     UIMenu(children: [
@@ -2248,6 +2273,7 @@ public struct NativeMediaContextMenuOverlay: UIViewRepresentable {
             animator: (any UIContextMenuInteractionAnimating)?
         ) {
             let view = hostView
+            activePreviewController = nil
             if let animator {
                 animator.addCompletion {
                     Task { @MainActor in
