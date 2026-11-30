@@ -420,7 +420,6 @@ public final class SettingsStore {
         let now = Date()
         let threshold = now.addingTimeInterval(-86400)
         szlmAcquisitionAttempts = szlmAcquisitionAttempts.filter { $0 > threshold } + [now]
-        szlmLastAcquiredAt = now
 
         let seed = persistedSzlmReportSeed()
         let sdk = Int(protocolParameters.sdkInt) ?? 35
@@ -438,6 +437,7 @@ public final class SettingsStore {
         guard !trimmedID.isEmpty else {
             throw SzlmDuidError("数盟返回了空的设备标识，请重试")
         }
+        szlmLastAcquiredAt = Date()
         var updated = protocolParameters
         updated.szlmID = trimmedID
         updated = updated.normalized()
