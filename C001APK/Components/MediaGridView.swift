@@ -398,6 +398,7 @@ public struct PhotoStackCardView<MenuContent: View>: View {
     public var adaptiveContentMode: Bool = false
     public var adaptivePerItemAspect: Bool = true
     public var initialWidth: CGFloat? = nil
+    public var showFloatingControls: Bool = true
     public let onTapCard: (Int) -> Void
     public var onShareFile: ((URL) -> Void)? = nil
     @ViewBuilder public let contextMenuBuilder: (FeedMedia, Int) -> MenuContent
@@ -424,6 +425,7 @@ public struct PhotoStackCardView<MenuContent: View>: View {
         adaptiveContentMode: Bool = false,
         adaptivePerItemAspect: Bool = true,
         initialWidth: CGFloat? = nil,
+        showFloatingControls: Bool = true,
         onTapCard: @escaping (Int) -> Void,
         onShareFile: ((URL) -> Void)? = nil,
         @ViewBuilder contextMenuBuilder: @escaping (FeedMedia, Int) -> MenuContent
@@ -438,6 +440,7 @@ public struct PhotoStackCardView<MenuContent: View>: View {
         self.adaptiveContentMode = adaptiveContentMode
         self.adaptivePerItemAspect = adaptivePerItemAspect
         self.initialWidth = initialWidth
+        self.showFloatingControls = showFloatingControls
         self._availableWidth = State(initialValue: initialWidth ?? 320)
         self.onTapCard = onTapCard
         self.onShareFile = onShareFile
@@ -613,6 +616,7 @@ public struct PhotoStackCardView<MenuContent: View>: View {
             }
 
             // Stationary floating controls anchored cleanly to the active front card size.
+            if showFloatingControls {
             VStack {
                 let showStackLive = activeItem.isLivePhoto
                     || ImagePipeline.cachedLiveFlagSync(urlString: activeItem.sourceUrl)
@@ -680,6 +684,7 @@ public struct PhotoStackCardView<MenuContent: View>: View {
             .padding(.leading, leftInset)
             .padding(.trailing, rightInset)
             .padding(.bottom, bottomInset)
+            }
         }
         .frame(maxWidth: .infinity)
         .frame(height: visibleLayers > 1 ? maxCardHeight + bottomInset + 2 : maxCardHeight)

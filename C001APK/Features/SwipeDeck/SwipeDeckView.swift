@@ -318,6 +318,7 @@ private struct SwipeFeedCardItemView: View {
                         adaptiveContentMode: true,
                         adaptivePerItemAspect: false,
                         initialWidth: max(180, cardWidth - 24),
+                        showFloatingControls: isFrontCard,
                         onTapCard: { idx in
                             appState.openMedia(items, at: idx, sourcePrefix: "media-\(transitionSeed)")
                         },
@@ -340,26 +341,6 @@ private struct SwipeFeedCardItemView: View {
                         .padding(.top, 12)
                 }
 
-                // Subtle source badge top-left inside photo section
-                Group {
-                    if isFrontCard {
-                        Text(card.sourceLabel)
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .glassEffect(.regular, in: .capsule)
-                    } else {
-                        Text(card.sourceLabel)
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(Color(.tertiarySystemFill), in: Capsule())
-                    }
-                }
-                .foregroundStyle(.primary)
-                    .padding(.leading, items.count > 2 ? 32 : 22)
-                    .padding(.top, 22)
-                    .allowsHitTesting(false)
             }
             .frame(height: mediaHeight)
 
@@ -489,18 +470,6 @@ private struct SwipeFeedCardItemView: View {
 
                     Spacer(minLength: 0)
 
-                    Button(action: onOpenFeed) {
-                        HStack(spacing: 3) {
-                            Text("详情")
-                            Image(systemName: "chevron.right")
-                        }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .glassEffect(.regular.interactive(), in: .capsule)
-                    }
-                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 14)
