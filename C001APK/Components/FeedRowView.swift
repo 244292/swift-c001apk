@@ -597,8 +597,8 @@ public struct SecondHandOrExtraCard: View {
                         .padding(10)
                         .c001NestedSurface(cornerRadius: 16)
                         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        }
                         .applyZoomSource(id: linkSourceID, in: zoomNamespace, cornerRadius: 16)
+                        }
                     }
                 }
             }
@@ -1069,6 +1069,7 @@ public struct NativeLinkContextMenuContainer<Content: View>: UIViewRepresentable
         hosting.view.translatesAutoresizingMaskIntoConstraints = false
         let container = ContainerView(hostingController: hosting)
         container.backgroundColor = .clear
+        container.clipsToBounds = false
         container.addSubview(hosting.view)
         NSLayoutConstraint.activate([
             hosting.view.topAnchor.constraint(equalTo: container.topAnchor),

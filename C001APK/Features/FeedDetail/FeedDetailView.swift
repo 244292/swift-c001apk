@@ -641,8 +641,8 @@ public struct FeedDetailView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .c001NestedSurface(cornerRadius: 14)
                             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .applyZoomSource(id: shareSourceID, in: zoomNamespace, cornerRadius: 14)
                     }
-                    .applyZoomSource(id: shareSourceID, in: zoomNamespace, cornerRadius: 14)
                 }
             default:
                 EmptyView()
