@@ -2136,7 +2136,7 @@ public struct NativeMediaContextMenuOverlay: UIViewRepresentable {
         var onTap: () -> Void
         var onShareFile: (URL) -> Void
         weak var hostView: BackingPreviewHostView?
-        private var activePreviewController: MediaContextMenuPreviewController?
+        private var activePreviewController: HorizontalDeckPanOverlay.MediaContextMenuPreviewController?
 
         init(
             item: FeedMedia,
@@ -2214,7 +2214,7 @@ public struct NativeMediaContextMenuOverlay: UIViewRepresentable {
             return UIContextMenuConfiguration(
                 identifier: nil,
                 previewProvider: { [weak self] in
-                    let controller = MediaContextMenuPreviewController(
+                    let controller = HorizontalDeckPanOverlay.MediaContextMenuPreviewController(
                         item: currentItem,
                         initialImage: cachedImg,
                         disableHDR: currentDisableHDR,
