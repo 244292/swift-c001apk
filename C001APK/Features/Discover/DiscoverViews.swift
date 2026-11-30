@@ -51,6 +51,7 @@ public struct TopicDetailView: View {
     @State private var sortOptionsByTab: [String: [HomeSection]] = [:]
     @State private var selectedSortIDByTab: [String: String] = [:]
     @State private var rowsByTab: [String: [HomeFeedRow]] = [:]
+    @State private var recentTopicTabOrder: [String] = []
     @State private var loadedTabs: Set<String> = []
     @State private var loadingTabs: Set<String> = []
     @State private var loadingMoreTabs: Set<String> = []
@@ -515,7 +516,21 @@ public struct TopicDetailView: View {
         return "\(primary) · \(Formatting.count(topic.followNum)) 关注"
     }
 
+    private func touchTopicTab(_ id: String) {
+        recentTopicTabOrder.removeAll { $0 == id }
+        recentTopicTabOrder.append(id)
+        while recentTopicTabOrder.count > 5 {
+            let evicted = recentTopicTabOrder.removeFirst()
+            guard evicted != id, evicted != activeTabID else { continue }
+            rowsByTab.removeValue(forKey: evicted)
+            loadedTabs.remove(evicted)
+            pageByTab.removeValue(forKey: evicted)
+            hasMoreByTab.removeValue(forKey: evicted)
+        }
+    }
+
     private func reloadFeeds(for tabItem: HomeSection, force: Bool) async {
+        touchTopicTab(tabItem.id)
         if !force && (loadedTabs.contains(tabItem.id) || loadingTabs.contains(tabItem.id)) { return }
         loadingTabs.insert(tabItem.id)
         defer {
@@ -658,6 +673,7 @@ public struct ProductDetailView: View {
     @State private var sortOptionsByTab: [String: [HomeSection]] = [:]
     @State private var selectedSortIDByTab: [String: String] = [:]
     @State private var rowsByTab: [String: [HomeFeedRow]] = [:]
+    @State private var recentProductTabOrder: [String] = []
     @State private var loadedTabs: Set<String> = []
     @State private var loadingTabs: Set<String> = []
     @State private var loadingMoreTabs: Set<String> = []
@@ -1318,7 +1334,21 @@ public struct ProductDetailView: View {
         await reloadFeeds(for: activeTabID, force: true)
     }
 
+    private func touchProductTab(_ id: String) {
+        recentProductTabOrder.removeAll { $0 == id }
+        recentProductTabOrder.append(id)
+        while recentProductTabOrder.count > 5 {
+            let evicted = recentProductTabOrder.removeFirst()
+            guard evicted != id, evicted != activeTabID, evicted != "__specs__" else { continue }
+            rowsByTab.removeValue(forKey: evicted)
+            loadedTabs.remove(evicted)
+            pageByTab.removeValue(forKey: evicted)
+            hasMoreByTab.removeValue(forKey: evicted)
+        }
+    }
+
     private func reloadFeeds(for tabID: String, force: Bool) async {
+        touchProductTab(tabID)
         if !force && (loadedTabs.contains(tabID) || loadingTabs.contains(tabID)) { return }
         let chipTitle = activeChips.first(where: { $0.id == tabID })?.title ?? ""
         if isConfigTab(id: tabID, title: chipTitle) {
@@ -2157,6 +2187,7 @@ public struct CollectionDetailView: View {
     @State private var collection: CollectionItem?
     @State private var serverTabs: [CollectionDynamicTab] = []
     @State private var rowsByTab: [String: [HomeFeedRow]] = [:]
+    @State private var recentCollectionTabOrder: [String] = []
     @State private var loadedTabs: Set<String> = []
     @State private var loadingTabs: Set<String> = []
     @State private var loadingMoreTabs: Set<String> = []
@@ -2721,7 +2752,21 @@ public struct CollectionDetailView: View {
         }
     }
 
+    private func touchCollectionTab(_ id: String) {
+        recentCollectionTabOrder.removeAll { $0 == id }
+        recentCollectionTabOrder.append(id)
+        while recentCollectionTabOrder.count > 5 {
+            let evicted = recentCollectionTabOrder.removeFirst()
+            guard evicted != id, evicted != selectedTabID, evicted != allTabID else { continue }
+            rowsByTab.removeValue(forKey: evicted)
+            loadedTabs.remove(evicted)
+            pageByTab.removeValue(forKey: evicted)
+            hasMoreByTab.removeValue(forKey: evicted)
+        }
+    }
+
     private func loadTab(_ targetTab: CollectionDynamicTab, force: Bool) async {
+        touchCollectionTab(targetTab.id)
         guard !isLocalOnlyRoute else {
             loadedTabs.insert(targetTab.id)
             hasMoreByTab[targetTab.id] = false
