@@ -2824,30 +2824,53 @@ public enum API: Sendable {
     }
 
     public static func productCategoryGroups() async throws -> [ProductCategoryGroup] {
-        let json = try await client.get("/v6/product/categoryList")
+        async let categoryTask = client.get("/v6/product/categoryList")
+        async let brandTask = try? client.get("/v6/product/brandList", clearProofOnCaptcha: false)
+        let json = try await categoryTask
+        let brandJSON = await brandTask
+
         var groups: [ProductCategoryGroup] = []
+        var seenItemKeys = Set<String>()
+
         for (idx, item) in json.data.array.enumerated() {
-            let groupTitle = item.title.string
+            let groupTitle = item.title.string.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !groupTitle.isEmpty else { continue }
             let groupLogo = coolapkNormalizedURL(item.logo.string.isEmpty ? item.pic.string : item.logo.string)
             var links: [HomeIconLink] = []
 
-            let secondRows = item.secondCategoryRows.array.isEmpty ? item.entities.array : item.secondCategoryRows.array
-            for (sIdx, sub) in secondRows.enumerated() {
+            var combinedChildren: [JSON] = []
+            combinedChildren.append(contentsOf: item.secondCategoryRows.array)
+            combinedChildren.append(contentsOf: item.entities.array)
+
+            for (sIdx, sub) in combinedChildren.enumerated() {
                 if !sub.entities.array.isEmpty {
                     for (eIdx, ent) in sub.entities.array.enumerated() {
                         let link = iconLink(from: ent, parentCard: sub, keyPrefix: "pcat-\(idx)-\(sIdx)-\(eIdx)")
                         if !link.title.isEmpty {
-                            links.append(link)
+                            let dedupe = "\(link.title.lowercased())|\(link.url.lowercased())"
+                            if seenItemKeys.insert(dedupe).inserted {
+                                links.append(link)
+                            }
                         }
                     }
                 } else {
                     let link = iconLink(from: sub, parentCard: item, keyPrefix: "pcat-\(idx)-\(sIdx)")
                     if !link.title.isEmpty {
-                        links.append(link)
+                        let dedupe = "\(link.title.lowercased())|\(link.url.lowercased())"
+                        if seenItemKeys.insert(dedupe).inserted {
+                            links.append(link)
+                        }
                     }
                 }
             }
+
+            if links.isEmpty {
+                let selfLink = iconLink(from: item, parentCard: item, keyPrefix: "pcat-self-\(idx)")
+                if !selfLink.title.isEmpty && !selfLink.url.isEmpty {
+                    links.append(selfLink)
+                }
+            }
+
             if !links.isEmpty {
                 groups.append(ProductCategoryGroup(
                     id: "pcatgrp-\(idx)-\(item.entityId.identifier)-\(groupTitle)",
@@ -2857,7 +2880,36 @@ public enum API: Sendable {
                 ))
             }
         }
+
+        if let brandData = brandJSON?.data.array, !brandData.isEmpty {
+            var brandLinks: [HomeIconLink] = []
+            for (bIdx, bItem) in brandData.enumerated() {
+                let link = iconLink(from: bItem, parentCard: bItem, keyPrefix: "pbrand-\(bIdx)")
+                guard !link.title.isEmpty else { continue }
+                let dedupe = "\(link.title.lowercased())|\(link.url.lowercased())"
+                if seenItemKeys.insert(dedupe).inserted {
+                    brandLinks.append(link)
+                }
+            }
+            if !brandLinks.isEmpty {
+                groups.append(ProductCategoryGroup(
+                    id: "pcatgrp-brands-extra",
+                    title: "全部品牌",
+                    logo: "",
+                    items: brandLinks
+                ))
+            }
+        }
+
         return groups
+    }
+
+    public static func voteGoodsListItem(goodsListID: String, itemID: String, vote: Int) async throws {
+        _ = try await client.post("/v6/goodsList/vote", [
+            "id": goodsListID,
+            "itemId": itemID,
+            "vote": String(vote)
+        ])
     }
 
     public static func userRatingFeeds(uid: String, targetType: String = "all", page: Int) async throws -> [HomeFeedRow] {

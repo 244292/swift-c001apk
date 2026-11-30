@@ -219,14 +219,13 @@ struct BannerCarouselView: View {
                             RoundedRectangle(cornerRadius: 18, style: .continuous)
                                 .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.4)
                         }
-                        .applyZoomSource(id: tid, in: zoomNamespace, cornerRadius: 18)
                         .onTapGesture {
                             guard isFront,
                                   !isHorizontalDragging,
                                   abs(dragProgress) < 0.04,
                                   Date().timeIntervalSince(lastDragEndedAt) > 0.30,
                                   !banner.url.isEmpty else { return }
-                            appState.openRawLink(banner.url, title: banner.title, transitionID: tid)
+                            appState.openRawLink(banner.url, title: banner.title, transitionID: nil)
                         }
                 }
                 .padding(.leading, leftInset)
@@ -244,7 +243,7 @@ struct BannerCarouselView: View {
                                   banners.indices.contains(activeIdx) else { return }
                             let banner = banners[activeIdx]
                             if !banner.url.isEmpty {
-                                appState.openRawLink(banner.url, title: banner.title, transitionID: "banner-\(transitionSeed)-\(activeIdx)")
+                                appState.openRawLink(banner.url, title: banner.title, transitionID: nil)
                             }
                         },
                         onDragChanged: { dx in

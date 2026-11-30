@@ -2157,7 +2157,32 @@ public struct CollectionDetailView: View {
         if !serverTabs.isEmpty {
             return serverTabs
         }
-        return didResolveTabs ? [CollectionDynamicTab(id: CollectionFilterTab.all.rawValue, title: "全部", url: nil, fallbackFilter: .all)] : []
+        guard didResolveTabs else { return [] }
+        let currentRows = rowsByTab[CollectionFilterTab.all.rawValue] ?? []
+        let localSnapshotEntries = localOnlyEntries
+        var tabs: [CollectionDynamicTab] = [
+            CollectionDynamicTab(id: CollectionFilterTab.all.rawValue, title: "全部", url: nil, fallbackFilter: .all)
+        ]
+        for f in CollectionFilterTab.allCases where f != .all {
+            let matchesCloud = currentRows.contains { row in
+                switch row {
+                case let .feed(feed):
+                    return f.matches(feed)
+                case .app:
+                    return f == .apk
+                default:
+                    return false
+                }
+            }
+            let matchesLocal = localSnapshotEntries.contains { entry in
+                if let snap = entry.feed { return f.matches(snap) }
+                return f == .feed
+            }
+            if matchesCloud || matchesLocal {
+                tabs.append(CollectionDynamicTab(id: f.rawValue, title: f.rawValue, url: nil, fallbackFilter: f))
+            }
+        }
+        return tabs
     }
 
     private var selectedTabItem: CollectionDynamicTab {
@@ -3355,23 +3380,37 @@ public struct PageFeedView: View {
     }
 
     private func extractSubTabs(from items: [HomeFeedRow]) -> [HomeSection] {
+        var collected: [HomeSection] = []
+        var seenKeys = Set<String>()
+        func appendSections(_ sections: [HomeSection]) {
+            for sec in sections {
+                let cleanTitle = sec.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !cleanTitle.isEmpty else { continue }
+                let key = "\(cleanTitle)|\(normalizedComparisonKey(sec.url))"
+                if seenKeys.insert(key).inserted {
+                    collected.append(sec)
+                }
+            }
+        }
         for item in items {
             switch item {
             case let .linkBar(id, sections):
-                if !id.hasPrefix("sortbar-"), !sections.isEmpty { return sections }
+                if !id.hasPrefix("sortbar-"), !sections.isEmpty { appendSections(sections) }
             case let .columnTabs(_, sections):
-                if !sections.isEmpty { return sections }
+                if !sections.isEmpty { appendSections(sections) }
+            case let .linkList(_, sections):
+                if !sections.isEmpty { appendSections(sections) }
             default:
                 continue
             }
         }
-        return []
+        return collected
     }
 
     private func filterNonTabRows(_ items: [HomeFeedRow]) -> [HomeFeedRow] {
         items.filter { row in
             switch row {
-            case .linkBar, .columnTabs: return false
+            case .linkBar, .columnTabs, .linkList: return false
             default: return true
             }
         }
@@ -4362,7 +4401,7 @@ public struct PartitionHubView: View {
         case let .rawLink(link, title):
             let resolvedURL = discoverChannels.first(where: {
                 let ct = $0.title.trimmingCharacters(in: .whitespacesAndNewlines)
-                return !ct.isEmpty && (ct == item.title || ct == title || item.title.contains(ct))
+                return !ct.isEmpty && (ct == item.title || ct == title)
             })?.url ?? link
             appState.openRawLink(resolvedURL.isEmpty ? link : resolvedURL, title: title, transitionID: sourceID)
         }

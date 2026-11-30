@@ -688,6 +688,49 @@ public struct FeedVideoInfo: Hashable, Sendable, Codable {
     }
 }
 
+public struct FeedGoodsListItem: Identifiable, Hashable, Sendable, Codable {
+    public let id: String
+    public var itemID: String
+    public var goodsID: String
+    public var title: String
+    public var cover: String
+    public var priceText: String
+    public var mallName: String
+    public var note: String
+    public var buyURL: String
+    public var voteNum: Int
+    public var isVoted: Bool
+    public var rank: Int
+
+    public init(
+        id: String,
+        itemID: String = "",
+        goodsID: String = "",
+        title: String,
+        cover: String = "",
+        priceText: String = "",
+        mallName: String = "",
+        note: String = "",
+        buyURL: String = "",
+        voteNum: Int = 0,
+        isVoted: Bool = false,
+        rank: Int = 0
+    ) {
+        self.id = id
+        self.itemID = itemID
+        self.goodsID = goodsID
+        self.title = title
+        self.cover = cover
+        self.priceText = priceText
+        self.mallName = mallName
+        self.note = note
+        self.buyURL = buyURL
+        self.voteNum = voteNum
+        self.isVoted = isVoted
+        self.rank = rank
+    }
+}
+
 public struct FeedItem: Identifiable, Hashable, Sendable, Codable {
     public enum Kind: String, Sendable, Codable {
         case feed
@@ -770,15 +813,27 @@ public struct FeedItem: Identifiable, Hashable, Sendable, Codable {
     public var isModified: Bool
     public var ratingInfo: FeedRatingInfo?
     public var videoInfo: FeedVideoInfo?
+    public var goodsListID: String
+    public var goodsListTitle: String
+    public var goodsListOpenVote: Bool
+    public var goodsListItemNum: Int
+    public var goodsListVoteNum: Int
+    public var goodsListItems: [FeedGoodsListItem]
 
     public var effectiveFeedID: String {
         let candidate = (targetFeedID.isEmpty || targetFeedID == "0") ? id : targetFeedID
         return candidate == "0" ? "" : candidate
     }
 
+    public var isGoodsListFeed: Bool {
+        let lower = feedType.lowercased()
+        return lower == "goodslist" || lower == "feedgoods" || !goodsListItems.isEmpty || !goodsListTitle.isEmpty
+    }
+
     public var needsDetailRefresh: Bool {
         if kind == .feedArticle && articleParts.isEmpty { return true }
         if kind == .vote && vote == nil { return true }
+        if (feedType.lowercased() == "goodslist" || feedType.lowercased() == "feedgoods") && goodsListItems.isEmpty { return true }
         if isTruncated || message.contains("查看更多") { return true }
         if totalPicCount > mediaItems.count { return true }
         if subTabID == "6" && priceText.isEmpty { return true }
@@ -842,6 +897,7 @@ public struct FeedItem: Identifiable, Hashable, Sendable, Codable {
             && lhs.isModified == rhs.isModified
             && lhs.ratingInfo == rhs.ratingInfo
             && lhs.videoInfo == rhs.videoInfo
+            && lhs.goodsListItems == rhs.goodsListItems
     }
 
     public mutating func mergePreservedMetadata(from fallback: FeedItem) {
@@ -874,6 +930,15 @@ public struct FeedItem: Identifiable, Hashable, Sendable, Codable {
         }
         if !isModified && fallback.isModified {
             isModified = true
+        }
+        if goodsListItems.isEmpty && !fallback.goodsListItems.isEmpty {
+            goodsListItems = fallback.goodsListItems
+        }
+        if goodsListTitle.isEmpty && !fallback.goodsListTitle.isEmpty {
+            goodsListTitle = fallback.goodsListTitle
+        }
+        if goodsListID.isEmpty && !fallback.goodsListID.isEmpty {
+            goodsListID = fallback.goodsListID
         }
     }
 
@@ -1537,6 +1602,96 @@ public struct FeedItem: Identifiable, Hashable, Sendable, Codable {
         ratingInfo = parsedRatingInfo
         videoInfo = FeedVideoInfo.from(json: json, extraObjects: extraObjects)
 
+        let gInfo = json.goodsListInfo.isObject ? json.goodsListInfo : json.goods_list_info
+        goodsListID = [gInfo.id.identifier, json.goods_list_id.identifier, json.goodsListId.identifier].first { !$0.isEmpty && $0 != "0" } ?? ""
+        goodsListTitle = [gInfo.title.string].first { !$0.isEmpty } ?? ""
+        goodsListOpenVote = gInfo.is_open_vote.bool || gInfo.is_open_vote.int > 0
+        goodsListItemNum = gInfo.item_num.int > 0 ? gInfo.item_num.int : json.item_num.int
+        goodsListVoteNum = gInfo.vote_num.int > 0 ? gInfo.vote_num.int : json.vote_num.int
+
+        let rawGoodsItems = !json.goodsListItem.array.isEmpty
+            ? json.goodsListItem.array
+            : (!json.goods_list_item.array.isEmpty ? json.goods_list_item.array : gInfo.goodsListItem.array)
+        var parsedGoodsList: [FeedGoodsListItem] = []
+        for (gIdx, g) in rawGoodsItems.enumerated() {
+            let sourceGoods = g.extra_entities.array.first ?? g.extraEntities.array.first ?? g
+            let gTitle = [
+                g.product_goods_title.string,
+                sourceGoods.product_goods_title.string,
+                g.goods_title.string,
+                sourceGoods.goods_title.string,
+                g.title.string
+            ].first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? ""
+            let gCover = coolapkNormalizedURL([
+                g.product_goods_cover.string,
+                sourceGoods.product_goods_cover.string,
+                g.goods_pic.string,
+                g.cover.string,
+                g.pic.string
+            ].first { !$0.isEmpty } ?? "")
+            guard !gTitle.isEmpty || !gCover.isEmpty else { continue }
+            let rawGPrice = [
+                g.price.string,
+                sourceGoods.price.string,
+                g.goods_price.string,
+                g.price_text.string
+            ].first { !$0.isEmpty } ?? ""
+            let formattedGPrice: String = {
+                if rawGPrice.isEmpty { return "" }
+                if rawGPrice.hasPrefix("¥") || rawGPrice.hasPrefix("￥") { return rawGPrice }
+                if Double(rawGPrice) != nil { return "¥\(rawGPrice)" }
+                return rawGPrice
+            }()
+            let gMall = [
+                sourceGoods.mall_name.string,
+                sourceGoods.mall_title.string,
+                g.mall_name.string,
+                g.mall_title.string
+            ].first { !$0.isEmpty } ?? ""
+            let gNote = [g.note.string, g.message.string, g.sub_title.string].first { !$0.isEmpty } ?? ""
+            let gBuyURL = [
+                sourceGoods.product_goods_url.string,
+                sourceGoods.goods_url.string,
+                sourceGoods.sell_url.string,
+                sourceGoods.url.string,
+                sourceGoods.goods_buy_url.string,
+                g.product_goods_url.string,
+                g.goods_url.string,
+                g.sell_url.string,
+                g.url.string
+            ].first { !$0.isEmpty } ?? ""
+            let gItemInfo = g.goodsListInfo.isObject ? g.goodsListInfo : g.goods_list_info
+            let gItemID = [
+                gItemInfo.item_id.identifier,
+                g.id.identifier,
+                g.feed_id.identifier,
+                g.entityId.identifier
+            ].first { !$0.isEmpty && $0 != "0" } ?? "\(gIdx)"
+            let gGoodsID = [
+                g.product_goods_id.identifier,
+                sourceGoods.product_goods_id.identifier,
+                sourceGoods.id.identifier
+            ].first { !$0.isEmpty && $0 != "0" } ?? gItemID
+            let gVotes = [gItemInfo.vote_num.int, g.vote_num.int, g.voteNum.int].first { $0 > 0 } ?? 0
+            let gVoted = gItemInfo.is_vote.bool || gItemInfo.is_vote.int > 0 || g.is_vote.bool || g.is_vote.int > 0 || g.isVote.bool || g.isVote.int > 0
+            let gRank = g.sort.int > 0 ? g.sort.int : (gIdx + 1)
+            parsedGoodsList.append(FeedGoodsListItem(
+                id: "\(gIdx)-\(gItemID)",
+                itemID: gItemID,
+                goodsID: gGoodsID,
+                title: gTitle,
+                cover: gCover,
+                priceText: formattedGPrice,
+                mallName: gMall,
+                note: gNote,
+                buyURL: gBuyURL,
+                voteNum: gVotes,
+                isVoted: gVoted,
+                rank: gRank
+            ))
+        }
+        goodsListItems = parsedGoodsList
+
         switch feedType {
         case "feedArticle": kind = .feedArticle
         case "product": kind = .product
@@ -1547,7 +1702,7 @@ public struct FeedItem: Identifiable, Hashable, Sendable, Codable {
         case "dyh", "dyhArticle": kind = .dyh
         case "ershou": kind = .ershou
         case "rating", "ratingFeed", "feed_rating", "nodeRating": kind = .rating
-        case "feed", "feed_reply", "reply", "comment", "apkcomment", "apkComment": kind = isArticle ? .feedArticle : (parsedRatingInfo != nil ? .rating : (isSecondHandPost ? .ershou : .feed))
+        case "feed", "feed_reply", "reply", "comment", "apkcomment", "apkComment", "goodsList", "goodslist", "feedgoods", "goods": kind = isArticle ? .feedArticle : (parsedRatingInfo != nil ? .rating : (isSecondHandPost ? .ershou : .feed))
         default: kind = !questionID.isEmpty ? .answer : (parsedRatingInfo != nil ? .rating : (isSecondHandPost ? .ershou : (parsedType.isEmpty ? .feed : .unknown)))
         }
 
@@ -1737,6 +1892,12 @@ public struct FeedItem: Identifiable, Hashable, Sendable, Codable {
         isModified = try c.decodeIfPresent(Bool.self, forKey: .isModified) ?? (changeCount > 0)
         ratingInfo = try c.decodeIfPresent(FeedRatingInfo.self, forKey: .ratingInfo)
         videoInfo = try c.decodeIfPresent(FeedVideoInfo.self, forKey: .videoInfo)
+        goodsListID = try c.decodeIfPresent(String.self, forKey: .goodsListID) ?? ""
+        goodsListTitle = try c.decodeIfPresent(String.self, forKey: .goodsListTitle) ?? ""
+        goodsListOpenVote = try c.decodeIfPresent(Bool.self, forKey: .goodsListOpenVote) ?? false
+        goodsListItemNum = try c.decodeIfPresent(Int.self, forKey: .goodsListItemNum) ?? 0
+        goodsListVoteNum = try c.decodeIfPresent(Int.self, forKey: .goodsListVoteNum) ?? 0
+        goodsListItems = try c.decodeIfPresent([FeedGoodsListItem].self, forKey: .goodsListItems) ?? []
     }
 
     private static func extractFeedIDFromURL(_ rawURL: String) -> String? {

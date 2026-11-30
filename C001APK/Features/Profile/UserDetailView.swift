@@ -90,8 +90,27 @@ public struct UserDetailView: View {
         }
     }
 
+    private var isSelfUser: Bool {
+        appState.accounts.isLoggedIn && (
+            appState.accounts.activeUID == resolvedNumericUID
+            || appState.accounts.activeUID == uid
+            || appState.currentUserProfile?.id == resolvedNumericUID
+        )
+    }
+
     private var visibleUserTabs: [UserTab] {
-        UserTab.allCases
+        let isSelf = isSelfUser
+        let cloudTitles = Set(profile?.cloudTabTitles ?? [])
+        return UserTab.allCases.filter { candidate in
+            switch candidate {
+            case .replies:
+                return isSelf
+            case .likes:
+                return isSelf || cloudTitles.contains("赞过")
+            case .home, .feeds, .following, .fans, .collections, .htmlFeeds, .qa, .coolpic, .ratings, .goods, .ershou:
+                return true
+            }
+        }
     }
 
     public init(uid: String, initialUsername: String? = nil, initialAvatar: String? = nil, initialTab: String? = nil) {

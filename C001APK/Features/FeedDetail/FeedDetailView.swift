@@ -218,9 +218,8 @@ public struct FeedDetailView: View {
 
     private func detailScroll(_ feed: FeedItem) -> some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                Color.clear.frame(height: 0).id("feed-detail-top")
-                LazyVStack(alignment: .leading, spacing: 12) {
+            List {
+                Section {
                     VStack(alignment: .leading, spacing: 14) {
                         authorBar(feed)
 
@@ -271,6 +270,10 @@ public struct FeedDetailView: View {
                         .animation(.easeInOut(duration: 0.25), value: feed.articleParts.count)
                         .animation(.easeInOut(duration: 0.25), value: feed.message.utf16.count)
                         .animation(.easeInOut(duration: 0.25), value: feed.mediaItems.count)
+
+                    if !feed.goodsListItems.isEmpty {
+                        goodsListSection(feed)
+                    }
 
                     if let vote = feed.vote {
                         voteSection(vote)
@@ -353,6 +356,10 @@ public struct FeedDetailView: View {
                 .padding(.horizontal, 12)
                 .frame(maxWidth: 760, alignment: .leading)
                 .frame(maxWidth: .infinity)
+                .id("feed-detail-top")
+                .listRowInsets(EdgeInsets(top: 10, leading: 0, bottom: 6, trailing: 0))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
 
                 if feed.kind == .question {
                     let triggerAnswerID: String? = viewModel.answers.count >= 5
@@ -415,15 +422,24 @@ public struct FeedDetailView: View {
                     }
                     .frame(maxWidth: 760, alignment: .leading)
                     .frame(maxWidth: .infinity)
+                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
                 }
 
                 repliesHeader(feed)
+                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 2, trailing: 0))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                }
 
-                repliesSection(feed)
+                Section {
+                    repliesSection(feed)
+                }
             }
-            .padding(.top, 10)
-            .padding(.bottom, 20)
-            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .listSectionSeparator(.hidden)
             .onScrollGeometryChange(for: CGFloat.self) { geo in
                 geo.contentOffset.y + geo.contentInsets.top
             } action: { _, offset in
@@ -798,84 +814,246 @@ public struct FeedDetailView: View {
         let coinIDs = Set(coinOnlyReplies.map(\.id))
         let normalReplies = visibleReplies.filter { !coinIDs.contains($0.id) }
 
-        LazyVStack(alignment: .leading, spacing: 10) {
-            if !coinOnlyReplies.isEmpty {
-                DisclosureGroup("已折叠 \(coinOnlyReplies.count) 条酷币表情评论", isExpanded: $viewModel.isCoinRepliesExpanded) {
-                    LazyVStack(spacing: 10) {
-                        ForEach(coinOnlyReplies) { reply in
-                            replyRow(reply, feed: feed)
-                        }
+        if !coinOnlyReplies.isEmpty {
+            DisclosureGroup("已折叠 \(coinOnlyReplies.count) 条酷币表情评论", isExpanded: $viewModel.isCoinRepliesExpanded) {
+                VStack(spacing: 10) {
+                    ForEach(coinOnlyReplies) { reply in
+                        replyRow(reply, feed: feed)
                     }
-                    .padding(.top, 8)
                 }
-                .padding(14)
-                .c001CardStyle(cornerRadius: 16)
-                .padding(.horizontal, 12)
+                .padding(.top, 8)
             }
+            .padding(14)
+            .c001CardStyle(cornerRadius: 16)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
+            .listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 0))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+        }
 
-            if viewModel.repliesDeferred && visibleReplies.isEmpty {
-                ContentUnavailableView {
-                    Label("暂未加载评论", systemImage: "shield.lefthalf.filled")
-                } description: {
-                    Text("尚未获取数盟设备标识，为避免自动弹出人机验证，已暂缓自动拉取评论。")
-                } actions: {
-                    Button("加载评论") {
-                        Task { await viewModel.loadDeferredReplies(appState: appState) }
-                    }
-                    .buttonStyle(.borderedProminent)
+        if viewModel.repliesDeferred && visibleReplies.isEmpty {
+            ContentUnavailableView {
+                Label("暂未加载评论", systemImage: "shield.lefthalf.filled")
+            } description: {
+                Text("尚未获取数盟设备标识，为避免自动弹出人机验证，已暂缓自动拉取评论。")
+            } actions: {
+                Button("加载评论") {
+                    Task { await viewModel.loadDeferredReplies(appState: appState) }
                 }
-                .padding(.vertical, 20)
-            } else if viewModel.isLoadingReplies && visibleReplies.isEmpty {
+                .buttonStyle(.borderedProminent)
+            }
+            .padding(.vertical, 20)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
+            .listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 0))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+        } else if viewModel.isLoadingReplies && visibleReplies.isEmpty {
+            ProgressView()
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 32)
+                .listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 0))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+        } else if normalReplies.isEmpty && coinOnlyReplies.isEmpty {
+            ContentUnavailableView("暂无评论", systemImage: "bubble.right")
+                .padding(.vertical, 24)
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
+                .listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 0))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+        } else {
+            if viewModel.isLoadingReplies {
                 ProgressView()
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 32)
-            } else if normalReplies.isEmpty && coinOnlyReplies.isEmpty {
-                ContentUnavailableView("暂无评论", systemImage: "bubble.right")
-                    .padding(.vertical, 24)
-            } else {
-                if viewModel.isLoadingReplies {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                }
-                ForEach(Array(normalReplies.enumerated()), id: \.element.id) { index, reply in
-                    replyRow(reply, feed: feed)
-                        .onAppear {
-                            if normalReplies.count >= 8 && index >= normalReplies.count - 2 {
-                                Task { await viewModel.loadMoreReplies(appState: appState) }
-                            }
+                    .padding(.vertical, 10)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
+            ForEach(Array(normalReplies.enumerated()), id: \.element.id) { index, reply in
+                replyRow(reply, feed: feed)
+                    .frame(maxWidth: 760)
+                    .frame(maxWidth: .infinity)
+                    .listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 0))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button {
+                            UIPasteboard.general.string = FeedHTMLParser.plainText(reply.message)
+                            appState.showToast("已复制评论")
+                        } label: {
+                            Label("复制", systemImage: "doc.on.doc")
                         }
-                }
-                if viewModel.isLoadingMoreReplies {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                }
+                        .tint(.gray)
+
+                        Button {
+                            Task { await viewModel.toggleReplyLike(reply, appState: appState) }
+                        } label: {
+                            Label(reply.isLiked ? "取消赞" : "点赞", systemImage: reply.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
+                        }
+                        .tint(.pink)
+
+                        Button {
+                            if appState.accounts.isLoggedIn {
+                                appState.composeMode = .replyToComment(targetID: reply.id, replyToName: reply.username)
+                            } else {
+                                appState.showLoginSheet = true
+                            }
+                        } label: {
+                            Label("回复", systemImage: "arrowshape.turn.up.left.fill")
+                        }
+                        .tint(.accentColor)
+                    }
+                    .onAppear {
+                        if normalReplies.count >= 8 && index >= normalReplies.count - 2 {
+                            Task { await viewModel.loadMoreReplies(appState: appState) }
+                        }
+                    }
+            }
+            if viewModel.isLoadingMoreReplies {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 16, trailing: 0))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
             }
         }
-        .frame(maxWidth: 760)
-        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private func goodsListSection(_ feed: FeedItem) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: feed.goodsListOpenVote ? "crown.fill" : "bag.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+                Text(feed.goodsListTitle.isEmpty ? "好物清单" : feed.goodsListTitle)
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text("共 \(feed.goodsListItems.count) 件")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            ForEach(feed.goodsListItems) { item in
+                goodsListRow(item, feed: feed)
+            }
+        }
+        .padding(12)
+        .c001NestedSurface(cornerRadius: 16)
+    }
+
+    private func goodsListRow(_ item: FeedGoodsListItem, feed: FeedItem) -> some View {
+        HStack(spacing: 10) {
+            ZStack(alignment: .topLeading) {
+                if !item.cover.isEmpty {
+                    RemoteImageView(url: item.cover, maxPixelSize: 180, contentMode: .fill)
+                        .frame(width: 58, height: 58)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                } else {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.12))
+                        .frame(width: 58, height: 58)
+                        .overlay {
+                            Image(systemName: "bag.fill")
+                                .foregroundStyle(Color.accentColor)
+                        }
+                }
+                if item.rank > 0 && (feed.goodsListOpenVote || item.rank <= 3) {
+                    Text("\(item.rank)")
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(item.rank == 1 ? Color.orange : Color.black.opacity(0.6), in: Capsule())
+                        .padding(3)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+
+                HStack(spacing: 6) {
+                    if !item.priceText.isEmpty {
+                        Text(item.priceText)
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(Color.accentColor)
+                    }
+                    if !item.mallName.isEmpty {
+                        Text(item.mallName)
+                            .font(.caption2.weight(.medium))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color(.tertiarySystemFill), in: Capsule())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                if !item.note.isEmpty {
+                    Text(item.note)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if feed.goodsListOpenVote {
+                Button {
+                    guard appState.accounts.isLoggedIn else {
+                        appState.showLoginSheet = true
+                        return
+                    }
+                    let listID = feed.goodsListID.isEmpty ? feed.id : feed.goodsListID
+                    let nextVote = item.isVoted ? -1 : 1
+                    Task {
+                        do {
+                            try await API.voteGoodsListItem(goodsListID: listID, itemID: item.itemID, vote: nextVote)
+                            await viewModel.loadAll(appState: appState, forceRefreshDetail: true)
+                        } catch {
+                            _ = await appState.handleAPIError(error)
+                        }
+                    }
+                } label: {
+                    VStack(spacing: 2) {
+                        Image(systemName: item.isVoted ? "hand.thumbsup.fill" : "hand.thumbsup")
+                            .font(.caption.weight(.semibold))
+                        Text("\(item.voteNum)")
+                            .font(.caption2.monospacedDigit())
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .foregroundStyle(item.isVoted ? Color.accentColor : Color.secondary)
+                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            } else if !item.buyURL.isEmpty {
+                Image(systemName: "arrow.up.right.square")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(10)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .onTapGesture {
+            if !item.buyURL.isEmpty {
+                appState.openRawLink(item.buyURL, title: item.title)
+            }
+        }
     }
 
     private func replyRow(_ reply: ReplyItem, feed: FeedItem) -> some View {
         let replyAvatarID = "reply-avatar-\(detailSeed)-\(reply.id)"
-        return SwipeableReplyCard(
-            onReply: {
-                if appState.accounts.isLoggedIn {
-                    appState.composeMode = .replyToComment(targetID: reply.id, replyToName: reply.username)
-                } else {
-                    appState.showLoginSheet = true
-                }
-            },
-            onLike: {
-                Task { await viewModel.toggleReplyLike(reply, appState: appState) }
-            },
-            isLiked: reply.isLiked,
-            onCopy: {
-                UIPasteboard.general.string = FeedHTMLParser.plainText(reply.message)
-                appState.showToast("已复制评论")
-            }
-        ) {
+        return Group {
             HStack(alignment: .top, spacing: 10) {
                 Button {
                     if !reply.uid.isEmpty {

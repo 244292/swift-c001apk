@@ -33,50 +33,88 @@ public struct ReplyThreadSheet: View {
 
     public var body: some View {
         NavigationStack {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
+            List {
+                Section {
                     sectionHeader("原评论")
+                        .listRowInsets(EdgeInsets(top: 10, leading: 0, bottom: 4, trailing: 0))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
                     replyCard(rootItem, isRoot: true)
                         .padding(.horizontal, 12)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 0))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                }
 
+                Section {
                     sectionHeader("全部回复")
+                        .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 4, trailing: 0))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
 
                     if (!hasLoaded || isLoading) && items.isEmpty {
                         ProgressView()
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 28)
+                            .listRowInsets(EdgeInsets())
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
                     } else if items.isEmpty {
                         ContentUnavailableView("暂无楼中楼回复", systemImage: "bubble.right")
                             .frame(maxWidth: .infinity, minHeight: 160)
+                            .listRowInsets(EdgeInsets())
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
                     } else {
                         ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                            SwipeableReplyCard(
-                                onReply: { openReplyComposer(for: item) },
-                                onLike: { Task { await toggleReplyLike(item) } },
-                                isLiked: item.isLiked,
-                                onCopy: {
-                                    UIPasteboard.general.string = FeedHTMLParser.plainText(item.message)
-                                    appState.showToast("已复制评论")
+                            replyCard(item, isRoot: false)
+                                .padding(.horizontal, 12)
+                                .listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 0))
+                                .listRowSeparator(.hidden)
+                                .listRowBackground(Color.clear)
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    Button {
+                                        UIPasteboard.general.string = FeedHTMLParser.plainText(item.message)
+                                        appState.showToast("已复制评论")
+                                    } label: {
+                                        Label("复制", systemImage: "doc.on.doc")
+                                    }
+                                    .tint(.gray)
+
+                                    Button {
+                                        Task { await toggleReplyLike(item) }
+                                    } label: {
+                                        Label(item.isLiked ? "取消赞" : "点赞", systemImage: item.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
+                                    }
+                                    .tint(.pink)
+
+                                    Button {
+                                        openReplyComposer(for: item)
+                                    } label: {
+                                        Label("回复", systemImage: "arrowshape.turn.up.left.fill")
+                                    }
+                                    .tint(.accentColor)
                                 }
-                            ) {
-                                replyCard(item, isRoot: false)
-                            }
-                            .padding(.horizontal, 12)
-                            .onAppear {
-                                if items.count >= 8 && index >= items.count - 2 {
-                                    Task { await loadMore() }
+                                .onAppear {
+                                    if items.count >= 8 && index >= items.count - 2 {
+                                        Task { await loadMore() }
+                                    }
                                 }
-                            }
                         }
                         if isLoadingMore {
                             ProgressView()
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 12)
+                                .listRowInsets(EdgeInsets())
+                                .listRowSeparator(.hidden)
+                                .listRowBackground(Color.clear)
                         }
                     }
                 }
-                .padding(.vertical, 10)
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .listSectionSeparator(.hidden)
             .refreshable {
                 await loadInitial()
             }

@@ -50,6 +50,13 @@ public struct UserProfile: Identifiable, Hashable, Sendable {
     public var registerDate: Date?
     public var loginTime: Date?
     public var deviceTitle: String
+    public var albumNum: Int
+    public var apkDevNum: Int
+    public var apkFollowNum: Int
+    public var discoveryNum: Int
+    public var goodsCount: Int
+    public var goodsStoreStatus: Int
+    public var cloudTabTitles: [String]
     public var homeTabCards: [UserHomeSectionCard]
 
     public static func == (lhs: UserProfile, rhs: UserProfile) -> Bool { lhs.id == rhs.id }
@@ -108,6 +115,18 @@ public struct UserProfile: Identifiable, Hashable, Sendable {
         registerDate = json.regdate.date
         loginTime = json.logintime.date
         deviceTitle = json.device_title.string.isEmpty ? json.user_device.string : json.device_title.string
+        albumNum = json.album_num.int > 0 ? json.album_num.int : json.albumNum.int
+        apkDevNum = json.apk_dev_num.int > 0 ? json.apk_dev_num.int : json.apkDevNum.int
+        apkFollowNum = json.apk_follow_num.int > 0 ? json.apk_follow_num.int : json.apkFollowNum.int
+        discoveryNum = json.discovery_num.int > 0 ? json.discovery_num.int : json.discoveryNum.int
+        goodsCount = json.goods_count.int > 0 ? json.goods_count.int : json.goodsCount.int
+        goodsStoreStatus = json.goods_store_status.int > 0 ? json.goods_store_status.int : json.goodsStoreStatus.int
+        let rawTabList = !json.tabList.array.isEmpty ? json.tabList.array : json.tabs.array
+        cloudTabTitles = rawTabList.compactMap { t in
+            let s = t.isString ? t.string : (t.title.string.isEmpty ? t.name.string : t.title.string)
+            let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
 
         var parsedCards: [UserHomeSectionCard] = []
         var topLevelHotFeeds: [FeedItem] = []

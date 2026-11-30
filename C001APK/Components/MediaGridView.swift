@@ -350,8 +350,8 @@ extension MediaGridView {
                     .font(.caption2.weight(.semibold))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .glassEffect(.regular, in: .capsule)
-                    .foregroundStyle(.primary)
+                    .background(Color.black.opacity(0.56), in: Capsule())
+                    .foregroundStyle(.white)
                 }
                 if showHDR { badgePill("HDR") }
                 if showGIF { badgePill("GIF") }
@@ -367,8 +367,8 @@ extension MediaGridView {
             .font(.caption2.weight(.semibold))
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .glassEffect(.regular, in: .capsule)
-            .foregroundStyle(.primary)
+            .background(Color.black.opacity(0.56), in: Capsule())
+            .foregroundStyle(.white)
     }
 
     private static let aspectRatioRegex = try? NSRegularExpression(pattern: #"[_@](\d{2,5})x(\d{2,5})(?:\D|$)"#)
@@ -630,8 +630,8 @@ public struct PhotoStackCardView<MenuContent: View>: View {
                             .font(.caption2.weight(.semibold))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
-                            .glassEffect(.regular, in: .capsule)
-                            .foregroundStyle(.primary)
+                            .background(Color.black.opacity(0.56), in: Capsule())
+                            .foregroundStyle(.white)
                         }
                         if showStackHDR { stackPill("HDR") }
                         if activeItem.isGif { stackPill("GIF") }
@@ -668,7 +668,8 @@ public struct PhotoStackCardView<MenuContent: View>: View {
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .glassEffect(.regular.interactive(), in: .capsule)
+                        .background(Color.black.opacity(0.56), in: Capsule())
+                        .foregroundStyle(.white)
                     }
                 }
             }
@@ -784,8 +785,8 @@ public struct PhotoStackCardView<MenuContent: View>: View {
             .monospacedDigit()
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .glassEffect(.regular, in: .capsule)
-            .foregroundStyle(.primary)
+            .background(Color.black.opacity(0.56), in: Capsule())
+            .foregroundStyle(.white)
     }
 }
 
@@ -1245,14 +1246,16 @@ public struct MediaContextMenuPreview: View {
                             .font(.caption2.weight(.semibold))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 3)
-                            .glassEffect(.regular, in: .capsule)
+                            .background(Color.black.opacity(0.56), in: Capsule())
+                            .foregroundStyle(.white)
                         }
                         if isHDR {
                             Text("HDR")
                                 .font(.caption2.weight(.semibold))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 3)
-                                .glassEffect(.regular, in: .capsule)
+                                .background(Color.black.opacity(0.56), in: Capsule())
+                                .foregroundStyle(.white)
                         }
                     }
                     .padding(8)
