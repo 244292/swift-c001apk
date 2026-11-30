@@ -18,7 +18,10 @@ public struct ReplyThreadSheet: View {
     @State private var isLoadingMore = false
     @State private var hasMore = true
     @State private var currentPage = 1
-    @State private var threadComposeMode: ComposeMode?
+    @State private var inlineReplyTarget: ReplyItem?
+    @State private var inlineReplyText = ""
+    @State private var isSendingInlineReply = false
+    @FocusState private var isInlineReplyFocused: Bool
 
     public init(
         rootReply: ReplyItem,
@@ -33,6 +36,7 @@ public struct ReplyThreadSheet: View {
 
     public var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             List {
                 Section {
                     sectionHeader("原评论")
@@ -44,6 +48,14 @@ public struct ReplyThreadSheet: View {
                         .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 0))
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
+                    if inlineReplyTarget?.id == rootItem.id {
+                        inlineReplyComposerCard(for: rootItem)
+                            .padding(.horizontal, 12)
+                            .id("inline-reply-\(rootItem.id)")
+                            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 0))
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                    }
                 }
 
                 Section {
@@ -100,6 +112,15 @@ public struct ReplyThreadSheet: View {
                                         Task { await loadMore() }
                                     }
                                 }
+
+                            if inlineReplyTarget?.id == item.id {
+                                inlineReplyComposerCard(for: item)
+                                    .padding(.horizontal, 12)
+                                    .id("inline-reply-\(item.id)")
+                                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 0))
+                                    .listRowSeparator(.hidden)
+                                    .listRowBackground(Color.clear)
+                            }
                         }
                         if isLoadingMore {
                             ProgressView()
@@ -140,6 +161,16 @@ public struct ReplyThreadSheet: View {
             .onChange(of: appState.feedRefreshTrigger) { _, _ in
                 Task { await loadInitial() }
             }
+            .onChange(of: inlineReplyTarget?.id) { _, targetID in
+                guard let targetID else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                    withAnimation(.snappy) {
+                        proxy.scrollTo("inline-reply-\(targetID)", anchor: .bottom)
+                    }
+                    isInlineReplyFocused = true
+                }
+            }
+            }
         }
         .environment(\.zoomNamespace, sheetZoomNamespace)
         .environment(\.mediaOpenAction) { items, index, sourcePrefix in
@@ -149,13 +180,7 @@ public struct ReplyThreadSheet: View {
             MediaViewerView(presentation: presentation)
                 .environment(\.zoomNamespace, sheetZoomNamespace)
         }
-        .sheet(item: $threadComposeMode) { mode in
-            ComposeSheet(mode: mode)
-                .presentationDetents([.height(340), .medium, .large])
-                .presentationDragIndicator(.hidden)
-                .presentationBackground(.clear)
-                .presentationCornerRadius(28)
-        }
+
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationContentInteraction(.scrolls)
@@ -170,10 +195,100 @@ public struct ReplyThreadSheet: View {
     }
 
     private func openReplyComposer(for target: ReplyItem) {
-        if appState.accounts.isLoggedIn {
-            threadComposeMode = .replyToComment(targetID: target.id, replyToName: target.username)
-        } else {
+        guard appState.accounts.isLoggedIn else {
             appState.showLoginSheet = true
+            return
+        }
+        withAnimation(.snappy(duration: 0.24)) {
+            if inlineReplyTarget?.id == target.id {
+                inlineReplyTarget = nil
+                isInlineReplyFocused = false
+            } else {
+                inlineReplyTarget = target
+                inlineReplyText = ""
+            }
+        }
+    }
+
+    private func inlineReplyComposerCard(for target: ReplyItem) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text("回复 @\(target.username)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+                Spacer()
+                Button("取消") {
+                    isInlineReplyFocused = false
+                    withAnimation(.snappy(duration: 0.22)) {
+                        inlineReplyTarget = nil
+                        inlineReplyText = ""
+                    }
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .buttonStyle(.plain)
+            }
+
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField("写下回复…", text: $inlineReplyText, axis: .vertical)
+                    .font(.subheadline)
+                    .lineLimit(1...5)
+                    .focused($isInlineReplyFocused)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                Button {
+                    Task { await sendInlineReply(to: target) }
+                } label: {
+                    Group {
+                        if isSendingInlineReply {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Image(systemName: "arrow.up")
+                                .font(.subheadline.weight(.bold))
+                        }
+                    }
+                    .frame(width: 34, height: 34)
+                    .foregroundStyle(.white)
+                    .background(
+                        inlineReplyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSendingInlineReply
+                            ? Color.secondary.opacity(0.35)
+                            : Color.accentColor,
+                        in: Circle()
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(inlineReplyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSendingInlineReply)
+            }
+        }
+        .padding(12)
+        .c001CardStyle(cornerRadius: 18)
+        .overlay {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(Color.accentColor.opacity(0.28), lineWidth: 1)
+        }
+        .transition(.opacity.combined(with: .move(edge: .top)))
+    }
+
+    private func sendInlineReply(to target: ReplyItem) async {
+        let trimmed = inlineReplyText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !isSendingInlineReply else { return }
+        isSendingInlineReply = true
+        defer { isSendingInlineReply = false }
+        do {
+            _ = try await API.postReply(targetID: target.id, message: trimmed, isReply: true)
+            isInlineReplyFocused = false
+            withAnimation(.snappy(duration: 0.22)) {
+                inlineReplyTarget = nil
+                inlineReplyText = ""
+            }
+            appState.showToast("回复已发送")
+            await loadInitial()
+            appState.feedRefreshTrigger += 1
+        } catch {
+            _ = await appState.handleAPIError(error)
         }
     }
 

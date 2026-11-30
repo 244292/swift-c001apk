@@ -2138,7 +2138,35 @@ public struct CollectionDetailView: View {
         if isLocalOnlyRoute {
             return Self.defaultFallbackTabs
         }
-        return serverTabs.isEmpty ? Self.defaultFallbackTabs : serverTabs
+        guard !serverTabs.isEmpty else {
+            return Self.defaultFallbackTabs
+        }
+        let currentRows = rows
+        guard !currentRows.isEmpty else {
+            return serverTabs
+        }
+        var result = serverTabs
+        let coveredFilters = Set(result.compactMap(\.fallbackFilter))
+        var seenIDs = Set(result.map(\.id))
+        for f in CollectionFilterTab.allCases where f != .all && !coveredFilters.contains(f) {
+            let hasMatch = currentRows.contains { row in
+                switch row {
+                case let .feed(feed):
+                    return f.matches(feed)
+                case .app:
+                    return f == .apk
+                default:
+                    return false
+                }
+            }
+            if hasMatch {
+                let extraID = "cloud-fallback-\(f.rawValue)"
+                if seenIDs.insert(extraID).inserted {
+                    result.append(CollectionDynamicTab(id: extraID, title: f.rawValue, url: nil, fallbackFilter: f))
+                }
+            }
+        }
+        return result
     }
 
     private var selectedTabItem: CollectionDynamicTab {
