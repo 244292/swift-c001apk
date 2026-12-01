@@ -217,98 +217,85 @@ public struct ChatThreadView: View {
         let items = visibleMessages
         let navAvatarID = "chat-nav-avatar-\(chatSeed)"
 
-        VStack(spacing: 0) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        if !items.isEmpty && viewModel.hasMore {
-                            Button("加载更早消息") {
-                                Task { await viewModel.loadOlder(appState: appState) }
-                            }
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .padding(.top, 8)
-                            .padding(.bottom, 6)
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    if !items.isEmpty && viewModel.hasMore {
+                        Button("加载更早消息") {
+                            Task { await viewModel.loadOlder(appState: appState) }
                         }
-
-                        ForEach(Array(items.enumerated()), id: \.element.id) { index, msg in
-                            let prev = index > 0 ? items[index - 1] : nil
-                            let next = index + 1 < items.count ? items[index + 1] : nil
-                            let showsTimeAbove = shouldShowTimestampHeader(current: msg, previous: prev)
-                            let nextShowsTimeAbove = next.map { shouldShowTimestampHeader(current: $0, previous: msg) } ?? false
-                            let isFirstInCluster = showsTimeAbove || prev?.fromUID != msg.fromUID
-                            let isLastInCluster = nextShowsTimeAbove || next?.fromUID != msg.fromUID
-
-                            VStack(spacing: 6) {
-                                if showsTimeAbove {
-                                    timestampHeader(for: msg)
-                                }
-                                messageRow(msg, isLastInCluster: isLastInCluster)
-                            }
-                            .padding(.top, index == 0 ? 4 : (showsTimeAbove ? 14 : (isFirstInCluster ? 10 : 4)))
-                            .transition(.opacity.combined(with: .move(edge: .bottom)))
-                            .id(msg.id)
-                        }
-
-                        Color.clear
-                            .frame(height: 1)
-                            .id(bottomAnchorID)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 8)
+                        .padding(.bottom, 6)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .frame(maxWidth: .infinity, minHeight: 200, alignment: .bottom)
-                }
-                .defaultScrollAnchor(.bottom)
-                .scrollDismissesKeyboard(.interactively)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    if isComposerFocused || showEmojiPanel || isKeyboardVisible {
-                        dismissKeyboardAndEmoji()
-                    }
-                }
-                .onChange(of: items.last?.id) { _, lastID in
-                    guard let lastID, lastID != lastObservedTailID else { return }
-                    let shouldAnimate = (lastObservedTailID != nil)
-                    lastObservedTailID = lastID
-                    if shouldAnimate {
-                        withAnimation(.snappy(duration: 0.24)) {
-                            proxy.scrollTo(bottomAnchorID, anchor: .bottom)
+
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, msg in
+                        let prev = index > 0 ? items[index - 1] : nil
+                        let next = index + 1 < items.count ? items[index + 1] : nil
+                        let showsTimeAbove = shouldShowTimestampHeader(current: msg, previous: prev)
+                        let nextShowsTimeAbove = next.map { shouldShowTimestampHeader(current: $0, previous: msg) } ?? false
+                        let isFirstInCluster = showsTimeAbove || prev?.fromUID != msg.fromUID
+                        let isLastInCluster = nextShowsTimeAbove || next?.fromUID != msg.fromUID
+
+                        VStack(spacing: 6) {
+                            if showsTimeAbove {
+                                timestampHeader(for: msg)
+                            }
+                            messageRow(msg, isLastInCluster: isLastInCluster)
                         }
-                    } else {
+                        .padding(.top, index == 0 ? 4 : (showsTimeAbove ? 14 : (isFirstInCluster ? 10 : 4)))
+                        .id(msg.id)
+                    }
+
+                    Color.clear
+                        .frame(height: 1)
+                        .id(bottomAnchorID)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, minHeight: 200, alignment: .bottom)
+            }
+            .defaultScrollAnchor(.bottom)
+            .scrollDismissesKeyboard(.interactively)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if isComposerFocused || showEmojiPanel || isKeyboardVisible {
+                    dismissKeyboardAndEmoji()
+                }
+            }
+            .onChange(of: items.last?.id) { _, lastID in
+                guard let lastID, lastID != lastObservedTailID else { return }
+                let shouldAnimate = (lastObservedTailID != nil)
+                lastObservedTailID = lastID
+                if shouldAnimate {
+                    withAnimation(.snappy(duration: 0.24)) {
                         proxy.scrollTo(bottomAnchorID, anchor: .bottom)
                     }
+                } else {
+                    proxy.scrollTo(bottomAnchorID, anchor: .bottom)
                 }
-                .onChange(of: isComposerFocused) { _, focused in
-                    if focused {
-                        isDismissingKeyboardForEmoji = false
-                        if showEmojiPanel {
-                            Task { @MainActor in
-                                try? await Task.sleep(for: .milliseconds(360))
-                                guard isComposerFocused, showEmojiPanel, keyboardOverlapHeight < 80 else { return }
-                                withAnimation(.snappy(duration: 0.20, extraBounce: 0)) {
-                                    showEmojiPanel = false
-                                }
+            }
+            .onChange(of: isComposerFocused) { _, focused in
+                if focused {
+                    isDismissingKeyboardForEmoji = false
+                    if showEmojiPanel {
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(360))
+                            guard isComposerFocused, showEmojiPanel, keyboardOverlapHeight < 80 else { return }
+                            withAnimation(.snappy(duration: 0.20, extraBounce: 0)) {
+                                showEmojiPanel = false
                             }
                         }
                     }
                 }
-                .onChange(of: bottomSpacerHeight > 0) { wasOpen, isOpen in
-                    guard !wasOpen, isOpen else { return }
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(60))
-                        withAnimation(.snappy(duration: 0.24)) {
-                            proxy.scrollTo(bottomAnchorID, anchor: .bottom)
-                        }
-                    }
-                }
-                .safeAreaBar(edge: .bottom, spacing: 0) {
-                    composerBar
-                }
             }
-
-            if bottomSpacerHeight > 0 {
-                bottomTraySlot
+            .safeAreaBar(edge: .bottom, spacing: 0) {
+                composerBar
             }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            bottomTraySlot
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
@@ -596,6 +583,7 @@ public struct ChatThreadView: View {
 
     private func updateKeyboardOverlap(from notification: Notification, hiding: Bool = false) {
         let duration = (notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
+        let curveRaw = (notification.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? Int) ?? 7
         let targetOverlap: CGFloat
         if hiding {
             targetOverlap = 0
@@ -615,12 +603,17 @@ public struct ChatThreadView: View {
         if targetOverlap > 120 {
             lastKnownKeyboardHeight = targetOverlap
         }
-        if duration > 0.01 {
-            withAnimation(.easeOut(duration: max(0.16, duration))) {
+        if duration <= 0.01 {
+            keyboardOverlapHeight = targetOverlap
+        } else if hiding || curveRaw == 7 {
+            let snappyDuration = hiding ? min(0.22, max(0.16, duration)) : min(0.25, max(0.18, duration))
+            withAnimation(.snappy(duration: snappyDuration, extraBounce: 0)) {
                 keyboardOverlapHeight = targetOverlap
             }
         } else {
-            keyboardOverlapHeight = targetOverlap
+            withAnimation(.easeOut(duration: max(0.16, duration))) {
+                keyboardOverlapHeight = targetOverlap
+            }
         }
     }
 
@@ -727,6 +720,7 @@ public struct ChatThreadView: View {
 
         return ZStack(alignment: .top) {
             Color.clear
+                .frame(maxWidth: .infinity)
                 .frame(height: bottomSpacerHeight)
 
             if showEmojiPanel {
@@ -743,7 +737,10 @@ public struct ChatThreadView: View {
                 .transition(.opacity)
             }
         }
+        .frame(maxWidth: .infinity)
+        .frame(height: bottomSpacerHeight)
         .clipped()
+        .allowsHitTesting(showEmojiPanel)
     }
 }
 

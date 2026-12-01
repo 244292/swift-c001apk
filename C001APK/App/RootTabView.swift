@@ -41,7 +41,8 @@ public struct RootTabView: View {
                 if let payload = activeAccessoryPayload ?? lastRenderedFeedAccessory {
                     FeedDetailBottomAccessory(
                         payload: payload,
-                        handlers: appState.feedAccessoryHandlers(for: payload.seed)
+                        handlers: appState.feedAccessoryHandlers(for: payload.seed),
+                        isActive: bottomAccessoryEnabled
                     )
                     .allowsHitTesting(bottomAccessoryEnabled)
                 }
@@ -362,9 +363,14 @@ private struct FeedDetailBottomAccessory: View {
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
     let payload: FeedDetailAccessoryPayload
     let handlers: FeedDetailAccessoryHandlers?
+    let isActive: Bool
+    @State private var lastActiveIsInline = false
+
+    private var isInline: Bool {
+        isActive ? (placement == .inline) : lastActiveIsInline
+    }
 
     var body: some View {
-        let isInline = (placement == .inline)
         HStack(spacing: isInline ? 4 : 8) {
             Button {
                 handlers?.onComment()
@@ -425,5 +431,25 @@ private struct FeedDetailBottomAccessory: View {
         }
         .padding(.horizontal, isInline ? 8 : 6)
         .padding(.vertical, isInline ? 4 : 6)
+        .transaction { transaction in
+            if !isActive {
+                transaction.animation = nil
+            }
+        }
+        .onAppear {
+            if isActive {
+                lastActiveIsInline = (placement == .inline)
+            }
+        }
+        .onChange(of: placement) { _, newPlacement in
+            if isActive {
+                lastActiveIsInline = (newPlacement == .inline)
+            }
+        }
+        .onChange(of: isActive) { _, active in
+            if active {
+                lastActiveIsInline = (placement == .inline)
+            }
+        }
     }
 }
