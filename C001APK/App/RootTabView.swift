@@ -247,10 +247,9 @@ public struct AppRouteDestinationView: View {
             PageFeedView(link: link, title: title)
                 .c001NativeTopBar()
                 .applyZoomTransition(sourceID: transitionID, in: zoomNamespace)
-        case let .scopedSearch(context, transitionID):
+        case let .scopedSearch(context, _):
             ScopedSearchView(context: context)
                 .c001NativeTopBar()
-                .applyZoomTransition(sourceID: transitionID, in: zoomNamespace)
         case .partitionHub:
             PartitionHubView()
                 .c001NativeTopBar()

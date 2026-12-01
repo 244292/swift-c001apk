@@ -149,10 +149,8 @@ public struct CollapsedNavEntityToolbar: ToolbarContent {
                                         .truncationMode(.tail)
                                 }
                             }
-                            .fixedSize(horizontal: true, vertical: false)
-                            .frame(maxWidth: 165, minHeight: 24, maxHeight: 24, alignment: .leading)
+                            .frame(maxWidth: 128, minHeight: 24, maxHeight: 24, alignment: .leading)
                             .clipped()
-                            .layoutPriority(1)
                         }
                     }
                     .frame(height: 24)

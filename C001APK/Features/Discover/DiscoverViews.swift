@@ -213,7 +213,7 @@ public struct TopicDetailView: View {
                     )
                 }
 
-                ToolbarItemGroup(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarTrailing) {
                     let cleanTag = TopicItem.cleanTitle(topic?.title.isEmpty == false ? topic!.title : tag)
                     ScopedSearchToolbarButton(context: ScopedSearchContext(
                         kind: .topic,
@@ -221,8 +221,10 @@ public struct TopicDetailView: View {
                         pageType: "tag",
                         pageParam: cleanTag
                     ))
+                }
 
-                    if !currentSortOptions.isEmpty {
+                if !currentSortOptions.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
                         let tab = selectedTabItem
                         let options = currentSortOptions
                         let selectedID = selectedSortOption(for: tab)?.id ?? options[0].id
@@ -241,7 +243,7 @@ public struct TopicDetailView: View {
                                 }
                             }
                         } label: {
-                            Image(systemName: "arrow.up.arrow.down")
+                            Label("排序方式", systemImage: "arrow.up.arrow.down")
                         }
                         .accessibilityLabel("排序方式")
                         .transition(.opacity.combined(with: .scale(scale: 0.85)))
@@ -892,7 +894,7 @@ public struct ProductDetailView: View {
                     )
                 }
 
-                ToolbarItemGroup(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarTrailing) {
                     let scopedTitle = product?.title.isEmpty == false ? product!.title : (initialTitle ?? "数码设备")
                     let scopedID = (product?.id.isEmpty == false ? product!.id : productID)
                     ScopedSearchToolbarButton(context: ScopedSearchContext(
@@ -901,8 +903,10 @@ public struct ProductDetailView: View {
                         pageType: "product_phone",
                         pageParam: scopedID
                     ))
+                }
 
-                    if !currentSortOptions.isEmpty {
+                if !currentSortOptions.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
                         let chip = selectedChip
                         let options = currentSortOptions
                         let selectedID = selectedSortOption(for: chip.id)?.id ?? options[0].id
@@ -921,7 +925,7 @@ public struct ProductDetailView: View {
                                 }
                             }
                         } label: {
-                            Image(systemName: "arrow.up.arrow.down")
+                            Label("排序方式", systemImage: "arrow.up.arrow.down")
                         }
                         .accessibilityLabel("排序方式")
                         .transition(.opacity.combined(with: .scale(scale: 0.85)))
@@ -1715,7 +1719,7 @@ public struct AppDetailView: View {
                         }
                     )
                 }
-                ToolbarItemGroup(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarTrailing) {
                     let scopedTitle = app?.title.isEmpty == false ? app!.title : (initialTitle ?? "应用")
                     let scopedID = (app?.id.isEmpty == false ? app!.id : appID)
                     ScopedSearchToolbarButton(context: ScopedSearchContext(
@@ -1724,7 +1728,9 @@ public struct AppDetailView: View {
                         pageType: "apk",
                         pageParam: scopedID
                     ))
+                }
 
+                ToolbarItem(placement: .topBarTrailing) {
                     let sortOptions: [(id: String, title: String)] = [
                         ("lastupdate_desc", "最近回复"),
                         ("dateline_desc", "最新发布"),
@@ -1747,7 +1753,7 @@ public struct AppDetailView: View {
                             }
                         }
                     } label: {
-                        Image(systemName: "arrow.up.arrow.down")
+                        Label("排序方式", systemImage: "arrow.up.arrow.down")
                     }
                     .accessibilityLabel("排序方式")
                 }
@@ -3363,10 +3369,12 @@ public struct PageFeedView: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarTrailing) {
                     ScopedSearchToolbarButton(context: .board(link: link, title: title))
+                }
 
-                    if !currentSortOptions.isEmpty {
+                if !currentSortOptions.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
                         let tabID = activeTabKey
                         let tabURL = subTabs.isEmpty ? link : activeTab.url
                         let options = currentSortOptions
@@ -3386,7 +3394,7 @@ public struct PageFeedView: View {
                                 }
                             }
                         } label: {
-                            Image(systemName: "arrow.up.arrow.down")
+                            Label("排序方式", systemImage: "arrow.up.arrow.down")
                         }
                         .accessibilityLabel("排序方式")
                         .transition(.opacity.combined(with: .scale(scale: 0.85)))

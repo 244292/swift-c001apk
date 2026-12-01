@@ -80,9 +80,9 @@ public struct SearchView: View {
                         }
                     }
                 } label: {
-                    Image(systemName: viewModel.feedFilter == .all && viewModel.category == .all && viewModel.sortOrder == .defaultOrder
-                          ? "line.3.horizontal.decrease.circle"
-                          : "line.3.horizontal.decrease.circle.fill")
+                    let isFiltered = viewModel.feedFilter != .all || viewModel.category != .all || viewModel.sortOrder != .defaultOrder
+                    Label("筛选与排序", systemImage: "line.3.horizontal.decrease")
+                        .foregroundStyle(isFiltered ? Color.accentColor : Color.primary)
                 }
                 .accessibilityLabel("搜索类型与排序")
             }
@@ -475,20 +475,16 @@ public struct ScopedSearchToolbarButton: View {
     public let context: ScopedSearchContext
 
     @Environment(AppState.self) private var appState
-    @Environment(\.zoomNamespace) private var zoomNamespace
-    @State private var transitionSeed = UUID().uuidString
 
     public init(context: ScopedSearchContext) {
         self.context = context
     }
 
     public var body: some View {
-        let sourceID = "scoped-search-\(context.kind.rawValue)-\(transitionSeed)"
         Button {
-            appState.push(.scopedSearch(context: context, transitionID: sourceID))
+            appState.push(.scopedSearch(context: context, transitionID: nil))
         } label: {
-            Image(systemName: "magnifyingglass")
-                .applyZoomCapsuleSource(id: sourceID, in: zoomNamespace)
+            Label("搜索\(context.kind.scopeLabel)", systemImage: "magnifyingglass")
         }
         .accessibilityLabel("搜索\(context.kind.scopeLabel)")
     }
@@ -575,9 +571,9 @@ public struct ScopedSearchView: View {
                         }
                     }
                 } label: {
-                    Image(systemName: viewModel.feedFilter == .all && viewModel.sortOrder == .defaultOrder
-                          ? "line.3.horizontal.decrease.circle"
-                          : "line.3.horizontal.decrease.circle.fill")
+                    let isFiltered = viewModel.feedFilter != .all || viewModel.sortOrder != .defaultOrder
+                    Label("筛选与排序", systemImage: "line.3.horizontal.decrease")
+                        .foregroundStyle(isFiltered ? Color.accentColor : Color.primary)
                 }
                 .accessibilityLabel("搜索筛选与排序")
             }

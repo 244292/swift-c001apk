@@ -203,7 +203,7 @@ public struct UserDetailView: View {
                     )
                 }
 
-                ToolbarItemGroup(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarTrailing) {
                     let targetUID = (profile?.id.isEmpty == false ? profile!.id : resolvedNumericUID)
                     ScopedSearchToolbarButton(context: ScopedSearchContext(
                         kind: .user,
@@ -211,24 +211,29 @@ public struct UserDetailView: View {
                         pageType: "user",
                         pageParam: targetUID
                     ))
+                }
 
-                    if uid != appState.accounts.activeUID {
-                        if appState.accounts.isLoggedIn {
-                            Button {
-                                let targetName = profile?.username ?? initialUsername ?? ""
-                                let targetAvatar = profile?.avatar ?? initialAvatar ?? ""
-                                appState.push(.chat(
-                                    ukey: targetUID,
-                                    uid: targetUID,
-                                    username: targetName,
-                                    avatar: targetAvatar
-                                ))
-                            } label: {
-                                Image(systemName: "envelope")
-                            }
-                            .accessibilityLabel("发私信")
+                if resolvedNumericUID != appState.accounts.activeUID && appState.accounts.isLoggedIn {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        let targetUID = (profile?.id.isEmpty == false ? profile!.id : resolvedNumericUID)
+                        Button {
+                            let targetName = profile?.username ?? initialUsername ?? ""
+                            let targetAvatar = profile?.avatar ?? initialAvatar ?? ""
+                            appState.push(.chat(
+                                ukey: targetUID,
+                                uid: targetUID,
+                                username: targetName,
+                                avatar: targetAvatar
+                            ))
+                        } label: {
+                            Label("发私信", systemImage: "envelope")
                         }
+                        .accessibilityLabel("发私信")
+                    }
+                }
 
+                if resolvedNumericUID != appState.accounts.activeUID {
+                    ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Button {
                                 if let profile {
@@ -262,8 +267,9 @@ public struct UserDetailView: View {
                                 )
                             }
                         } label: {
-                            Image(systemName: "ellipsis.circle")
+                            Label("更多选项", systemImage: "ellipsis.circle")
                         }
+                        .accessibilityLabel("更多选项")
                     }
                 }
             }

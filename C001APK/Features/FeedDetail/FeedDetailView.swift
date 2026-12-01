@@ -110,7 +110,7 @@ public struct FeedDetailView: View {
                     )
                 }
 
-                ToolbarItemGroup(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarTrailing) {
                     if isExporting {
                         ProgressView()
                     } else {
@@ -162,8 +162,9 @@ public struct FeedDetailView: View {
                                 }
                             }
                         } label: {
-                            Image(systemName: "ellipsis.circle")
+                            Label("更多操作", systemImage: "ellipsis.circle")
                         }
+                        .accessibilityLabel("更多操作")
                     }
                 }
             }
