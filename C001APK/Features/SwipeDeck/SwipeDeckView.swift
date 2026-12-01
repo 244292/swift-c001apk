@@ -55,15 +55,15 @@ public struct SwipeDeckView: View {
             } else {
                 GeometryReader { geo in
                     let cardWidth = min(max(geo.size.width - 42, 272), 404)
-                    let cardHeight = min(max(geo.size.height - 54, 410), max(430, geo.size.height * 0.83))
-                    let mediaHeight = floor(cardHeight * 0.67)
+                    let cardHeight = min(max(geo.size.height - 28, 430), max(450, geo.size.height * 0.90))
+                    let mediaHeight = min(floor(cardHeight * 0.75), max(240, cardHeight - 136))
                     let currentCard = viewModel.cards[safe: viewModel.currentIndex]
                     let stagePhase = clampedPhase(maxIndex: max(0, viewModel.cards.count - 1))
                     let baseSlot = Int(floor(stagePhase))
                     let lowSlot = max(0, baseSlot - 1)
                     let highSlot = min(max(0, viewModel.cards.count - 1), baseSlot + 1)
                     let visibleSlots = !viewModel.cards.isEmpty && lowSlot <= highSlot ? Array(lowSlot...highSlot) : []
-                    let mediaHitZone = CGRect(x: 12, y: 12, width: max(120, cardWidth - 24), height: max(120, mediaHeight - 12))
+                    let mediaHitZone = CGRect(x: 12, y: 10, width: max(120, cardWidth - 24), height: max(120, mediaHeight - 10))
 
                     ZStack {
                         ForEach(visibleSlots, id: \.self) { index in
@@ -97,7 +97,7 @@ public struct SwipeDeckView: View {
                             ))
                         }
                         .frame(width: cardWidth, height: cardHeight)
-                        .offset(y: -12)
+                        .offset(y: -4)
                         .coordinateSpace(name: "SwipeCardStageSpace")
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -320,8 +320,8 @@ private struct SwipeFeedCardItemView: View {
                         transitionSeed: transitionSeed,
                         enableZoomSource: true,
                         disableHDR: appState.settings.disableHDR,
-                        cardHeight: max(200, mediaHeight - 32),
-                        maxAdaptiveHeight: max(200, mediaHeight - 32),
+                        cardHeight: max(210, mediaHeight - 24),
+                        maxAdaptiveHeight: max(210, mediaHeight - 24),
                         cornerRadius: 20,
                         adaptiveContentMode: false,
                         adaptivePerItemAspect: true,
@@ -342,18 +342,18 @@ private struct SwipeFeedCardItemView: View {
                         }
                     )
                     .padding(.horizontal, 12)
-                    .padding(.top, 12)
+                    .padding(.top, 10)
                 } else if let first = items.first {
                     singlePortraitMedia(item: first)
                         .padding(.horizontal, 12)
-                        .padding(.top, 12)
+                        .padding(.top, 10)
                 }
 
             }
             .frame(height: mediaHeight)
 
-            // Bottom ~33%: Concise feed metadata + drag-friendly area
-            VStack(alignment: .leading, spacing: 8) {
+            // Bottom area: Concise feed metadata + drag-friendly area
+            VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     Button {
                         if !feed.uid.isEmpty {
@@ -421,7 +421,7 @@ private struct SwipeFeedCardItemView: View {
                         Text(card.plainSummary)
                             .font(.footnote)
                             .foregroundStyle(.secondary)
-                            .lineLimit(feed.messageTitle.isEmpty ? 3 : 2)
+                            .lineLimit(feed.messageTitle.isEmpty ? 2 : 1)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
@@ -462,15 +462,16 @@ private struct SwipeFeedCardItemView: View {
                     }
                     .buttonStyle(.plain)
 
+                    let isBookmarked = appState.historyAndFav.isFavoritedAnywhere(feed)
                     Button {
                         appState.favoritePickerFeed = feed
                     } label: {
-                        Image(systemName: feed.isFavorited ? "star.fill" : "star")
+                        Image(systemName: isBookmarked ? "star.fill" : "star")
                             .font(.caption.weight(.medium))
-                            .foregroundStyle(feed.isFavorited ? Color.orange : Color.primary)
+                            .foregroundStyle(isBookmarked ? Color.orange : Color.primary)
                             .frame(width: 30, height: 28)
                             .background(
-                                feed.isFavorited ? Color.orange.opacity(0.14) : Color(.tertiarySystemFill),
+                                isBookmarked ? Color.orange.opacity(0.14) : Color(.tertiarySystemFill),
                                 in: Circle()
                             )
                     }
@@ -481,8 +482,8 @@ private struct SwipeFeedCardItemView: View {
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.top, 8)
-            .padding(.bottom, 14)
+            .padding(.top, 6)
+            .padding(.bottom, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .frame(width: cardWidth, height: cardHeight)

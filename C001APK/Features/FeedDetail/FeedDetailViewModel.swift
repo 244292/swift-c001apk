@@ -116,10 +116,10 @@ public final class FeedDetailViewModel {
             }
             let shouldRefreshProductMeta = !alreadyVerified && initialFeed.priceText.isEmpty && (initialFeed.subTabID == "6" || hasProductRelation)
             let willResolveRemote = initialFeed.needsDetailRefresh || shouldRefreshProductMeta
-            isResolvingInitialDetail = willResolveRemote || (initialFeed.kind == .question && (answers.isEmpty || forceRefreshDetail))
+            let shouldReloadAnswers = initialFeed.kind == .question && (answers.isEmpty || forceRefreshDetail)
+            isResolvingInitialDetail = initialFeed.needsDetailRefresh || shouldReloadAnswers
             appState.cacheFeedDetail(initialFeed, verified: (!initialFeed.needsDetailRefresh && !shouldRefreshProductMeta) || alreadyVerified)
             appState.historyAndFav.recordVisit(initialFeed, enabled: appState.settings.recordHistory)
-            let shouldReloadAnswers = initialFeed.kind == .question && (answers.isEmpty || forceRefreshDetail)
             async let repliesTask: Void = repliesDeferred
                 ? ()
                 : fetchReplies(page: 1, append: false, appState: appState)
@@ -129,9 +129,8 @@ public final class FeedDetailViewModel {
             async let detailTask: FeedItem? = willResolveRemote
                 ? fetchFeedDetail(appState: appState)
                 : nil
-            _ = await (repliesTask, answersTask)
-            isLoadingReplies = false
-            if var loaded = await detailTask {
+            let (loadedDetail, _) = await (detailTask, answersTask)
+            if var loaded = loadedDetail {
                 loaded.mergePreservedMetadata(from: initialFeed)
                 preheatFeedMedia(loaded)
                 if !Self.isBodyEquivalent(initialFeed, loaded) {
@@ -145,6 +144,8 @@ public final class FeedDetailViewModel {
             }
             isResolvingInitialDetail = false
             isLoadingFeed = false
+            _ = await repliesTask
+            isLoadingReplies = false
             return
         }
 

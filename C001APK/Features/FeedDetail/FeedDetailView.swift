@@ -162,7 +162,7 @@ public struct FeedDetailView: View {
                                 }
                             }
                         } label: {
-                            Label("更多操作", systemImage: "ellipsis.circle")
+                            Label("更多操作", systemImage: "ellipsis")
                         }
                         .accessibilityLabel("更多操作")
                     }
@@ -474,7 +474,7 @@ public struct FeedDetailView: View {
                 guard scrollToComments,
                       !didScrollToInitialComments,
                       !viewModel.isResolvingInitialDetail else { return }
-                try? await Task.sleep(for: .milliseconds(200))
+                try? await Task.sleep(for: .milliseconds(40))
                 guard !Task.isCancelled, !didScrollToInitialComments else { return }
                 didScrollToInitialComments = true
                 withAnimation(.snappy(duration: 0.28)) {

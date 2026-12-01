@@ -131,6 +131,7 @@ public final class HistoryAndFavStore {
     public private(set) var favorites: [LocalFavoriteEntry] = []
     private var localFavoriteIDSet: Set<String> = []
     private var allFavoriteIDSet: Set<String> = []
+    private var clearedServerFavoriteIDs: Set<String> = []
     public private(set) var folders: [LocalCollectionFolder] = []
     public private(set) var cachedCloudCollections: [CollectionItem] = []
     public private(set) var cachedCloudEntries: [CachedCloudFavoriteEntry] = []
@@ -298,15 +299,18 @@ public final class HistoryAndFavStore {
     }
 
     public func updateCloudCache(collections: [CollectionItem], entries: [CachedCloudFavoriteEntry]) {
-        defer { rebuildLocalFavoriteIDSet() }
         cachedCloudCollections = collections
         cachedCloudEntries = entries
+        clearedServerFavoriteIDs.removeAll()
         persistCloudCache()
     }
 
     public func appendCloudCachedEntries(_ newEntries: [CachedCloudFavoriteEntry]) {
         let existingIDs = Set(cachedCloudEntries.map(\.id))
         let unique = newEntries.filter { !existingIDs.contains($0.id) }
+        for entry in newEntries {
+            clearedServerFavoriteIDs.remove(entry.feed.id)
+        }
         guard !unique.isEmpty else { return }
         cachedCloudEntries.append(contentsOf: unique)
         persistCloudCache()
@@ -374,7 +378,7 @@ public final class HistoryAndFavStore {
     }
 
     public func isFavoritedAnywhere(_ feed: FeedItem) -> Bool {
-        feed.isFavorited || allFavoriteIDSet.contains(feed.id)
+        (feed.isFavorited && !clearedServerFavoriteIDs.contains(feed.id)) || allFavoriteIDSet.contains(feed.id)
     }
 
     public func isFavoritedAnywhere(id: String) -> Bool {
@@ -395,17 +399,26 @@ public final class HistoryAndFavStore {
     }
 
     public func isLocallyFavorited(feedID: String, inLocalFolderID folderID: String) -> Bool {
-        let targetNorm: String? = folders.first(where: { $0.id == folderID }).map { Self.normalizedFolderTitle($0.title) }
+        let targetNorm = folders.first(where: { $0.id == folderID }).map { Self.normalizedFolderTitle($0.title) }
         return favorites.contains { entry in
-            guard entry.id == feedID && !entry.resolvedIsCloudSynced else { return false }
-            if entry.resolvedCollectionID == folderID { return true }
-            if let targetNorm,
-               let entryFolder = folders.first(where: { $0.id == entry.resolvedCollectionID }),
-               Self.normalizedFolderTitle(entryFolder.title) == targetNorm {
-                return true
-            }
-            return false
+            matchesLocalFavorite(entry, feedID: feedID, folderID: folderID, targetNorm: targetNorm)
         }
+    }
+
+    private func matchesLocalFavorite(
+        _ entry: LocalFavoriteEntry,
+        feedID: String,
+        folderID: String,
+        targetNorm: String?
+    ) -> Bool {
+        guard entry.id == feedID && !entry.resolvedIsCloudSynced else { return false }
+        if entry.resolvedCollectionID == folderID { return true }
+        if let targetNorm,
+           let entryFolder = folders.first(where: { $0.id == entry.resolvedCollectionID }),
+           Self.normalizedFolderTitle(entryFolder.title) == targetNorm {
+            return true
+        }
+        return false
     }
 
     public func isCloudFavorited(feedID: String, inCloudCollection col: CollectionItem) -> Bool {
@@ -485,6 +498,37 @@ public final class HistoryAndFavStore {
     public func removeFavorite(id: String) {
         favorites.removeAll { $0.id == id }
         persistFavorites()
+    }
+
+    public func removeLocalFavorite(feedID: String, folderID: String) {
+        let targetNorm = folders.first(where: { $0.id == folderID }).map { Self.normalizedFolderTitle($0.title) }
+        favorites.removeAll { entry in
+            matchesLocalFavorite(entry, feedID: feedID, folderID: folderID, targetNorm: targetNorm)
+        }
+        persistFavorites()
+    }
+
+    public func removeCloudFavorite(
+        feedID: String,
+        collectionID: String,
+        hasRemainingCloudCollections: Bool
+    ) {
+        cachedCloudEntries.removeAll { $0.feed.id == feedID && $0.collectionID == collectionID }
+        if let idx = cachedCloudCollections.firstIndex(where: { $0.id == collectionID }) {
+            cachedCloudCollections[idx].isBeCollected = false
+            cachedCloudCollections[idx].itemNum = max(0, cachedCloudCollections[idx].itemNum - 1)
+        }
+        let stillHasCloudEntry = hasRemainingCloudCollections
+            || cachedCloudEntries.contains(where: { $0.feed.id == feedID })
+        if !stillHasCloudEntry {
+            let hadLegacyCloud = favorites.contains { $0.id == feedID && $0.resolvedIsCloudSynced }
+            if hadLegacyCloud {
+                favorites.removeAll { $0.id == feedID && $0.resolvedIsCloudSynced }
+                persistFavorites()
+            }
+            clearedServerFavoriteIDs.insert(feedID)
+        }
+        persistCloudCache()
     }
 
     public func removeFavorites(ids: Set<String>) {
@@ -568,6 +612,7 @@ public final class HistoryAndFavStore {
     }
 
     private func persistCloudCache() {
+        rebuildLocalFavoriteIDSet()
         let payload = CloudFavoritesCachePayload(collections: cachedCloudCollections, entries: cachedCloudEntries)
         if let data = try? JSONEncoder().encode(payload) {
             defaults.set(data, forKey: Self.cloudCacheKey)

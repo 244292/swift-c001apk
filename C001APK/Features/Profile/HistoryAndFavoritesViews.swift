@@ -651,7 +651,7 @@ public struct FavoritesListView: View {
                         Label("从剪贴板导入 JSON", systemImage: "square.and.arrow.down")
                     }
                 } label: {
-                    Image(systemName: "ellipsis.circle")
+                    Label("更多操作", systemImage: "ellipsis")
                 }
             }
         }

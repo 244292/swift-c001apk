@@ -203,19 +203,24 @@ public struct UserDetailView: View {
                     )
                 }
 
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
                     let targetUID = (profile?.id.isEmpty == false ? profile!.id : resolvedNumericUID)
-                    ScopedSearchToolbarButton(context: ScopedSearchContext(
-                        kind: .user,
-                        title: displayTitle,
-                        pageType: "user",
-                        pageParam: targetUID
-                    ))
-                }
+                    Button {
+                        appState.push(.scopedSearch(
+                            context: ScopedSearchContext(
+                                kind: .user,
+                                title: displayTitle,
+                                pageType: "user",
+                                pageParam: targetUID
+                            ),
+                            transitionID: nil
+                        ))
+                    } label: {
+                        Label("搜索用户", systemImage: "magnifyingglass")
+                    }
+                    .accessibilityLabel("搜索用户")
 
-                if resolvedNumericUID != appState.accounts.activeUID && appState.accounts.isLoggedIn {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        let targetUID = (profile?.id.isEmpty == false ? profile!.id : resolvedNumericUID)
+                    if resolvedNumericUID != appState.accounts.activeUID && appState.accounts.isLoggedIn {
                         Button {
                             let targetName = profile?.username ?? initialUsername ?? ""
                             let targetAvatar = profile?.avatar ?? initialAvatar ?? ""
@@ -230,10 +235,8 @@ public struct UserDetailView: View {
                         }
                         .accessibilityLabel("发私信")
                     }
-                }
 
-                if resolvedNumericUID != appState.accounts.activeUID {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    if resolvedNumericUID != appState.accounts.activeUID {
                         Menu {
                             Button {
                                 if let profile {
@@ -267,7 +270,7 @@ public struct UserDetailView: View {
                                 )
                             }
                         } label: {
-                            Label("更多选项", systemImage: "ellipsis.circle")
+                            Label("更多选项", systemImage: "ellipsis")
                         }
                         .accessibilityLabel("更多选项")
                     }

@@ -57,7 +57,12 @@ public struct CollectionPickerSheet: View {
                             isCloud: false,
                             isSelected: selected
                         ) {
-                            saveToFolder(id: folder.id, title: folder.title, isCloudFolder: false)
+                            toggleFolderSelection(
+                                id: folder.id,
+                                title: folder.title,
+                                isCloudFolder: false,
+                                isSelected: selected
+                            )
                         }
                     }
                 }
@@ -97,20 +102,17 @@ public struct CollectionPickerSheet: View {
                                     isCloud: true,
                                     isSelected: selected
                                 ) {
-                                    saveToFolder(id: col.id, title: col.title, isCloudFolder: true)
+                                    toggleFolderSelection(
+                                        id: col.id,
+                                        title: col.title,
+                                        isCloudFolder: true,
+                                        isSelected: selected
+                                    )
                                 }
                             }
                         }
                     } header: {
                         Text("云端收藏夹")
-                    }
-                }
-
-                if appState.historyAndFav.isFavoritedAnywhere(feed) {
-                    Section {
-                        Button("从当前收藏移除", role: .destructive) {
-                            Task { await removeFavorite() }
-                        }
                     }
                 }
             }
@@ -220,10 +222,20 @@ public struct CollectionPickerSheet: View {
         appState.showToast("已创建本机收藏夹「\(name)」")
     }
 
-    private func saveToFolder(id: String, title: String, isCloudFolder: Bool) {
+    private func toggleFolderSelection(
+        id: String,
+        title: String,
+        isCloudFolder: Bool,
+        isSelected: Bool
+    ) {
         if !isCloudFolder {
-            appState.historyAndFav.saveFavorite(feed, folderID: id, folderTitle: title, isCloudSynced: false)
-            appState.showToast("已保存到本机「\(title)」")
+            if isSelected {
+                appState.historyAndFav.removeLocalFavorite(feedID: feed.id, folderID: id)
+                appState.showToast("已从本机「\(title)」移除")
+            } else {
+                appState.historyAndFav.saveFavorite(feed, folderID: id, folderTitle: title, isCloudSynced: false)
+                appState.showToast("已保存到本机「\(title)」")
+            }
             dismiss()
             return
         }
@@ -233,36 +245,54 @@ public struct CollectionPickerSheet: View {
             Task {
                 defer { isSaving = false }
                 do {
-                    try await API.collectFeedToCollection(feedID: feed.id, addCollectionIDs: [id])
-                    appState.historyAndFav.saveFavorite(feed, folderID: id, folderTitle: title, isCloudSynced: true)
-                    appState.showToast("已同步收藏到云端「\(title)」")
+                    if isSelected {
+                        try await API.collectFeedToCollection(
+                            feedID: feed.id,
+                            addCollectionIDs: [],
+                            cancelCollectionIDs: [id]
+                        )
+                        if let idx = cloudCollections.firstIndex(where: { $0.id == id }) {
+                            cloudCollections[idx].isBeCollected = false
+                            cloudCollections[idx].itemNum = max(0, cloudCollections[idx].itemNum - 1)
+                        }
+                        let hasRemainingCloud = cloudCollections.contains { col in
+                            col.id != id && appState.historyAndFav.isCloudFavorited(feedID: feed.id, inCloudCollection: col)
+                        }
+                        appState.historyAndFav.removeCloudFavorite(
+                            feedID: feed.id,
+                            collectionID: id,
+                            hasRemainingCloudCollections: hasRemainingCloud
+                        )
+                        appState.showToast("已从云端「\(title)」移除")
+                    } else {
+                        try await API.collectFeedToCollection(feedID: feed.id, addCollectionIDs: [id])
+                        if let idx = cloudCollections.firstIndex(where: { $0.id == id }) {
+                            cloudCollections[idx].isBeCollected = true
+                            cloudCollections[idx].itemNum += 1
+                        }
+                        appState.historyAndFav.saveFavorite(feed, folderID: id, folderTitle: title, isCloudSynced: true)
+                        appState.showToast("已同步收藏到云端「\(title)」")
+                    }
                     dismiss()
                 } catch {
                     _ = await appState.handleAPIError(error)
                 }
             }
         } else {
-            let localFolder = appState.historyAndFav.createFolder(title: title, linkedCloudID: nil)
-            appState.historyAndFav.saveFavorite(feed, folderID: localFolder.id, folderTitle: localFolder.title, isCloudSynced: false)
-            appState.showToast("已保存到本机「\(localFolder.title)」")
+            let norm = HistoryAndFavStore.normalizedFolderTitle(title)
+            if isSelected,
+               let matchingLocal = appState.historyAndFav.folders.first(where: {
+                   !$0.isCloudLinked && HistoryAndFavStore.normalizedFolderTitle($0.title) == norm
+               }) {
+                appState.historyAndFav.removeLocalFavorite(feedID: feed.id, folderID: matchingLocal.id)
+                appState.showToast("已从本机「\(matchingLocal.title)」移除")
+            } else {
+                let localFolder = appState.historyAndFav.createFolder(title: title, linkedCloudID: nil)
+                appState.historyAndFav.saveFavorite(feed, folderID: localFolder.id, folderTitle: localFolder.title, isCloudSynced: false)
+                appState.showToast("已保存到本机「\(localFolder.title)」")
+            }
             dismiss()
         }
-    }
-
-    private func removeFavorite() async {
-        appState.historyAndFav.removeFavorite(id: feed.id)
-        let remainingCloud = appState.historyAndFav.cachedCloudEntries.filter { $0.feed.id != feed.id }
-        if remainingCloud.count != appState.historyAndFav.cachedCloudEntries.count {
-            appState.historyAndFav.updateCloudCache(
-                collections: appState.historyAndFav.cachedCloudCollections,
-                entries: remainingCloud
-            )
-        }
-        if isCloudWriteEnabled && (feed.isFavorited || appState.historyAndFav.isFavoritedAnywhere(id: feed.id)) {
-            try? await API.collectFeed(id: feed.id, collected: false)
-        }
-        appState.showToast("已取消收藏")
-        dismiss()
     }
 }
 
