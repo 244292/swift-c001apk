@@ -214,7 +214,6 @@ public struct ChatThreadView: View {
 
     public var body: some View {
         let items = visibleMessages
-        let navAvatarID = "chat-nav-avatar-\(chatSeed)"
 
         ScrollViewReader { proxy in
             ScrollView {
@@ -304,11 +303,10 @@ public struct ChatThreadView: View {
                         uid: peerUID,
                         initialUsername: peerName,
                         initialAvatar: resolvedPeerAvatar,
-                        transitionID: navAvatarID
+                        transitionID: nil
                     ))
                 } label: {
                     AvatarView(url: resolvedPeerAvatar, size: 32)
-                        .applyZoomSource(id: navAvatarID, in: zoomNamespace, cornerRadius: 16)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("查看用户主页")
