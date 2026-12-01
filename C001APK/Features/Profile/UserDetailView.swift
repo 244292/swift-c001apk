@@ -17,6 +17,8 @@ public struct UserDetailView: View {
     @State private var following: [UserBrief] = []
     @State private var tab: UserTab = .home
     @State private var scrolledTab: UserTab? = .home
+    @State private var pendingInitialTab: UserTab?
+    @State private var didAttemptInitialTabResync = false
     @State private var tabErrors: [UserTab: String] = [:]
     @State private var loadedTabs: Set<UserTab> = []
     @State private var pageByTab: [UserTab: Int] = [:]
@@ -119,6 +121,7 @@ public struct UserDetailView: View {
         let resolvedTab = UserTab(rawValue: initialTab ?? "") ?? .home
         self._tab = State(initialValue: resolvedTab)
         self._scrolledTab = State(initialValue: resolvedTab)
+        self._pendingInitialTab = State(initialValue: resolvedTab == .home ? nil : resolvedTab)
     }
 
     public var body: some View {
@@ -126,26 +129,37 @@ public struct UserDetailView: View {
         let activeUserTabIdx = userTabs.firstIndex(of: tab) ?? 0
         ScrollViewReader { proxy in
             ZStack(alignment: .top) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 0) {
-                        ForEach(Array(userTabs.enumerated()), id: \.element.id) { idx, item in
-                            Group {
-                                if headerScroll.isTabMounted(item, index: idx, activeIndex: activeUserTabIdx) {
-                                    tabScrollPage(for: item)
-                                } else {
-                                    Color.clear
+                ScrollViewReader { horizontalProxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 0) {
+                            ForEach(Array(userTabs.enumerated()), id: \.element) { idx, item in
+                                Group {
+                                    if headerScroll.isTabMounted(item, index: idx, activeIndex: activeUserTabIdx) {
+                                        tabScrollPage(for: item)
+                                    } else {
+                                        Color.clear
+                                    }
                                 }
+                                .containerRelativeFrame(.horizontal)
+                                .frame(maxHeight: .infinity)
+                                .id(item)
                             }
-                            .containerRelativeFrame(.horizontal)
-                            .frame(maxHeight: .infinity)
-                            .id(item)
                         }
+                        .scrollTargetLayout()
                     }
-                    .scrollTargetLayout()
+                    .scrollTargetBehavior(.paging)
+                    .scrollPosition(id: $scrolledTab)
+                    .scrollClipDisabled()
+                    .onScrollGeometryChange(for: HorizontalPagerGeometry.self) { geo in
+                        HorizontalPagerGeometry(
+                            containerWidth: geo.containerSize.width,
+                            contentWidth: geo.contentSize.width,
+                            offsetX: geo.contentOffset.x + geo.contentInsets.leading
+                        )
+                    } action: { _, pagerGeo in
+                        syncInitialHorizontalPage(pagerGeo: pagerGeo, userTabs: userTabs, proxy: horizontalProxy)
+                    }
                 }
-                .scrollTargetBehavior(.paging)
-                .scrollPosition(id: $scrolledTab)
-                .scrollClipDisabled()
 
                 PinnedEntityHeaderOverlay(
                     coordinator: headerScroll,
@@ -159,6 +173,7 @@ public struct UserDetailView: View {
                         selection: tab,
                         titleProvider: { $0.rawValue },
                         onSelect: { selected in
+                            pendingInitialTab = nil
                             tab = selected
                         },
                         onReselect: { current in
@@ -273,11 +288,18 @@ public struct UserDetailView: View {
                 }
             }
             .onChange(of: scrolledTab) { _, newTab in
-                if let newTab, newTab != tab {
+                guard let newTab else { return }
+                if let pending = pendingInitialTab, newTab != pending {
+                    return
+                }
+                if newTab != tab {
                     tab = newTab
                 }
             }
             .onChange(of: tab) { _, nextTab in
+                if let pending = pendingInitialTab, nextTab != pending {
+                    pendingInitialTab = nil
+                }
                 headerScroll.switchToTab(nextTab)
                 if scrolledTab != nextTab {
                     withAnimation(.snappy(duration: 0.24)) {
@@ -306,6 +328,56 @@ public struct UserDetailView: View {
                     task.cancel()
                 }
                 tabTasks.removeAll()
+            }
+        }
+    }
+
+    private struct HorizontalPagerGeometry: Equatable {
+        let containerWidth: CGFloat
+        let contentWidth: CGFloat
+        let offsetX: CGFloat
+    }
+
+    private func syncInitialHorizontalPage(
+        pagerGeo: HorizontalPagerGeometry,
+        userTabs: [UserTab],
+        proxy: ScrollViewProxy
+    ) {
+        guard let targetTab = pendingInitialTab,
+              pagerGeo.containerWidth > 0,
+              let targetIndex = userTabs.firstIndex(of: targetTab) else { return }
+        let expectedX = CGFloat(targetIndex) * pagerGeo.containerWidth
+        guard pagerGeo.contentWidth >= expectedX + pagerGeo.containerWidth - 2 else { return }
+        if abs(pagerGeo.offsetX - expectedX) <= 2 {
+            pendingInitialTab = nil
+            return
+        }
+        var tx = Transaction(animation: nil)
+        tx.disablesAnimations = true
+        withTransaction(tx) {
+            proxy.scrollTo(targetTab, anchor: .leading)
+        }
+        guard !didAttemptInitialTabResync else { return }
+        didAttemptInitialTabResync = true
+        Task { @MainActor in
+            var resetTx = Transaction(animation: nil)
+            resetTx.disablesAnimations = true
+            withTransaction(resetTx) {
+                if pendingInitialTab == targetTab {
+                    scrolledTab = nil
+                }
+            }
+            await Task.yield()
+            guard pendingInitialTab == targetTab else { return }
+            var jumpTx = Transaction(animation: nil)
+            jumpTx.disablesAnimations = true
+            withTransaction(jumpTx) {
+                scrolledTab = targetTab
+                proxy.scrollTo(targetTab, anchor: .leading)
+            }
+            try? await Task.sleep(for: .milliseconds(350))
+            if pendingInitialTab == targetTab {
+                pendingInitialTab = nil
             }
         }
     }
