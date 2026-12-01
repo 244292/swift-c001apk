@@ -2590,8 +2590,11 @@ public struct CollectionDetailView: View {
                         .padding(.horizontal, 12)
                         .padding(.top, 8)
                     } else if !isLocalOnlyRoute {
-                        collectionPlaceholderHeaderCard
-                            .padding(.top, 8)
+                        collectionPlaceholderHeaderCard(
+                            coverURL: coverURL,
+                            hasLocalFolder: hasLocalFolder
+                        )
+                        .padding(.top, 8)
                     }
                                 } tabStrip: {
                     FloatingTabStrip(
@@ -2808,7 +2811,7 @@ public struct CollectionDetailView: View {
         }
     }
 
-    private var collectionPlaceholderHeaderCard: some View {
+    private func collectionPlaceholderHeaderCard(coverURL: String, hasLocalFolder: Bool) -> some View {
         HStack(spacing: 12) {
             CollectionCoverView(
                 logoURL: coverURL,
