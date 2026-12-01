@@ -1890,7 +1890,10 @@ public enum API: Sendable {
         type: String,
         feedType: String = "all",
         sort: String = "default",
-        page: Int
+        page: Int,
+        isStrict: Bool = false,
+        pageType: String? = nil,
+        pageParam: String? = nil
     ) async throws -> [JSON] {
         var query: [String: String] = [
             "type": type,
@@ -1900,7 +1903,21 @@ public enum API: Sendable {
         ]
         if type == "feed" {
             if !feedType.isEmpty { query["feedType"] = feedType }
-            if !sort.isEmpty { query["sort"] = sort }
+            if isStrict {
+                query["sort"] = ""
+                query["isStrict"] = "1"
+            } else {
+                if !sort.isEmpty { query["sort"] = sort }
+                if pageType != nil {
+                    query["isStrict"] = "0"
+                }
+            }
+            if let pageType, !pageType.isEmpty {
+                query["pageType"] = pageType
+            }
+            if let pageParam, !pageParam.isEmpty {
+                query["pageParam"] = pageParam
+            }
         }
         let json = try await client.get("/v6/search", query)
         return json.data.array

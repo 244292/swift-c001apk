@@ -124,8 +124,16 @@ public struct FeedRowView: View {
         }
     }
 
-    private func openFeedDetail() {
-        if let onSelectFeed {
+    private func openFeedDetail(scrollToComments: Bool = false) {
+        if scrollToComments {
+            let targetID = feed.effectiveFeedID
+            appState.push(.feed(
+                id: targetID,
+                initial: targetID == feed.id ? feed : nil,
+                transitionID: "feed-\(transitionSeed)",
+                scrollToComments: true
+            ))
+        } else if let onSelectFeed {
             onSelectFeed()
         } else {
             let targetID = feed.effectiveFeedID
@@ -292,8 +300,9 @@ public struct FeedRowView: View {
     }
 
     private func questionBannerCard(questionID: String, title: String) -> some View {
-        Button {
-            appState.push(.feed(id: questionID))
+        let sourceID = "question-\(transitionSeed)-\(questionID)"
+        return Button {
+            appState.push(.feed(id: questionID, transitionID: sourceID))
         } label: {
             HStack(spacing: 8) {
                 Text("原问题")
@@ -318,6 +327,8 @@ public struct FeedRowView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .c001NestedSurface(cornerRadius: 16)
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .applyZoomSource(id: sourceID, in: zoomNamespace, cornerRadius: 16)
         }
         .buttonStyle(.plain)
     }
@@ -399,7 +410,7 @@ public struct FeedRowView: View {
             .sensoryFeedback(.impact(flexibility: .soft), trigger: isLiked)
 
             Button {
-                openFeedDetail()
+                openFeedDetail(scrollToComments: true)
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "bubble.right")
@@ -833,7 +844,7 @@ public struct FeedRatingCardView: View {
         let lineLimit: Int? = style == .detail ? nil : 3
 
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
+            let ratingHeaderContent = HStack(spacing: 10) {
                 if !info.targetLogo.isEmpty {
                     RemoteImageView(url: info.targetLogo, maxPixelSize: 120)
                         .frame(width: 38, height: 38)
@@ -883,18 +894,25 @@ public struct FeedRatingCardView: View {
                 Spacer(minLength: 4)
 
                 if !info.targetURL.isEmpty {
-                    let ratingSourceID = "rating-\(transitionSeed)"
-                    Button {
-                        appState.openRawLink(info.targetURL, title: info.targetTitle, transitionID: ratingSourceID)
-                    } label: {
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                            .frame(width: 28, height: 28)
-                            .applyZoomSource(id: ratingSourceID, in: zoomNamespace, cornerRadius: 14)
-                    }
-                    .buttonStyle(.plain)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .frame(width: 28, height: 28)
                 }
+            }
+
+            if !info.targetURL.isEmpty {
+                let ratingSourceID = "rating-\(transitionSeed)"
+                Button {
+                    appState.openRawLink(info.targetURL, title: info.targetTitle, transitionID: ratingSourceID)
+                } label: {
+                    ratingHeaderContent
+                        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .applyZoomSource(id: ratingSourceID, in: zoomNamespace, cornerRadius: 12)
+                }
+                .buttonStyle(.plain)
+            } else {
+                ratingHeaderContent
             }
 
             if !info.dimensions.isEmpty {

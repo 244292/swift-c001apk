@@ -462,9 +462,290 @@ public struct SearchView: View {
                     }
                 }
                 .padding(.bottom, 16)
+        }
+        .refreshable {
+            await viewModel.submitSearch(viewModel.submittedKeyword, category: cat, appState: appState, force: true)
+        }
+        .scrollEdgeEffectStyle(.soft, for: .top)
+    }
+    }
+}
+
+public struct ScopedSearchToolbarButton: View {
+    public let context: ScopedSearchContext
+
+    @Environment(AppState.self) private var appState
+    @Environment(\.zoomNamespace) private var zoomNamespace
+    @State private var transitionSeed = UUID().uuidString
+
+    public init(context: ScopedSearchContext) {
+        self.context = context
+    }
+
+    public var body: some View {
+        let sourceID = "scoped-search-\(context.kind.rawValue)-\(transitionSeed)"
+        Button {
+            appState.push(.scopedSearch(context: context, transitionID: sourceID))
+        } label: {
+            Image(systemName: "magnifyingglass")
+                .applyZoomCapsuleSource(id: sourceID, in: zoomNamespace)
+        }
+        .accessibilityLabel("搜索\(context.kind.scopeLabel)")
+    }
+}
+
+public struct ScopedSearchView: View {
+    public let context: ScopedSearchContext
+
+    @Environment(AppState.self) private var appState
+    @State private var viewModel: ScopedSearchViewModel
+
+    public init(context: ScopedSearchContext) {
+        self.context = context
+        self._viewModel = State(initialValue: ScopedSearchViewModel(context: context))
+    }
+
+    private var availableFilters: [SearchFeedFilter] {
+        SearchFeedFilter.options(for: context.kind)
+    }
+
+    private var isShowingResults: Bool {
+        let trimmed = viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !viewModel.submittedKeyword.isEmpty && viewModel.submittedKeyword == trimmed
+    }
+
+    private var searchPrompt: String {
+        let targetName = context.title.isEmpty ? context.kind.scopeLabel : "「\(context.title)」"
+        if viewModel.feedFilter != .all {
+            return "在\(targetName)中搜索\(viewModel.feedFilter.label)"
+        }
+        return "在\(targetName)中搜索"
+    }
+
+    public var body: some View {
+        Group {
+            let trimmed = viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty && viewModel.submittedKeyword.isEmpty {
+                landingView
+            } else if viewModel.submittedKeyword.isEmpty || viewModel.submittedKeyword != trimmed {
+                suggestionsView(query: trimmed)
+            } else {
+                resultsListView
+            }
+        }
+        .c001PageBackground()
+        .safeAreaBar(edge: .top, spacing: 0) {
+            if isShowingResults {
+                FloatingTabStrip(
+                    items: availableFilters,
+                    selection: viewModel.feedFilter,
+                    titleProvider: { $0.label },
+                    onSelect: { filter in
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                        viewModel.feedFilter = filter
+                    }
+                )
+            }
+        }
+        .navigationTitle(context.title.isEmpty ? "搜索\(context.kind.scopeLabel)" : "\(context.kind.scopeLabel)：\(context.title)")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(
+            text: $viewModel.query,
+            placement: .navigationBarDrawer(displayMode: .always),
+            prompt: searchPrompt
+        )
+        .onSubmit(of: .search) {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            Task {
+                await viewModel.submitSearch(viewModel.query, appState: appState, force: true)
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("内容类型", selection: $viewModel.feedFilter) {
+                        ForEach(availableFilters) { filter in
+                            Text(filter.label).tag(filter)
+                        }
+                    }
+
+                    Picker("排序方式", selection: $viewModel.sortOrder) {
+                        ForEach(SearchSortOrder.allCases) { sort in
+                            Text(sort.label).tag(sort)
+                        }
+                    }
+                } label: {
+                    Image(systemName: viewModel.feedFilter == .all && viewModel.sortOrder == .defaultOrder
+                          ? "line.3.horizontal.decrease.circle"
+                          : "line.3.horizontal.decrease.circle.fill")
+                }
+                .accessibilityLabel("搜索筛选与排序")
+            }
+        }
+        .onChange(of: viewModel.query) { _, newValue in
+            if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                viewModel.submittedKeyword = ""
+            }
+            viewModel.updateSuggestions(for: newValue)
+        }
+        .onChange(of: viewModel.feedFilter) { _, _ in
+            if !viewModel.submittedKeyword.isEmpty {
+                Task { await viewModel.submitSearch(viewModel.submittedKeyword, appState: appState, force: true) }
+            }
+        }
+        .onChange(of: viewModel.sortOrder) { _, _ in
+            if !viewModel.submittedKeyword.isEmpty {
+                Task { await viewModel.submitSearch(viewModel.submittedKeyword, appState: appState, force: true) }
+            }
+        }
+    }
+
+    private var landingView: some View {
+        List {
+            Section("内容类型（在\(context.kind.scopeLabel)内筛选）") {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    GlassEffectContainer(spacing: 8) {
+                        HStack(spacing: 8) {
+                            ForEach(availableFilters) { filter in
+                                let selected = viewModel.feedFilter == filter
+                                Button {
+                                    withAnimation(.snappy(duration: 0.24)) {
+                                        viewModel.feedFilter = filter
+                                    }
+                                } label: {
+                                    Text(filter.label)
+                                        .font(.subheadline.weight(selected ? .semibold : .medium))
+                                        .lineLimit(1)
+                                        .padding(.horizontal, 16)
+                                        .padding(.vertical, 8)
+                                        .foregroundStyle(selected ? Color.accentColor : Color.primary)
+                                        .glassEffect(.regular.interactive(), in: .capsule)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.vertical, 8)
+                    }
+                }
+                .scrollClipDisabled()
+                .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
+            }
+
+            Section("排序方式") {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    GlassEffectContainer(spacing: 8) {
+                        HStack(spacing: 8) {
+                            ForEach(SearchSortOrder.allCases) { sort in
+                                let selected = viewModel.sortOrder == sort
+                                Button {
+                                    withAnimation(.snappy(duration: 0.24)) {
+                                        viewModel.sortOrder = sort
+                                    }
+                                } label: {
+                                    Text(sort.label)
+                                        .font(.subheadline.weight(selected ? .semibold : .medium))
+                                        .lineLimit(1)
+                                        .padding(.horizontal, 16)
+                                        .padding(.vertical, 8)
+                                        .foregroundStyle(selected ? Color.accentColor : Color.primary)
+                                        .glassEffect(.regular.interactive(), in: .capsule)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.vertical, 8)
+                    }
+                }
+                .scrollClipDisabled()
+                .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
+            }
+
+            if !appState.settings.searchHistory.isEmpty {
+                Section {
+                    ForEach(appState.settings.searchHistory, id: \.self) { term in
+                        Button {
+                            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                            viewModel.query = term
+                            Task { await viewModel.submitSearch(term, appState: appState, force: true) }
+                        } label: {
+                            Label(term, systemImage: "clock")
+                        }
+                        .swipeActions {
+                            Button("删除", role: .destructive) {
+                                appState.settings.removeSearchHistory(term)
+                            }
+                        }
+                    }
+                } header: {
+                    HStack {
+                        Text("搜索历史")
+                        Spacer()
+                        Button("清空") {
+                            appState.settings.clearSearchHistory()
+                        }
+                        .font(.caption)
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollDismissesKeyboard(.immediately)
+        .scrollEdgeEffectStyle(.soft, for: .top)
+    }
+
+    private func suggestionsView(query: String) -> some View {
+        List {
+            Button {
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                Task { await viewModel.submitSearch(query, appState: appState, force: true) }
+            } label: {
+                Label("搜索「\(query)」", systemImage: "magnifyingglass")
+                    .fontWeight(.medium)
+            }
+
+            ForEach(viewModel.suggestions, id: \.self) { word in
+                Button {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    viewModel.query = word
+                    Task { await viewModel.submitSearch(word, appState: appState, force: true) }
+                } label: {
+                    Label(word, systemImage: "magnifyingglass")
+                }
+            }
+        }
+        .listStyle(.plain)
+        .scrollDismissesKeyboard(.immediately)
+    }
+
+    @ViewBuilder
+    private var resultsListView: some View {
+        let hasLoaded = viewModel.lastSearchedKey == viewModel.currentQueryKey && !viewModel.submittedKeyword.isEmpty
+        if (!hasLoaded || viewModel.isSearching) && viewModel.rows.isEmpty {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if viewModel.rows.isEmpty {
+            ContentUnavailableView.search(text: viewModel.submittedKeyword)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    ForEach(Array(viewModel.rows.enumerated()), id: \.element.id) { idx, row in
+                        HomeRowRenderer(row: row)
+                            .onAppear {
+                                ImagePipeline.shared.preheatRows(viewModel.rows, from: idx)
+                                if idx >= viewModel.rows.count - 5 {
+                                    Task { await viewModel.loadMore(appState: appState) }
+                                }
+                            }
+                    }
+                    if viewModel.isLoadingMore {
+                        ProgressView().padding(.vertical, 16)
+                    }
+                }
+                .padding(.bottom, 16)
             }
             .refreshable {
-                await viewModel.submitSearch(viewModel.submittedKeyword, category: cat, appState: appState, force: true)
+                await viewModel.submitSearch(viewModel.submittedKeyword, appState: appState, force: true)
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
         }

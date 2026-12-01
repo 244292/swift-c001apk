@@ -166,20 +166,28 @@ struct BannerCarouselView: View {
             let stageWidth = max(180, availableWidth - leftInset - rightInset)
             let activeCardSize = cardSize(at: activeIdx, maxStageWidth: stageWidth)
             let maxCardHeight = (0..<count).map { cardSize(at: $0, maxStageWidth: stageWidth).height }.max() ?? 184
+            let centerSlot = Int((deckPhase + dragProgress).rounded())
 
             ZStack {
                 OrbitalDeckStage(
                     phase: deckPhase + dragProgress,
                     count: count,
                     cardHeight: maxCardHeight
-                ) { idx, isFront in
+                ) { idx, isFront, rawSlot in
                     let banner = banners[idx]
-                    let tid = "banner-\(transitionSeed)-\(idx)"
+                    let isPrimarySlot: Bool = {
+                        if count >= 5 { return true }
+                        if count == 4 { return rawSlot >= centerSlot - 1 && rawSlot <= centerSlot + 2 }
+                        if count == 3 { return rawSlot >= centerSlot - 1 && rawSlot <= centerSlot + 1 }
+                        if count == 2 { return rawSlot == centerSlot || rawSlot == centerSlot + 1 }
+                        return true
+                    }()
+                    let tid = isPrimarySlot ? "banner-\(transitionSeed)-\(idx)" : "banner-\(transitionSeed)-slot-\(rawSlot)"
                     let itemSize = cardSize(at: idx, maxStageWidth: stageWidth)
                     Color(.secondarySystemGroupedBackground)
                         .frame(width: itemSize.width, height: itemSize.height)
                         .overlay {
-                            RemoteImageView(url: banner.image, maxPixelSize: 1200, contentMode: .fit) { size in
+                            RemoteImageView(url: banner.image, maxPixelSize: 1200, contentMode: .fill) { size in
                                 updateDetectedRatio(index: idx, size: size)
                             }
                             .frame(width: itemSize.width, height: itemSize.height)
@@ -227,9 +235,13 @@ struct BannerCarouselView: View {
                             guard isFront,
                                   !isHorizontalDragging,
                                   abs(dragProgress) < 0.04,
-                                  Date().timeIntervalSince(lastDragEndedAt) > 0.30,
-                                  !banner.url.isEmpty else { return }
-                            appState.openRawLink(banner.url, title: banner.title, transitionID: tid)
+                                  Date().timeIntervalSince(lastDragEndedAt) > 0.30 else { return }
+                            if !banner.url.isEmpty {
+                                appState.openRawLink(banner.url, title: banner.title, transitionID: "banner-\(transitionSeed)-\(idx)")
+                            } else if !banner.image.isEmpty {
+                                let media = banners.map { FeedMedia(sourceUrl: $0.image) }
+                                appState.openMedia(media, at: idx, sourcePrefix: "banner-\(transitionSeed)")
+                            }
                         }
                 }
                 .padding(.leading, leftInset)
@@ -248,6 +260,9 @@ struct BannerCarouselView: View {
                             let banner = banners[activeIdx]
                             if !banner.url.isEmpty {
                                 appState.openRawLink(banner.url, title: banner.title, transitionID: "banner-\(transitionSeed)-\(activeIdx)")
+                            } else if !banner.image.isEmpty {
+                                let media = banners.map { FeedMedia(sourceUrl: $0.image) }
+                                appState.openMedia(media, at: activeIdx, sourcePrefix: "banner-\(transitionSeed)")
                             }
                         },
                         onDragChanged: { dx in
@@ -282,7 +297,7 @@ struct BannerCarouselView: View {
                             }
                         }
                     )
-                    .frame(height: maxCardHeight)
+                    .frame(width: activeCardSize.width, height: activeCardSize.height)
                     .padding(.leading, leftInset)
                     .padding(.trailing, rightInset)
                     .padding(.bottom, bottomInset)
@@ -605,22 +620,33 @@ struct ImageTextSectionsView: View {
             let stageWidth = max(180, availableWidth - leftInset - rightInset)
             let activeCardSize = cardSize(at: activeIdx, maxStageWidth: stageWidth)
             let maxCardHeight = (0..<count).map { cardSize(at: $0, maxStageWidth: stageWidth).height }.max() ?? 176
+            let centerSlot = Int((deckPhase + dragProgress).rounded())
 
             ZStack {
                 OrbitalDeckStage(
                     phase: deckPhase + dragProgress,
                     count: count,
                     cardHeight: maxCardHeight
-                ) { idx, isFront in
+                ) { idx, isFront, rawSlot in
                     let section = sections[idx]
-                    let tid = "section-\(transitionSeed)-\(idx)"
+                    let isPrimarySlot: Bool = {
+                        if count >= 5 { return true }
+                        if count == 4 { return rawSlot >= centerSlot - 1 && rawSlot <= centerSlot + 2 }
+                        if count == 3 { return rawSlot >= centerSlot - 1 && rawSlot <= centerSlot + 1 }
+                        if count == 2 { return rawSlot == centerSlot || rawSlot == centerSlot + 1 }
+                        return true
+                    }()
+                    let tid = isPrimarySlot ? "section-\(transitionSeed)-\(idx)" : "section-\(transitionSeed)-slot-\(rawSlot)"
                     let itemSize = cardSize(at: idx, maxStageWidth: stageWidth)
                     Color(.secondarySystemGroupedBackground)
                         .frame(width: itemSize.width, height: itemSize.height)
                         .overlay {
-                            RemoteImageView(url: section.style, maxPixelSize: 960, contentMode: .fit) { size in
+                            RemoteImageView(url: section.style, maxPixelSize: 960, contentMode: .fill) { size in
                                 updateDetectedRatio(index: idx, size: size)
                             }
+                            .frame(width: itemSize.width, height: itemSize.height)
+                            .clipped()
+                            .allowsHitTesting(false)
                         }
                         .clipped()
                         .overlay(alignment: .bottomLeading) {
@@ -663,9 +689,13 @@ struct ImageTextSectionsView: View {
                             guard isFront,
                                   !isHorizontalDragging,
                                   abs(dragProgress) < 0.04,
-                                  Date().timeIntervalSince(lastDragEndedAt) > 0.30,
-                                  !section.url.isEmpty else { return }
-                            appState.openRawLink(section.url, title: section.title, transitionID: tid)
+                                  Date().timeIntervalSince(lastDragEndedAt) > 0.30 else { return }
+                            if !section.url.isEmpty {
+                                appState.openRawLink(section.url, title: section.title, transitionID: "section-\(transitionSeed)-\(idx)")
+                            } else if !section.style.isEmpty {
+                                let media = sections.map { FeedMedia(sourceUrl: $0.style) }
+                                appState.openMedia(media, at: idx, sourcePrefix: "section-\(transitionSeed)")
+                            }
                         }
                 }
                 .padding(.leading, leftInset)
@@ -684,6 +714,9 @@ struct ImageTextSectionsView: View {
                             let section = sections[activeIdx]
                             if !section.url.isEmpty {
                                 appState.openRawLink(section.url, title: section.title, transitionID: "section-\(transitionSeed)-\(activeIdx)")
+                            } else if !section.style.isEmpty {
+                                let media = sections.map { FeedMedia(sourceUrl: $0.style) }
+                                appState.openMedia(media, at: activeIdx, sourcePrefix: "section-\(transitionSeed)")
                             }
                         },
                         onDragChanged: { dx in
@@ -718,7 +751,7 @@ struct ImageTextSectionsView: View {
                             }
                         }
                     )
-                    .frame(height: maxCardHeight)
+                    .frame(width: activeCardSize.width, height: activeCardSize.height)
                     .padding(.leading, leftInset)
                     .padding(.trailing, rightInset)
                     .padding(.bottom, bottomInset)

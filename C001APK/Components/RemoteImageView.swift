@@ -90,17 +90,17 @@ public struct RemoteImageView: View {
             let fetched = await ImagePipeline.shared.loadImage(urlString: url, maxPixelSize: maxPixelSize, preferHDR: shouldHDR)
             guard !Task.isCancelled else { return }
             if let fetched {
-                loadedKey = taskKey
-                loaded = fetched
+                var tx = Transaction(animation: nil)
+                tx.disablesAnimations = true
+                withTransaction(tx) {
+                    loadedKey = taskKey
+                    loaded = fetched
+                }
                 onImageLoaded?(fetched.image.size)
             } else if loaded == nil {
                 loadedKey = taskKey
                 didFail = true
             }
-        }
-        .onDisappear {
-            loaded = nil
-            loadedKey = ""
         }
     }
 }

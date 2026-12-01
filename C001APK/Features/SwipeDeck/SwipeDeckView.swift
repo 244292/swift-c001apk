@@ -78,6 +78,10 @@ public struct SwipeDeckView: View {
                                     guard Date().timeIntervalSince(lastDragEndedAt) > 0.25 else { return }
                                     openFeedDetail(card.feed, transitionID: "swipe-card-\(card.id)")
                                 },
+                                onOpenComments: {
+                                    guard Date().timeIntervalSince(lastDragEndedAt) > 0.25 else { return }
+                                    openFeedDetail(card.feed, transitionID: "swipe-card-\(card.id)", scrollToComments: true)
+                                },
                                 onToggleLike: {
                                     Task { await viewModel.toggleLike(for: card.id, appState: appState) }
                                 },
@@ -271,13 +275,14 @@ public struct SwipeDeckView: View {
         }
     }
 
-    private func openFeedDetail(_ feed: FeedItem, transitionID: String) {
+    private func openFeedDetail(_ feed: FeedItem, transitionID: String, scrollToComments: Bool = false) {
         let targetID = feed.effectiveFeedID
         guard !targetID.isEmpty else { return }
         appState.push(.feed(
             id: targetID,
             initial: targetID == feed.id ? feed : nil,
-            transitionID: transitionID
+            transitionID: transitionID,
+            scrollToComments: scrollToComments
         ))
     }
 }
@@ -289,6 +294,7 @@ private struct SwipeFeedCardItemView: View {
     let cardHeight: CGFloat
     let mediaHeight: CGFloat
     let onOpenFeed: () -> Void
+    let onOpenComments: () -> Void
     let onToggleLike: () -> Void
     let onShareFile: (URL) -> Void
 
@@ -298,6 +304,7 @@ private struct SwipeFeedCardItemView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var photoDeckPhase: CGFloat = 0
     @State private var transitionSeed = UUID().uuidString
+    @State private var singleDetectedRatio: CGFloat?
 
     var body: some View {
         let feed = card.feed
@@ -305,7 +312,7 @@ private struct SwipeFeedCardItemView: View {
 
         VStack(spacing: 0) {
             // Top ~67%: Image / Orbital stacked images container
-            ZStack(alignment: .topLeading) {
+            ZStack(alignment: .center) {
                 if items.count > 1 {
                     PhotoStackCardView(
                         items: items,
@@ -314,9 +321,10 @@ private struct SwipeFeedCardItemView: View {
                         enableZoomSource: true,
                         disableHDR: appState.settings.disableHDR,
                         cardHeight: max(200, mediaHeight - 32),
+                        maxAdaptiveHeight: max(200, mediaHeight - 32),
                         cornerRadius: 20,
-                        adaptiveContentMode: true,
-                        adaptivePerItemAspect: false,
+                        adaptiveContentMode: false,
+                        adaptivePerItemAspect: true,
                         initialWidth: max(180, cardWidth - 24),
                         showFloatingControls: isFrontCard,
                         onTapCard: { idx in
@@ -440,7 +448,7 @@ private struct SwipeFeedCardItemView: View {
                     }
                     .buttonStyle(.plain)
 
-                    Button(action: onOpenFeed) {
+                    Button(action: onOpenComments) {
                         HStack(spacing: 4) {
                             Image(systemName: "bubble.right")
                             Text(feed.replyNum > 0 ? Formatting.count(feed.replyNum) : "评论")
@@ -488,48 +496,60 @@ private struct SwipeFeedCardItemView: View {
 
     @ViewBuilder
     private func singlePortraitMedia(item: FeedMedia) -> some View {
-        let ratio = MediaGridView.inferredAspectRatio(from: item.thumbnailUrl)
-        let shouldLetterboxWide = (ratio ?? 1.0) > 1.38
-        let containerH = max(220, mediaHeight - 16)
-        let isLong = (ratio ?? 1.0) < 0.44
+        let cachedImg = ImagePipeline.cachedAnyImageSync(urlString: item.sourceUrl)
+            ?? ImagePipeline.cachedAnyImageSync(urlString: item.thumbnailUrl)
+        let cachedRatio: CGFloat? = {
+            if let size = cachedImg?.image.size, size.height > 0 {
+                return size.width / size.height
+            }
+            return nil
+        }()
+        let rawRatio = singleDetectedRatio
+            ?? cachedRatio
+            ?? MediaGridView.inferredAspectRatio(from: item.sourceUrl)
+            ?? MediaGridView.inferredAspectRatio(from: item.thumbnailUrl)
+            ?? 1.25
+        let clampedRatio = max(0.45, min(rawRatio, 2.4))
+        let maxW = max(180, cardWidth - 24)
+        let maxH = max(200, mediaHeight - 16)
+        let naturalH = maxW / clampedRatio
+        let targetH = min(maxH, max(120, naturalH))
+        let targetW = min(maxW, max(140, targetH * clampedRatio))
+        let isLong = rawRatio < 0.44
         let showLive = item.isLivePhoto || ImagePipeline.cachedLiveFlagSync(urlString: item.sourceUrl)
         let showHDR = item.isHdr || ImagePipeline.cachedHDRFlagSync(urlString: item.sourceUrl)
 
         ZStack(alignment: .topTrailing) {
-            Color(.secondarySystemGroupedBackground)
-                .frame(height: containerH)
-                .overlay {
-                    if shouldLetterboxWide {
-                        ZStack {
-                            RemoteImageView(url: item.thumbnailUrl, maxPixelSize: 80, contentMode: .fill)
-                                .blur(radius: 14)
-                                .opacity(0.45)
-                                .drawingGroup()
-                            RemoteImageView(url: item.sourceUrl, maxPixelSize: 960, contentMode: .fit)
-                        }
-                    } else {
-                        RemoteImageView(url: item.sourceUrl, maxPixelSize: 960, contentMode: .fill)
-                    }
+            RemoteImageView(url: item.sourceUrl, maxPixelSize: 960, contentMode: .fill) { size in
+                guard size.width > 0, size.height > 0 else { return }
+                let ratio = size.width / size.height
+                if let existing = singleDetectedRatio, abs(existing - ratio) < 0.01 { return }
+                var tx = Transaction(animation: nil)
+                tx.disablesAnimations = true
+                withTransaction(tx) {
+                    singleDetectedRatio = ratio
                 }
-                .clipped()
-                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .applyZoomSource(id: "swipe-single-\(transitionSeed)-0", in: zoomNamespace, cornerRadius: 20)
-                .onTapGesture {
-                    appState.openMedia([item], at: 0, sourcePrefix: "swipe-single-\(transitionSeed)")
-                }
-                .contextMenu {
-                    MediaActionsContextMenu(
-                        item: item,
-                        onViewFull: {
-                            appState.openMedia([item], at: 0, sourcePrefix: "swipe-single-\(transitionSeed)")
-                        },
-                        onShareFile: onShareFile
-                    )
-                } preview: {
-                    MediaContextMenuPreview(item: item, disableHDR: appState.settings.disableHDR)
-                }
+            }
+            .frame(width: targetW, height: targetH)
+            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
+            }
+            .applyZoomSource(id: "swipe-single-\(transitionSeed)-0", in: zoomNamespace, cornerRadius: 20)
+            .overlay {
+                NativeMediaContextMenuOverlay(
+                    item: item,
+                    disableHDR: appState.settings.disableHDR,
+                    cornerRadius: 20,
+                    onTap: {
+                        appState.openMedia([item], at: 0, sourcePrefix: "swipe-single-\(transitionSeed)")
+                    },
+                    onShareFile: onShareFile
+                )
+            }
 
             if isFrontCard && (showLive || showHDR || item.isGif || isLong) {
                 HStack(spacing: 4) {

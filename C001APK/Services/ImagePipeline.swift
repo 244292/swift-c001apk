@@ -193,6 +193,35 @@ public actor ImagePipeline {
         }
     }
 
+    public nonisolated func preheatReplies(_ replies: [ReplyItem], from index: Int, window: Int = 8) {
+        let start = max(0, index + 1)
+        let upper = min(replies.count, start + max(1, window))
+        guard start < upper else { return }
+        var avatarURLs: [String] = []
+        var mediaURLs: [String] = []
+        for reply in replies[start..<upper] {
+            if !reply.avatar.isEmpty { avatarURLs.append(reply.avatar) }
+            if let firstThumb = reply.mediaItems.first?.thumbnailUrl, !firstThumb.isEmpty {
+                mediaURLs.append(firstThumb)
+            }
+            for sub in reply.nested.prefix(2) {
+                if !sub.avatar.isEmpty { avatarURLs.append(sub.avatar) }
+                if let subThumb = sub.mediaItems.first?.thumbnailUrl, !subThumb.isEmpty {
+                    mediaURLs.append(subThumb)
+                }
+            }
+        }
+        guard !avatarURLs.isEmpty || !mediaURLs.isEmpty else { return }
+        Task(priority: .background) {
+            if !avatarURLs.isEmpty {
+                await preheat(urls: avatarURLs, maxPixelSize: 240)
+            }
+            if !mediaURLs.isEmpty {
+                await preheat(urls: mediaURLs, maxPixelSize: 720)
+            }
+        }
+    }
+
     public func fetchRawData(urlString: String, maxBytes: Int = 32 * 1024 * 1024) async -> Data? {
         guard let url = normalizedURL(urlString) else { return nil }
         let diskFile = diskFileURL(for: url.absoluteString)

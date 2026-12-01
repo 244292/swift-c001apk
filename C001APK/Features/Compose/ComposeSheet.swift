@@ -70,6 +70,8 @@ public struct ComposeSheet: View {
     @State private var searchedTopics: [TopicItem] = []
     @State private var isSearchingPicker = false
     @State private var isKeyboardVisible = false
+    @State private var keyboardDidHideWaiters: [CheckedContinuation<Void, Never>] = []
+    @State private var pendingInputSwitchTask: Task<Void, Never>?
     @FocusState private var isInputFocused: Bool
     @FocusState private var isPickerSearchFocused: Bool
 
@@ -85,6 +87,9 @@ public struct ComposeSheet: View {
     }
 
     private func closeSheet() {
+        pendingInputSwitchTask?.cancel()
+        pendingInputSwitchTask = nil
+        resumeKeyboardDidHideWaiters()
         showEmojiPanel = false
         isInputFocused = false
         isPickerSearchFocused = false
@@ -157,12 +162,42 @@ public struct ComposeSheet: View {
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
                 isKeyboardVisible = true
             }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                isKeyboardVisible = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
                 isKeyboardVisible = false
+                resumeKeyboardDidHideWaiters()
+            }
+            .onDisappear {
+                pendingInputSwitchTask?.cancel()
+                pendingInputSwitchTask = nil
+                resumeKeyboardDidHideWaiters()
             }
             .onChange(of: photoItems) { _, items in
                 handleSelectedPhotoItems(items)
             }
+    }
+
+    private func resumeKeyboardDidHideWaiters() {
+        let waiters = keyboardDidHideWaiters
+        keyboardDidHideWaiters.removeAll()
+        for continuation in waiters {
+            continuation.resume()
+        }
+    }
+
+    private func waitForKeyboardDidHide(timeoutMilliseconds: Int = 420) async {
+        guard isKeyboardVisible else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            keyboardDidHideWaiters.append(continuation)
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(timeoutMilliseconds))
+                resumeKeyboardDidHideWaiters()
+            }
+        }
+        // Wait one display tick after keyboardDidHide so safe-area layout settles before inserting the emoji panel.
+        try? await Task.sleep(for: .milliseconds(25))
     }
 
     private var composeRootContainer: some View {
@@ -202,8 +237,7 @@ public struct ComposeSheet: View {
 
     private var composeBottomEmojiSlot: some View {
         let strokeColor = Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.06)
-        let pickerHeight: CGFloat = isKeyboardVisible ? 204 : 260
-        return EmojiPickerView(height: pickerHeight) { name in
+        return EmojiPickerView(height: 260) { name in
             viewModel.text += name
         }
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
@@ -243,21 +277,34 @@ public struct ComposeSheet: View {
     }
 
     private func toggleEmojiAndKeyboard() {
+        pendingInputSwitchTask?.cancel()
         if showEmojiPanel {
-            withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
+            let targetPanel = activePanel
+            withAnimation(.easeOut(duration: 0.20)) {
                 showEmojiPanel = false
             }
-            if activePanel == .compose {
-                isInputFocused = true
-            } else {
-                isPickerSearchFocused = true
+            pendingInputSwitchTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(220))
+                guard !Task.isCancelled, !showEmojiPanel else { return }
+                if targetPanel == .compose {
+                    isInputFocused = true
+                } else {
+                    isPickerSearchFocused = true
+                }
             }
         } else {
+            let needsKeyboardDismiss = isKeyboardVisible || isInputFocused || isPickerSearchFocused
             isInputFocused = false
             isPickerSearchFocused = false
             resignComposeKeyboardImmediately()
-            withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
-                showEmojiPanel = true
+            pendingInputSwitchTask = Task { @MainActor in
+                if needsKeyboardDismiss {
+                    await waitForKeyboardDidHide()
+                }
+                guard !Task.isCancelled else { return }
+                withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
+                    showEmojiPanel = true
+                }
             }
         }
     }
@@ -580,17 +627,27 @@ public struct ComposeSheet: View {
     }
 
     private func switchToPanel(_ panel: ActivePanel) {
+        pendingInputSwitchTask?.cancel()
         searchKeyword = ""
         searchedUsers = []
         searchedTopics = []
         isSearchingPicker = false
+        let hadEmoji = showEmojiPanel
         withAnimation(.snappy(duration: 0.20, extraBounce: 0)) {
             showEmojiPanel = false
             activePanel = panel
         }
-        // Directly transfer focus to the already-mounted picker search TextField without resigning
-        // first responder first, so the system keyboard stays open seamlessly without any bounce.
-        isPickerSearchFocused = true
+        if hadEmoji {
+            pendingInputSwitchTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(210))
+                guard !Task.isCancelled, activePanel == panel, !showEmojiPanel else { return }
+                isPickerSearchFocused = true
+            }
+        } else {
+            // Directly transfer focus to the already-mounted picker search TextField without resigning
+            // first responder first, so the system keyboard stays open seamlessly without any bounce.
+            isPickerSearchFocused = true
+        }
     }
 
     private func switchToCompose() {

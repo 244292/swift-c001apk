@@ -32,11 +32,13 @@ public enum SearchFeedFilter: String, CaseIterable, Identifiable, Sendable {
     case feed = "feed"
     case feedArticle = "feedArticle"
     case picture = "picture"
+    case video = "video"
     case ershou = "ershou"
     case question = "question"
     case answer = "answer"
     case vote = "vote"
     case rating = "rating"
+    case goods = "goods"
     case comment = "comment"
 
     public var id: String { rawValue }
@@ -47,12 +49,23 @@ public enum SearchFeedFilter: String, CaseIterable, Identifiable, Sendable {
         case .feed: return "动态"
         case .feedArticle: return "文章"
         case .picture: return "酷图"
+        case .video: return "视频"
         case .ershou: return "二手"
         case .question: return "问答"
         case .answer: return "回答"
         case .vote: return "投票"
         case .rating: return "评分"
+        case .goods: return "好物"
         case .comment: return "评论"
+        }
+    }
+
+    public static func options(for scopeKind: ScopedSearchContext.Kind?) -> [SearchFeedFilter] {
+        switch scopeKind {
+        case .product:
+            return [.all, .feed, .feedArticle, .rating, .goods, .picture, .question, .answer, .comment, .video, .ershou, .vote]
+        default:
+            return [.all, .feed, .feedArticle, .picture, .question, .answer, .comment, .video, .ershou, .vote, .rating]
         }
     }
 }
@@ -62,6 +75,7 @@ public enum SearchSortOrder: String, CaseIterable, Identifiable, Sendable {
     case hot = "hot"
     case dateline = "dateline"
     case reply = "reply"
+    case strict = "strict"
 
     public var id: String { rawValue }
 
@@ -71,7 +85,14 @@ public enum SearchSortOrder: String, CaseIterable, Identifiable, Sendable {
         case .hot: return "热门"
         case .dateline: return "最新"
         case .reply: return "最新回复"
+        case .strict: return "精确匹配"
         }
+    }
+
+    public var isStrict: Bool { self == .strict }
+
+    public var apiSortValue: String {
+        self == .strict ? "" : rawValue
     }
 }
 
@@ -194,8 +215,9 @@ public final class SearchViewModel {
                 keyword: keyword,
                 type: targetCategory.rawValue,
                 feedType: feedFilter.rawValue,
-                sort: sortOrder.rawValue,
-                page: page
+                sort: sortOrder.apiSortValue,
+                page: page,
+                isStrict: sortOrder.isStrict
             )
             guard submittedKeyword == keyword else { return false }
             if targetCategory == .dyh {
@@ -232,6 +254,157 @@ public final class SearchViewModel {
                 }
                 pageByCategory[targetCategory] = page
             }
+            return true
+        } catch {
+            _ = await appState.handleAPIError(error)
+            return false
+        }
+    }
+}
+
+@MainActor
+@Observable
+public final class ScopedSearchViewModel {
+    public let context: ScopedSearchContext
+    public var query: String = ""
+    public var submittedKeyword: String = ""
+    public var feedFilter: SearchFeedFilter = .all
+    public var sortOrder: SearchSortOrder = .defaultOrder
+    public var suggestions: [String] = []
+    public private(set) var rows: [HomeFeedRow] = []
+    public private(set) var isSearching = false
+    public private(set) var isLoadingMore = false
+    public private(set) var hasMore = true
+    public private(set) var lastSearchedKey = ""
+
+    private var currentPage = 1
+    private var usesBoardKeywordFallback = false
+    private var debounceTask: Task<Void, Never>?
+
+    public init(context: ScopedSearchContext) {
+        self.context = context
+    }
+
+    public var currentQueryKey: String {
+        "\(submittedKeyword)|\(feedFilter.rawValue)|\(sortOrder.rawValue)"
+    }
+
+    public func updateSuggestions(for input: String) {
+        debounceTask?.cancel()
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            suggestions = []
+            return
+        }
+        debounceTask = Task {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled else { return }
+            let words = (try? await API.suggestWords(keyword: trimmed)) ?? []
+            if !Task.isCancelled {
+                suggestions = words
+            }
+        }
+    }
+
+    public func submitSearch(_ keyword: String, appState: AppState, force: Bool = false) async {
+        let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if submittedKeyword != trimmed {
+            submittedKeyword = trimmed
+            rows = []
+            lastSearchedKey = ""
+            usesBoardKeywordFallback = false
+            appState.settings.addSearchHistory(trimmed)
+        }
+        suggestions = []
+
+        let key = "\(trimmed)|\(feedFilter.rawValue)|\(sortOrder.rawValue)"
+        if !force && lastSearchedKey == key {
+            return
+        }
+
+        currentPage = 1
+        hasMore = true
+        isSearching = true
+        defer { isSearching = false }
+
+        if await fetch(keyword: trimmed, page: 1, append: false, appState: appState) {
+            lastSearchedKey = key
+        }
+    }
+
+    public func loadMore(appState: AppState) async {
+        guard !isSearching, !isLoadingMore, hasMore, !submittedKeyword.isEmpty else { return }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+        let next = currentPage + 1
+        _ = await fetch(keyword: submittedKeyword, page: next, append: true, appState: appState)
+    }
+
+    @discardableResult
+    private func fetch(keyword: String, page: Int, append: Bool, appState: AppState) async -> Bool {
+        do {
+            var items: [JSON]
+            let scopedPageType: String? = context.pageType.isEmpty ? nil : context.pageType
+            let scopedPageParam: String? = context.pageParam.isEmpty ? nil : context.pageParam
+
+            if usesBoardKeywordFallback {
+                let expandedQuery = context.title.isEmpty ? keyword : "\(context.title) \(keyword)"
+                items = try await API.search(
+                    keyword: expandedQuery,
+                    type: "feed",
+                    feedType: feedFilter.rawValue,
+                    sort: sortOrder.apiSortValue,
+                    page: page,
+                    isStrict: sortOrder.isStrict
+                )
+            } else {
+                items = try await API.search(
+                    keyword: keyword,
+                    type: "feed",
+                    feedType: feedFilter.rawValue,
+                    sort: sortOrder.apiSortValue,
+                    page: page,
+                    isStrict: sortOrder.isStrict,
+                    pageType: scopedPageType,
+                    pageParam: scopedPageParam
+                )
+                if items.isEmpty && page == 1 && context.kind == .board && !context.title.isEmpty {
+                    let expandedQuery = "\(context.title) \(keyword)"
+                    let fallback = (try? await API.search(
+                        keyword: expandedQuery,
+                        type: "feed",
+                        feedType: feedFilter.rawValue,
+                        sort: sortOrder.apiSortValue,
+                        page: 1,
+                        isStrict: sortOrder.isStrict
+                    )) ?? []
+                    if !fallback.isEmpty {
+                        usesBoardKeywordFallback = true
+                        items = fallback
+                    }
+                }
+            }
+
+            guard submittedKeyword == keyword else { return false }
+            let parsed = API.rows(from: items)
+            if !parsed.isEmpty {
+                ImagePipeline.shared.preheatRows(parsed, from: -1)
+            }
+            if append {
+                var seen = Set(rows.map(\.id))
+                let unique = parsed.filter { seen.insert($0.id).inserted }
+                withAnimation(.smooth(duration: 0.24)) {
+                    rows.append(contentsOf: unique)
+                }
+                hasMore = !unique.isEmpty
+            } else {
+                withAnimation(.smooth(duration: 0.24)) {
+                    rows = parsed
+                }
+                hasMore = !parsed.isEmpty
+            }
+            currentPage = page
             return true
         } catch {
             _ = await appState.handleAPIError(error)

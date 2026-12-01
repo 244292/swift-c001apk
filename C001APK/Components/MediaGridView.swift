@@ -394,6 +394,7 @@ public struct PhotoStackCardView<MenuContent: View>: View {
     public let enableZoomSource: Bool
     public let disableHDR: Bool
     public var cardHeight: CGFloat = 218
+    public var maxAdaptiveHeight: CGFloat = 336
     public var cornerRadius: CGFloat = 18
     public var adaptiveContentMode: Bool = false
     public var adaptivePerItemAspect: Bool = true
@@ -421,6 +422,7 @@ public struct PhotoStackCardView<MenuContent: View>: View {
         enableZoomSource: Bool,
         disableHDR: Bool,
         cardHeight: CGFloat = 218,
+        maxAdaptiveHeight: CGFloat = 336,
         cornerRadius: CGFloat = 18,
         adaptiveContentMode: Bool = false,
         adaptivePerItemAspect: Bool = true,
@@ -436,6 +438,7 @@ public struct PhotoStackCardView<MenuContent: View>: View {
         self.enableZoomSource = enableZoomSource
         self.disableHDR = disableHDR
         self.cardHeight = cardHeight
+        self.maxAdaptiveHeight = maxAdaptiveHeight
         self.cornerRadius = cornerRadius
         self.adaptiveContentMode = adaptiveContentMode
         self.adaptivePerItemAspect = adaptivePerItemAspect
@@ -467,10 +470,10 @@ public struct PhotoStackCardView<MenuContent: View>: View {
             return CGSize(width: maxStageWidth, height: cardHeight)
         }
         let rawRatio = ratioForItem(at: index) ?? 1.28
-        let maxH: CGFloat = 336
+        let maxH = max(140, maxAdaptiveHeight)
         let clamped = max(0.50, min(rawRatio, 2.25))
         let naturalH = maxStageWidth / clamped
-        let finalH = min(maxH, max(140, naturalH))
+        let finalH = min(maxH, max(min(140, maxH), naturalH))
         let finalW = min(maxStageWidth, max(140, finalH * clamped))
         return CGSize(width: finalW, height: finalH)
     }

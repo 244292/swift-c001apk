@@ -203,11 +203,18 @@ public struct UserDetailView: View {
                     )
                 }
 
-                if uid != appState.accounts.activeUID {
-                    ToolbarItemGroup(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    let targetUID = (profile?.id.isEmpty == false ? profile!.id : resolvedNumericUID)
+                    ScopedSearchToolbarButton(context: ScopedSearchContext(
+                        kind: .user,
+                        title: displayTitle,
+                        pageType: "user",
+                        pageParam: targetUID
+                    ))
+
+                    if uid != appState.accounts.activeUID {
                         if appState.accounts.isLoggedIn {
                             Button {
-                                let targetUID = profile?.id ?? uid
                                 let targetName = profile?.username ?? initialUsername ?? ""
                                 let targetAvatar = profile?.avatar ?? initialAvatar ?? ""
                                 appState.push(.chat(

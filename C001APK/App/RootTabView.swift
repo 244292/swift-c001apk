@@ -207,8 +207,8 @@ public struct AppRouteDestinationView: View {
 
     public var body: some View {
         switch route {
-        case let .feed(id, initial, transitionID):
-            FeedDetailView(feedID: id, initialFeed: initial)
+        case let .feed(id, initial, transitionID, scrollToComments):
+            FeedDetailView(feedID: id, initialFeed: initial, scrollToComments: scrollToComments)
                 .c001NativeTopBar()
                 .applyZoomTransition(sourceID: transitionID, in: zoomNamespace)
         case let .user(uid, initialUsername, initialAvatar, transitionID, initialTab):
@@ -245,6 +245,10 @@ public struct AppRouteDestinationView: View {
                 .applyZoomTransition(sourceID: transitionID, in: zoomNamespace)
         case let .page(link, title, transitionID):
             PageFeedView(link: link, title: title)
+                .c001NativeTopBar()
+                .applyZoomTransition(sourceID: transitionID, in: zoomNamespace)
+        case let .scopedSearch(context, transitionID):
+            ScopedSearchView(context: context)
                 .c001NativeTopBar()
                 .applyZoomTransition(sourceID: transitionID, in: zoomNamespace)
         case .partitionHub:

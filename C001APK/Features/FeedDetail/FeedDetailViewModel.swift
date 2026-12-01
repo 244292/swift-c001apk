@@ -19,6 +19,7 @@ public final class FeedDetailViewModel {
 
     public private(set) var isLoadingFeed = false
     public private(set) var isRefreshingDetail = false
+    public private(set) var isResolvingInitialDetail = false
     public private(set) var isLoadingReplies = false
     public private(set) var isLoadingMoreReplies = false
     public private(set) var isLoadingAnswers = false
@@ -68,12 +69,14 @@ public final class FeedDetailViewModel {
         self.feedID = feedID
         self.feed = initialFeed
         self.isRefreshingDetail = false
+        self.isResolvingInitialDetail = (initialFeed == nil) || (initialFeed?.needsDetailRefresh == true)
     }
 
     public func loadAll(appState: AppState, forceRefreshDetail: Bool = false) async {
         guard !feedID.isEmpty, feedID != "0" else {
             isLoadingFeed = false
             isRefreshingDetail = false
+            isResolvingInitialDetail = false
             isLoadingReplies = false
             if feed == nil {
                 errorMessage = "无效的动态 ID"
@@ -87,6 +90,10 @@ public final class FeedDetailViewModel {
             feed = cached
         }
 
+        if let existingFeed = feed {
+            preheatFeedMedia(existingFeed)
+        }
+
         let initialFeed = feed
         let hadInitialFeed = (initialFeed != nil)
         let alreadyVerified = !forceRefreshDetail && appState.verifiedDetailIDs.contains(feedID)
@@ -97,6 +104,7 @@ public final class FeedDetailViewModel {
 
         isLoadingFeed = !hadInitialFeed
         isRefreshingDetail = false
+        isResolvingInitialDetail = true
         isLoadingReplies = replies.isEmpty && !repliesDeferred
         errorMessage = nil
         currentReplyPage = 1
@@ -107,30 +115,35 @@ public final class FeedDetailViewModel {
                 $0.entityType.lowercased() == "product" || $0.url.contains("/product/")
             }
             let shouldRefreshProductMeta = !alreadyVerified && initialFeed.priceText.isEmpty && (initialFeed.subTabID == "6" || hasProductRelation)
+            let willResolveRemote = initialFeed.needsDetailRefresh || shouldRefreshProductMeta
+            isResolvingInitialDetail = willResolveRemote || (initialFeed.kind == .question && (answers.isEmpty || forceRefreshDetail))
             appState.cacheFeedDetail(initialFeed, verified: (!initialFeed.needsDetailRefresh && !shouldRefreshProductMeta) || alreadyVerified)
             appState.historyAndFav.recordVisit(initialFeed, enabled: appState.settings.recordHistory)
             let shouldReloadAnswers = initialFeed.kind == .question && (answers.isEmpty || forceRefreshDetail)
-            let shouldFetchDetail = initialFeed.needsDetailRefresh || shouldRefreshProductMeta
             async let repliesTask: Void = repliesDeferred
                 ? ()
                 : fetchReplies(page: 1, append: false, appState: appState)
             async let answersTask: Void = shouldReloadAnswers
                 ? reloadAnswers(appState: appState)
                 : ()
-            async let detailTask: FeedItem? = shouldFetchDetail
+            async let detailTask: FeedItem? = willResolveRemote
                 ? fetchFeedDetail(appState: appState)
                 : nil
             _ = await (repliesTask, answersTask)
             isLoadingReplies = false
             if var loaded = await detailTask {
                 loaded.mergePreservedMetadata(from: initialFeed)
+                preheatFeedMedia(loaded)
                 if !Self.isBodyEquivalent(initialFeed, loaded) {
-                    withAnimation(.snappy(duration: 0.24)) {
+                    var tx = Transaction(animation: nil)
+                    tx.disablesAnimations = true
+                    withTransaction(tx) {
                         feed = loaded
                     }
                 }
                 appState.cacheFeedDetail(loaded, verified: true)
             }
+            isResolvingInitialDetail = false
             isLoadingFeed = false
             return
         }
@@ -144,7 +157,14 @@ public final class FeedDetailViewModel {
             if let initialFeed {
                 loaded.mergePreservedMetadata(from: initialFeed)
             }
-            withAnimation(.easeInOut(duration: 0.25)) {
+            preheatFeedMedia(loaded)
+            if hadInitialFeed {
+                var tx = Transaction(animation: nil)
+                tx.disablesAnimations = true
+                withTransaction(tx) {
+                    feed = loaded
+                }
+            } else {
                 feed = loaded
             }
             appState.cacheFeedDetail(loaded, verified: true)
@@ -154,6 +174,7 @@ public final class FeedDetailViewModel {
             }
         }
         isRefreshingDetail = false
+        isResolvingInitialDetail = false
         isLoadingFeed = false
 
         _ = await initialReplies
@@ -187,18 +208,39 @@ public final class FeedDetailViewModel {
         }
         guard var loaded = await fetchFeedDetail(appState: appState) else { return }
         loaded.mergePreservedMetadata(from: current)
+        preheatFeedMedia(loaded)
         guard !Self.isBodyEquivalent(current, loaded) else {
             appState.cacheFeedDetail(current, verified: true)
             return
         }
 
-        withAnimation(.easeInOut(duration: 0.26)) {
+        var tx = Transaction(animation: nil)
+        tx.disablesAnimations = true
+        withTransaction(tx) {
             feed = loaded
         }
         appState.cacheFeedDetail(loaded, verified: true)
         appState.historyAndFav.recordVisit(loaded, enabled: appState.settings.recordHistory)
         if loaded.kind == .question, answers.isEmpty {
             await reloadAnswers(appState: appState)
+        }
+    }
+
+    private func preheatFeedMedia(_ item: FeedItem) {
+        var urls: [String] = []
+        if !item.cover.isEmpty {
+            urls.append(item.cover)
+        }
+        for part in item.articleParts where part.type == "image" && !part.url.isEmpty {
+            urls.append(part.url)
+        }
+        for media in item.mediaItems where !media.sourceUrl.isEmpty {
+            urls.append(media.sourceUrl)
+        }
+        guard !urls.isEmpty else { return }
+        let maxSize: CGFloat? = (item.kind == .feedArticle || !item.articleParts.isEmpty) ? 1400 : 1080
+        Task(priority: .background) {
+            await ImagePipeline.shared.preheat(urls: Array(urls.prefix(8)), maxPixelSize: maxSize)
         }
     }
 
@@ -224,6 +266,9 @@ public final class FeedDetailViewModel {
                 page: page,
                 sort: answerSortMode.rawValue
             )
+            if !fetched.isEmpty {
+                ImagePipeline.shared.preheatRows(fetched, from: -1)
+            }
             if append {
                 var seen = Set(answers.map(\.id))
                 let unique = fetched.filter { seen.insert($0.id).inserted }
@@ -299,6 +344,9 @@ public final class FeedDetailViewModel {
                 listType: sortMode.rawValue,
                 authorOnly: authorOnly
             )
+            if !fetched.isEmpty {
+                ImagePipeline.shared.preheatReplies(fetched, from: -1)
+            }
             if append {
                 var seen = Set(replies.map(\.id))
                 let unique = fetched.filter { seen.insert($0.id).inserted }

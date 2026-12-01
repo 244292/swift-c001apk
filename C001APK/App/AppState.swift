@@ -677,7 +677,7 @@ public final class AppState {
 
     private func isSameLogicalRoute(_ lhs: AppRoute, _ rhs: AppRoute) -> Bool {
         switch (lhs, rhs) {
-        case let (.feed(a, _, _), .feed(b, _, _)): return a == b
+        case let (.feed(a, _, _, s1), .feed(b, _, _, s2)): return a == b && s1 == s2
         case let (.user(a, _, _, _, t1), .user(b, _, _, _, t2)): return a == b && t1 == t2
         case let (.topic(a, _), .topic(b, _)): return a == b
         case let (.product(a, _, _), .product(b, _, _)): return a == b
@@ -687,6 +687,7 @@ public final class AppState {
         case let (.dyh(a, _, _), .dyh(b, _, _)): return a == b
         case let (.event(a, _, _), .event(b, _, _)): return a == b
         case let (.page(a, _, _), .page(b, _, _)): return a == b
+        case let (.scopedSearch(a, _), .scopedSearch(b, _)): return a == b
         default: return false
         }
     }
@@ -799,9 +800,9 @@ public final class AppState {
     private func isCurrentTopRouteMatching(_ link: FeedLink) -> Bool {
         guard let top = currentActiveNavigationPath().last else { return false }
         switch (top, link) {
-        case let (.feed(id1, _, _), .feed(id2)),
-             let (.feed(id1, _, _), .question(id2)),
-             let (.feed(id1, _, _), .vote(id2)):
+        case let (.feed(id1, _, _, _), .feed(id2)),
+             let (.feed(id1, _, _, _), .question(id2)),
+             let (.feed(id1, _, _, _), .vote(id2)):
             return id1 == id2
         case let (.topic(t1, _), .topic(t2)):
             return TopicItem.cleanTitle(t1).lowercased() == TopicItem.cleanTitle(t2).lowercased()

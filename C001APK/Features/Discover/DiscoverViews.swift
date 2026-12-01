@@ -213,8 +213,16 @@ public struct TopicDetailView: View {
                     )
                 }
 
-                if !currentSortOptions.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    let cleanTag = TopicItem.cleanTitle(topic?.title.isEmpty == false ? topic!.title : tag)
+                    ScopedSearchToolbarButton(context: ScopedSearchContext(
+                        kind: .topic,
+                        title: cleanTag,
+                        pageType: "tag",
+                        pageParam: cleanTag
+                    ))
+
+                    if !currentSortOptions.isEmpty {
                         let tab = selectedTabItem
                         let options = currentSortOptions
                         let selectedID = selectedSortOption(for: tab)?.id ?? options[0].id
@@ -884,8 +892,17 @@ public struct ProductDetailView: View {
                     )
                 }
 
-                if !currentSortOptions.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    let scopedTitle = product?.title.isEmpty == false ? product!.title : (initialTitle ?? "数码设备")
+                    let scopedID = (product?.id.isEmpty == false ? product!.id : productID)
+                    ScopedSearchToolbarButton(context: ScopedSearchContext(
+                        kind: .product,
+                        title: scopedTitle,
+                        pageType: "product_phone",
+                        pageParam: scopedID
+                    ))
+
+                    if !currentSortOptions.isEmpty {
                         let chip = selectedChip
                         let options = currentSortOptions
                         let selectedID = selectedSortOption(for: chip.id)?.id ?? options[0].id
@@ -1698,7 +1715,16 @@ public struct AppDetailView: View {
                         }
                     )
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    let scopedTitle = app?.title.isEmpty == false ? app!.title : (initialTitle ?? "应用")
+                    let scopedID = (app?.id.isEmpty == false ? app!.id : appID)
+                    ScopedSearchToolbarButton(context: ScopedSearchContext(
+                        kind: .app,
+                        title: scopedTitle,
+                        pageType: "apk",
+                        pageParam: scopedID
+                    ))
+
                     let sortOptions: [(id: String, title: String)] = [
                         ("lastupdate_desc", "最近回复"),
                         ("dateline_desc", "最新发布"),
@@ -1972,6 +1998,17 @@ public struct DyhDetailView: View {
                             Task { await toggleFollow(dyh) }
                         }
                     )
+                }
+
+                ToolbarItem(placement: .topBarTrailing) {
+                    let scopedTitle = dyh?.title.isEmpty == false ? dyh!.title : (initialTitle ?? "")
+                    let scopedParam = !scopedTitle.isEmpty ? scopedTitle : dyhID
+                    ScopedSearchToolbarButton(context: ScopedSearchContext(
+                        kind: .dyh,
+                        title: scopedTitle.isEmpty ? "看看号" : scopedTitle,
+                        pageType: "tag",
+                        pageParam: scopedParam
+                    ))
                 }
             }
             .onAppear {
@@ -3326,8 +3363,10 @@ public struct PageFeedView: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if !currentSortOptions.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    ScopedSearchToolbarButton(context: .board(link: link, title: title))
+
+                    if !currentSortOptions.isEmpty {
                         let tabID = activeTabKey
                         let tabURL = subTabs.isEmpty ? link : activeTab.url
                         let options = currentSortOptions

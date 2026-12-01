@@ -239,8 +239,97 @@ public struct RootTabConfiguration: Codable, Equatable, Sendable {
     }
 }
 
+public struct ScopedSearchContext: Hashable, Codable, Sendable {
+    public enum Kind: String, Hashable, Codable, Sendable {
+        case topic
+        case product
+        case app
+        case dyh
+        case board
+        case user
+
+        public var scopeLabel: String {
+            switch self {
+            case .topic: return "话题"
+            case .product: return "数码"
+            case .app: return "应用"
+            case .dyh: return "看看号"
+            case .board: return "板块"
+            case .user: return "用户"
+            }
+        }
+    }
+
+    public let kind: Kind
+    public let title: String
+    public let pageType: String
+    public let pageParam: String
+    public let boardLink: String
+
+    public init(
+        kind: Kind,
+        title: String,
+        pageType: String,
+        pageParam: String,
+        boardLink: String = ""
+    ) {
+        self.kind = kind
+        self.title = title
+        self.pageType = pageType
+        self.pageParam = pageParam
+        self.boardLink = boardLink
+    }
+
+    public static func board(link: String, title: String) -> ScopedSearchContext {
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedLink = link.hasPrefix("#/") ? String(link.dropFirst(1)) : link
+        let comp = URLComponents(string: normalizedLink)
+            ?? normalizedLink.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed).flatMap(URLComponents.init(string:))
+        let queryItems = comp?.queryItems ?? []
+
+        func queryValue(_ names: [String]) -> String? {
+            for name in names {
+                if let val = queryItems.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame })?.value?
+                    .trimmingCharacters(in: .whitespacesAndNewlines),
+                   !val.isEmpty {
+                    return val
+                }
+            }
+            return nil
+        }
+
+        if let tagParam = queryValue(["tag"]) {
+            return ScopedSearchContext(
+                kind: .board,
+                title: cleanTitle.isEmpty ? TopicItem.cleanTitle(tagParam) : cleanTitle,
+                pageType: "tag",
+                pageParam: TopicItem.cleanTitle(tagParam),
+                boardLink: link
+            )
+        }
+        if normalizedLink.lowercased().contains("/product/"),
+           let pid = queryValue(["id", "productId", "product_id"]) {
+            return ScopedSearchContext(
+                kind: .board,
+                title: cleanTitle.isEmpty ? "数码板块" : cleanTitle,
+                pageType: "product_phone",
+                pageParam: pid,
+                boardLink: link
+            )
+        }
+        let fallbackParam = cleanTitle.isEmpty ? (FeedLink.inferredPageTitle(from: link) ?? "") : cleanTitle
+        return ScopedSearchContext(
+            kind: .board,
+            title: cleanTitle.isEmpty ? fallbackParam : cleanTitle,
+            pageType: "tag",
+            pageParam: fallbackParam,
+            boardLink: link
+        )
+    }
+}
+
 public enum AppRoute: Hashable, Sendable {
-    case feed(id: String, initial: FeedItem? = nil, transitionID: String? = nil)
+    case feed(id: String, initial: FeedItem? = nil, transitionID: String? = nil, scrollToComments: Bool = false)
     case user(uid: String, initialUsername: String? = nil, initialAvatar: String? = nil, transitionID: String? = nil, initialTab: String? = nil)
     case topic(tag: String, transitionID: String? = nil)
     case product(id: String, initialTitle: String? = nil, transitionID: String? = nil)
@@ -250,6 +339,7 @@ public enum AppRoute: Hashable, Sendable {
     case dyh(id: String, initialTitle: String? = nil, transitionID: String? = nil)
     case event(id: String, initial: EventItem? = nil, transitionID: String? = nil)
     case page(link: String, title: String, transitionID: String? = nil)
+    case scopedSearch(context: ScopedSearchContext, transitionID: String? = nil)
     case partitionHub(transitionID: String? = nil)
     case followFeed(transitionID: String? = nil)
     case productCategoryBrowser(initialCategory: String? = nil, transitionID: String? = nil)
@@ -273,7 +363,7 @@ public enum AppRoute: Hashable, Sendable {
 
     public var transitionID: String? {
         switch self {
-        case let .feed(_, _, id),
+        case let .feed(_, _, id, _),
              let .user(_, _, _, id, _),
              let .topic(_, id),
              let .product(_, _, id),
@@ -283,6 +373,7 @@ public enum AppRoute: Hashable, Sendable {
              let .dyh(_, _, id),
              let .event(_, _, id),
              let .page(_, _, id),
+             let .scopedSearch(_, id),
              let .partitionHub(id),
              let .followFeed(id),
              let .productCategoryBrowser(_, id),
@@ -310,7 +401,8 @@ public enum AppRoute: Hashable, Sendable {
 
     public func withTransitionID(_ id: String?) -> AppRoute {
         switch self {
-        case let .feed(fid, initial, _): return .feed(id: fid, initial: initial, transitionID: id)
+        case let .feed(fid, initial, _, scrollToComments):
+            return .feed(id: fid, initial: initial, transitionID: id, scrollToComments: scrollToComments)
         case let .user(uid, name, avatar, _, tab): return .user(uid: uid, initialUsername: name, initialAvatar: avatar, transitionID: id, initialTab: tab)
         case let .topic(tag, _): return .topic(tag: tag, transitionID: id)
         case let .product(pid, title, _): return .product(id: pid, initialTitle: title, transitionID: id)
@@ -320,6 +412,7 @@ public enum AppRoute: Hashable, Sendable {
         case let .dyh(did, title, _): return .dyh(id: did, initialTitle: title, transitionID: id)
         case let .event(eid, initial, _): return .event(id: eid, initial: initial, transitionID: id)
         case let .page(link, title, _): return .page(link: link, title: title, transitionID: id)
+        case let .scopedSearch(context, _): return .scopedSearch(context: context, transitionID: id)
         case .partitionHub: return .partitionHub(transitionID: id)
         case .followFeed: return .followFeed(transitionID: id)
         case let .productCategoryBrowser(initialCategory, _): return .productCategoryBrowser(initialCategory: initialCategory, transitionID: id)

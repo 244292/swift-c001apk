@@ -110,7 +110,8 @@ public struct ReplyThreadSheet: View {
                                     .tint(.accentColor)
                                 }
                                 .onAppear {
-                                    if items.count >= 8 && index >= items.count - 2 {
+                                    ImagePipeline.shared.preheatReplies(items, from: index)
+                                    if items.count >= 6 && index >= items.count - 4 {
                                         Task { await loadMore() }
                                     }
                                 }
@@ -463,6 +464,9 @@ public struct ReplyThreadSheet: View {
         currentPage = 1
         do {
             let loaded = try await API.subReplies(replyID: rootReply.id, page: 1)
+            if !loaded.isEmpty {
+                ImagePipeline.shared.preheatReplies(loaded, from: -1)
+            }
             withAnimation(.smooth(duration: 0.22)) {
                 items = loaded
             }
@@ -478,6 +482,9 @@ public struct ReplyThreadSheet: View {
         defer { isLoadingMore = false }
         do {
             let next = try await API.subReplies(replyID: rootReply.id, page: currentPage + 1)
+            if !next.isEmpty {
+                ImagePipeline.shared.preheatReplies(next, from: -1)
+            }
             var seen = Set(items.map(\.id))
             let unique = next.filter { seen.insert($0.id).inserted }
             items.append(contentsOf: unique)

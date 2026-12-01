@@ -4,6 +4,7 @@ import UIKit
 
 public struct FeedDetailView: View {
     public let feedID: String
+    public let scrollToComments: Bool
 
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
@@ -19,7 +20,7 @@ public struct FeedDetailView: View {
     @State private var articleShareImageURL: URL?
     @State private var showCollapsedNavToolbar = false
     @State private var scrollToTopTrigger = 0
-    @State private var articleCoverRatio: CGFloat?
+    @State private var didScrollToInitialComments = false
 
     private enum EngagementSelection: Identifiable {
         case likes(String)
@@ -43,8 +44,9 @@ public struct FeedDetailView: View {
         }
     }
 
-    public init(feedID: String, initialFeed: FeedItem? = nil) {
+    public init(feedID: String, initialFeed: FeedItem? = nil, scrollToComments: Bool = false) {
         self.feedID = feedID
+        self.scrollToComments = scrollToComments
         self._viewModel = State(initialValue: FeedDetailViewModel(feedID: feedID, initialFeed: initialFeed))
     }
 
@@ -236,40 +238,33 @@ public struct FeedDetailView: View {
                             FeedRatingCardView(info: ratingInfo, style: .detail)
                         }
 
-                        Group {
-                            if !feed.articleParts.isEmpty {
-                                articleContent(feed)
-                                    .transition(.opacity)
-                            } else {
-                                VStack(alignment: .leading, spacing: 12) {
-                                    if !feed.message.isEmpty {
-                                        RichTextView(
-                                            html: feed.message,
-                                            fontSize: 16 * appState.settings.fontScale,
-                                            showEmoji: appState.settings.showEmoji,
-                                            onLinkTap: { link in
-                                                appState.openRawLink(link, transitionID: "detail-bodylink-\(detailSeed)")
-                                            }
-                                        )
-                                        .applyZoomSource(id: "detail-bodylink-\(detailSeed)", in: zoomNamespace)
-                                    }
-                                    if let videoInfo = feed.videoInfo {
-                                        FeedVideoCardView(video: videoInfo)
-                                    }
-                                    if !feed.mediaItems.isEmpty {
-                                        if feed.kind == .feedArticle {
-                                            expandedArticleImages(feed)
-                                        } else {
-                                            MediaGridView(items: feed.mediaItems)
+                        if !feed.articleParts.isEmpty {
+                            articleContent(feed)
+                        } else {
+                            VStack(alignment: .leading, spacing: 12) {
+                                if !feed.message.isEmpty {
+                                    RichTextView(
+                                        html: feed.message,
+                                        fontSize: 16 * appState.settings.fontScale,
+                                        showEmoji: appState.settings.showEmoji,
+                                        onLinkTap: { link in
+                                            appState.openRawLink(link, transitionID: "detail-bodylink-\(detailSeed)")
                                         }
+                                    )
+                                    .applyZoomSource(id: "detail-bodylink-\(detailSeed)", in: zoomNamespace)
+                                }
+                                if let videoInfo = feed.videoInfo {
+                                    FeedVideoCardView(video: videoInfo)
+                                }
+                                if !feed.mediaItems.isEmpty {
+                                    if feed.kind == .feedArticle {
+                                        expandedArticleImages(feed)
+                                    } else {
+                                        MediaGridView(items: feed.mediaItems)
                                     }
                                 }
-                                .transition(.opacity)
                             }
                         }
-                        .animation(.easeInOut(duration: 0.25), value: feed.articleParts.count)
-                        .animation(.easeInOut(duration: 0.25), value: feed.message.utf16.count)
-                        .animation(.easeInOut(duration: 0.25), value: feed.mediaItems.count)
 
                     if !feed.goodsListItems.isEmpty {
                         goodsListSection(feed)
@@ -280,34 +275,37 @@ public struct FeedDetailView: View {
                     }
 
                     if feed.kind == .answer && !feed.questionID.isEmpty {
-                    Button {
-                        appState.push(.feed(id: feed.questionID))
-                    } label: {
-                        HStack(spacing: 10) {
-                            Text("原问题")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(Color.accentColor)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(Color.accentColor.opacity(0.14), in: Capsule())
+                        let questionSourceID = "detail-question-\(detailSeed)-\(feed.questionID)"
+                        Button {
+                            appState.push(.feed(id: feed.questionID, transitionID: questionSourceID))
+                        } label: {
+                            HStack(spacing: 10) {
+                                Text("原问题")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Color.accentColor)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(Color.accentColor.opacity(0.14), in: Capsule())
 
-                            Text(feed.questionTitle.isEmpty ? "查看原问题与全部回答" : feed.questionTitle)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.primary)
-                                .multilineTextAlignment(.leading)
-                                .lineLimit(3)
+                                Text(feed.questionTitle.isEmpty ? "查看原问题与全部回答" : feed.questionTitle)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .multilineTextAlignment(.leading)
+                                    .lineLimit(3)
 
-                            Spacer(minLength: 4)
+                                Spacer(minLength: 4)
 
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tertiary)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(12)
+                            .c001NestedSurface(cornerRadius: 14)
+                            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .applyZoomSource(id: questionSourceID, in: zoomNamespace, cornerRadius: 14)
                         }
-                        .padding(12)
-                        .c001NestedSurface(cornerRadius: 14)
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
-                }
 
                 if let source = feed.sourceFeed {
                         VStack(alignment: .leading, spacing: 6) {
@@ -415,7 +413,7 @@ public struct FeedDetailView: View {
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
                     } else {
-                        ForEach(viewModel.answers) { row in
+                        ForEach(Array(viewModel.answers.enumerated()), id: \.element.id) { idx, row in
                             HomeRowRenderer(row: row)
                                 .frame(maxWidth: 760, alignment: .leading)
                                 .frame(maxWidth: .infinity)
@@ -423,6 +421,7 @@ public struct FeedDetailView: View {
                                 .listRowSeparator(.hidden)
                                 .listRowBackground(Color.clear)
                                 .onAppear {
+                                    ImagePipeline.shared.preheatRows(viewModel.answers, from: idx)
                                     if row.id == triggerAnswerID {
                                         Task { await viewModel.loadMoreAnswers(appState: appState) }
                                     }
@@ -440,6 +439,7 @@ public struct FeedDetailView: View {
                 }
 
                 repliesHeader(feed)
+                    .id("feed-detail-comments")
                     .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 2, trailing: 0))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
@@ -467,6 +467,17 @@ public struct FeedDetailView: View {
             .onChange(of: scrollToTopTrigger) { _, _ in
                 withAnimation(.snappy) {
                     proxy.scrollTo("feed-detail-top", anchor: .top)
+                }
+            }
+            .task(id: viewModel.isResolvingInitialDetail) {
+                guard scrollToComments,
+                      !didScrollToInitialComments,
+                      !viewModel.isResolvingInitialDetail else { return }
+                try? await Task.sleep(for: .milliseconds(200))
+                guard !Task.isCancelled, !didScrollToInitialComments else { return }
+                didScrollToInitialComments = true
+                withAnimation(.snappy(duration: 0.28)) {
+                    proxy.scrollTo("feed-detail-comments", anchor: .top)
                 }
             }
             .refreshable {
@@ -521,24 +532,17 @@ public struct FeedDetailView: View {
     private func expandedArticleImages(_ feed: FeedItem) -> some View {
         ForEach(Array(feed.mediaItems.enumerated()), id: \.offset) { idx, media in
             let itemPrefix = "article-media-\(detailSeed)"
-            RemoteImageView(url: media.sourceUrl, maxPixelSize: 1400, contentMode: .fit)
-                .frame(maxWidth: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
-                }
-                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .applyZoomSource(id: "\(itemPrefix)-\(idx)", in: zoomNamespace, cornerRadius: 14)
-                .overlay {
-                    NativeMediaContextMenuOverlay(
-                        item: media,
-                        disableHDR: appState.settings.disableHDR,
-                        cornerRadius: 14,
-                        onTap: { appState.openMedia(feed.mediaItems, at: idx, sourcePrefix: itemPrefix) },
-                        onShareFile: { articleShareImageURL = $0 }
-                    )
-                }
+            FeedArticleImageView(
+                media: media,
+                sourceID: "\(itemPrefix)-\(idx)",
+                defaultRatio: 1.5,
+                minRatio: 0.22,
+                maxRatio: 3.4,
+                onTap: {
+                    appState.openMedia(feed.mediaItems, at: idx, sourcePrefix: itemPrefix)
+                },
+                onShareFile: { articleShareImageURL = $0 }
+            )
         }
     }
 
@@ -547,32 +551,17 @@ public struct FeedDetailView: View {
         if !feed.cover.isEmpty {
             let coverPrefix = "cover-\(detailSeed)"
             let coverMedia = FeedMedia(sourceUrl: feed.cover, contentId: feed.id, contentType: .article)
-            let resolvedCoverRatio = max(0.50, min(articleCoverRatio ?? MediaGridView.inferredAspectRatio(from: feed.cover) ?? 1.78, 2.8))
-            RemoteImageView(url: feed.cover, maxPixelSize: 1400, contentMode: .fit) { size in
-                guard size.width > 0, size.height > 0 else { return }
-                let ratio = size.width / size.height
-                if abs((articleCoverRatio ?? 0) - ratio) > 0.01 {
-                    articleCoverRatio = ratio
-                }
-            }
-                .aspectRatio(resolvedCoverRatio, contentMode: .fit)
-                .frame(maxWidth: .infinity, maxHeight: 360)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
-                }
-                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .applyZoomSource(id: "\(coverPrefix)-0", in: zoomNamespace, cornerRadius: 14)
-                .overlay {
-                    NativeMediaContextMenuOverlay(
-                        item: coverMedia,
-                        disableHDR: appState.settings.disableHDR,
-                        cornerRadius: 14,
-                        onTap: { appState.openMedia([coverMedia], at: 0, sourcePrefix: coverPrefix) },
-                        onShareFile: { articleShareImageURL = $0 }
-                    )
-                }
+            FeedArticleImageView(
+                media: coverMedia,
+                sourceID: "\(coverPrefix)-0",
+                defaultRatio: 1.78,
+                minRatio: 0.42,
+                maxRatio: 3.2,
+                onTap: {
+                    appState.openMedia([coverMedia], at: 0, sourcePrefix: coverPrefix)
+                },
+                onShareFile: { articleShareImageURL = $0 }
+            )
         }
 
         ForEach(feed.articleParts) { part in
@@ -600,24 +589,17 @@ public struct FeedDetailView: View {
                     let partPrefix = "art-\(detailSeed)-\(part.id)"
                     let partMedia = FeedMedia(sourceUrl: part.url, contentId: feed.id, contentType: .article)
                     VStack(spacing: 5) {
-                        RemoteImageView(url: part.url, maxPixelSize: 1400, contentMode: .fit)
-                            .frame(maxWidth: .infinity)
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
-                            }
-                            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .applyZoomSource(id: "\(partPrefix)-0", in: zoomNamespace, cornerRadius: 14)
-                            .overlay {
-                                NativeMediaContextMenuOverlay(
-                                    item: partMedia,
-                                    disableHDR: appState.settings.disableHDR,
-                                    cornerRadius: 14,
-                                    onTap: { appState.openMedia([partMedia], at: 0, sourcePrefix: partPrefix) },
-                                    onShareFile: { articleShareImageURL = $0 }
-                                )
-                            }
+                        FeedArticleImageView(
+                            media: partMedia,
+                            sourceID: "\(partPrefix)-0",
+                            defaultRatio: 1.5,
+                            minRatio: 0.22,
+                            maxRatio: 3.4,
+                            onTap: {
+                                appState.openMedia([partMedia], at: 0, sourcePrefix: partPrefix)
+                            },
+                            onShareFile: { articleShareImageURL = $0 }
+                        )
                         if !part.description.isEmpty {
                             Text(part.description)
                                 .font(.caption)
@@ -879,7 +861,8 @@ public struct FeedDetailView: View {
                         .tint(.accentColor)
                     }
                     .onAppear {
-                        if normalReplies.count >= 8 && index >= normalReplies.count - 2 {
+                        ImagePipeline.shared.preheatReplies(normalReplies, from: index)
+                        if normalReplies.count >= 6 && index >= normalReplies.count - 5 {
                             Task { await viewModel.loadMoreReplies(appState: appState) }
                         }
                     }
@@ -1299,6 +1282,71 @@ public struct FeedDetailView: View {
         } catch {
             appState.showToast("导出失败：\(error.localizedDescription)")
         }
+    }
+}
+
+private struct FeedArticleImageView: View {
+    let media: FeedMedia
+    let sourceID: String
+    let defaultRatio: CGFloat
+    let minRatio: CGFloat
+    let maxRatio: CGFloat
+    let onTap: () -> Void
+    let onShareFile: (URL) -> Void
+
+    @Environment(AppState.self) private var appState
+    @Environment(\.zoomNamespace) private var zoomNamespace
+    @State private var detectedRatio: CGFloat?
+
+    private var initialAspectRatio: CGFloat {
+        if let detectedRatio {
+            return detectedRatio
+        }
+        if let cached = ImagePipeline.cachedAnyImageSync(urlString: media.sourceUrl)
+            ?? ImagePipeline.cachedAnyImageSync(urlString: media.thumbnailUrl),
+           cached.image.size.height > 0 {
+            return cached.image.size.width / cached.image.size.height
+        }
+        return MediaGridView.inferredAspectRatio(from: media.sourceUrl)
+            ?? MediaGridView.inferredAspectRatio(from: media.thumbnailUrl)
+            ?? defaultRatio
+    }
+
+    var body: some View {
+        let clampedRatio = max(minRatio, min(initialAspectRatio, maxRatio))
+        Color(.secondarySystemFill)
+            .aspectRatio(clampedRatio, contentMode: .fit)
+            .frame(maxWidth: .infinity)
+            .overlay {
+                RemoteImageView(url: media.sourceUrl, maxPixelSize: 1400, contentMode: .fill) { size in
+                    guard size.width > 0, size.height > 0 else { return }
+                    let ratio = size.width / size.height
+                    if abs((detectedRatio ?? 0) - ratio) > 0.01 {
+                        var tx = Transaction(animation: nil)
+                        tx.disablesAnimations = true
+                        withTransaction(tx) {
+                            detectedRatio = ratio
+                        }
+                    }
+                }
+            }
+            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .applyZoomSource(id: sourceID, in: zoomNamespace, cornerRadius: 14)
+            .overlay {
+                NativeMediaContextMenuOverlay(
+                    item: media,
+                    disableHDR: appState.settings.disableHDR,
+                    cornerRadius: 14,
+                    onTap: onTap,
+                    onShareFile: onShareFile
+                )
+            }
     }
 }
 
