@@ -231,8 +231,13 @@ public struct FeedDetailView: View {
                         }
 
                         if !feed.messageTitle.isEmpty {
-                            Text(feed.messageTitle)
-                                .font(.system(size: 20 * appState.settings.fontScale, weight: .bold))
+                            EmojiBundleStore.richEmojiText(
+                                feed.messageTitle,
+                                emojiPointSize: 22 * appState.settings.fontScale,
+                                showEmoji: appState.settings.showEmoji,
+                                enableLinks: false
+                            )
+                            .font(.system(size: 20 * appState.settings.fontScale, weight: .bold))
                         }
 
                         if let ratingInfo = feed.ratingInfo {
@@ -288,11 +293,16 @@ public struct FeedDetailView: View {
                                     .padding(.vertical, 3)
                                     .background(Color.accentColor.opacity(0.14), in: Capsule())
 
-                                Text(feed.questionTitle.isEmpty ? "查看原问题与全部回答" : feed.questionTitle)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                    .multilineTextAlignment(.leading)
-                                    .lineLimit(3)
+                                EmojiBundleStore.richEmojiText(
+                                    feed.questionTitle.isEmpty ? "查看原问题与全部回答" : feed.questionTitle,
+                                    emojiPointSize: 17 * appState.settings.fontScale,
+                                    showEmoji: appState.settings.showEmoji,
+                                    enableLinks: false
+                                )
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .multilineTextAlignment(.leading)
+                                .lineLimit(3)
 
                                 Spacer(minLength: 4)
 
@@ -569,9 +579,14 @@ public struct FeedDetailView: View {
             switch part.type {
             case "title":
                 if !part.title.isEmpty {
-                    Text(FeedHTMLParser.plainText(part.title))
-                        .font(.system(size: 18 * appState.settings.fontScale, weight: .semibold))
-                        .padding(.top, 4)
+                    EmojiBundleStore.richEmojiText(
+                        part.title,
+                        emojiPointSize: 20 * appState.settings.fontScale,
+                        showEmoji: appState.settings.showEmoji,
+                        enableLinks: false
+                    )
+                    .font(.system(size: 18 * appState.settings.fontScale, weight: .semibold))
+                    .padding(.top, 4)
                 }
             case "text":
                 if !part.message.isEmpty {
@@ -1109,7 +1124,19 @@ public struct FeedDetailView: View {
                         } label: {
                             VStack(alignment: .leading, spacing: 6) {
                                 ForEach(reply.nested.prefix(3)) { sub in
-                                    Text("\(Text("\(sub.username)：").font(.system(size: 13.5 * appState.settings.fontScale, weight: .semibold)).foregroundStyle(Color.primary.opacity(0.85)))\(Text(FeedHTMLParser.plainText(sub.message)).font(.system(size: 13.5 * appState.settings.fontScale)).foregroundStyle(Color.secondary))")
+                                    let prefix = Text("\(sub.username)：")
+                                        .font(.system(size: 13.5 * appState.settings.fontScale, weight: .semibold))
+                                        .foregroundStyle(Color.primary.opacity(0.85))
+                                    let message = EmojiBundleStore.richEmojiText(
+                                        sub.message,
+                                        emojiPointSize: 16 * appState.settings.fontScale,
+                                        showEmoji: appState.settings.showEmoji,
+                                        enableLinks: false
+                                    )
+                                    .font(.system(size: 13.5 * appState.settings.fontScale))
+                                    .foregroundStyle(Color.secondary)
+
+                                    Text("\(prefix)\(message)")
                                         .lineLimit(2)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }

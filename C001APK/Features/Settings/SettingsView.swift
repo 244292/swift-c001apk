@@ -69,6 +69,11 @@ public struct SettingsView: View {
                 Toggle("自动折叠酷币表情评论", isOn: $settings.foldCoinReplies)
             }
 
+            Section("搜索页") {
+                Toggle("加载并显示热门搜索", isOn: $settings.showSearchHotWords)
+                Toggle("加载并显示酷安热榜", isOn: $settings.showSearchHotRanking)
+            }
+
             Section("图片与媒体") {
                 Picker("多图展示样式", selection: $settings.mediaDisplayStyle) {
                     ForEach(MediaDisplayStyle.allCases) { style in

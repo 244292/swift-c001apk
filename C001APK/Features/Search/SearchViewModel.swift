@@ -127,15 +127,28 @@ public final class SearchViewModel {
         return keyword
     }
 
-    public func loadDiscoveryIfNeeded(force: Bool = false) async {
-        if !force && (!hotWords.isEmpty || !hotRankingRows.isEmpty) { return }
+    public func loadDiscoveryIfNeeded(
+        force: Bool = false,
+        loadHotWords: Bool = true,
+        loadHotRanking: Bool = true
+    ) async {
+        if !loadHotWords && !hotWords.isEmpty {
+            hotWords = []
+        }
+        if !loadHotRanking && !hotRankingRows.isEmpty {
+            hotRankingRows = []
+        }
+        let shouldLoadWords = loadHotWords && (force || hotWords.isEmpty)
+        let shouldLoadRanking = loadHotRanking && (force || hotRankingRows.isEmpty)
+        guard shouldLoadWords || shouldLoadRanking else { return }
+
         isLoadingDiscovery = true
         defer { isLoadingDiscovery = false }
 
-        if hotWords.isEmpty || force {
+        if shouldLoadWords {
             hotWords = (try? await API.hotSearchWords()) ?? []
         }
-        if hotRankingRows.isEmpty || force {
+        if shouldLoadRanking {
             let fetched = (try? await API.pageFeed(pageName: "V9_HOME_TAB_RANKING", page: 1)) ?? []
             hotRankingRows = fetched.filter { row in
                 switch row {

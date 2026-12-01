@@ -807,12 +807,12 @@ public struct ProductDetailView: View {
 
                         PinnedEntityHeaderOverlay(
                             coordinator: headerScroll,
-                            hasHeader: product != nil || appState.cachedProductDetail(id: productID) != nil || (initialTitle?.isEmpty == false)
+                            hasHeader: true
                         ) {
                             if let currentProduct = product ?? appState.cachedProductDetail(id: productID) {
                                 productHeaderCard(currentProduct)
                                     .padding(.top, 8)
-                            } else if let initialTitle, !initialTitle.isEmpty {
+                            } else {
                                 HStack(spacing: 12) {
                                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                                         .fill(Color(.secondarySystemFill))
@@ -823,7 +823,8 @@ public struct ProductDetailView: View {
                                                 .foregroundStyle(Color.accentColor)
                                         }
                                     VStack(alignment: .leading, spacing: 4) {
-                                        Text(initialTitle).font(.headline)
+                                        Text(initialTitle?.isEmpty == false ? initialTitle! : "数码详情")
+                                            .font(.headline)
                                         Text("正在加载数码详情…")
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
@@ -984,8 +985,7 @@ public struct ProductDetailView: View {
         let isSpecsTab = isConfigTab(id: chip.id, title: chip.title)
 
         let hasStrip = !activeChips.isEmpty
-        let hasHeader = product != nil || appState.cachedProductDetail(id: productID) != nil || (initialTitle?.isEmpty == false)
-        let topInsetHeight = headerScroll.topSpacerHeight(hasHeader: hasHeader, hasStrip: hasStrip)
+        let topInsetHeight = headerScroll.topSpacerHeight(hasHeader: true, hasStrip: hasStrip)
 
         return ScrollView {
             VStack(spacing: 0) {
@@ -2360,7 +2360,7 @@ public struct CollectionDetailView: View {
         let fallbackIcon = CollectionCoverView.fallbackSymbol(hasLocal: hasLocalFolder, hasCloud: hasCloudFolder)
         let fallbackColor = CollectionCoverView.fallbackTint(hasCloud: hasCloudFolder)
 
-        let hasHeader = collection != nil || hasLocalFolder
+        let hasHeader = !isLocalOnlyRoute || collection != nil || hasLocalFolder
         let topInsetHeight = headerScroll.topSpacerHeight(hasHeader: hasHeader, hasStrip: true)
 
         let colTabs = activeTabs
@@ -2589,6 +2589,9 @@ public struct CollectionDetailView: View {
                         .c001CardStyle(cornerRadius: 22)
                         .padding(.horizontal, 12)
                         .padding(.top, 8)
+                    } else if !isLocalOnlyRoute {
+                        collectionPlaceholderHeaderCard
+                            .padding(.top, 8)
                     }
                                 } tabStrip: {
                     FloatingTabStrip(
@@ -2650,6 +2653,21 @@ public struct CollectionDetailView: View {
                             avatarURL: coverURL,
                             primaryLine: "\(localEntries.count) 条本机收藏",
                             secondaryLine: effectiveTitle,
+                            isFollowed: false,
+                            showFollowButton: false,
+                            isDisabled: false,
+                            fallbackSystemImage: fallbackIcon,
+                            fallbackTint: fallbackColor,
+                            onTapAvatar: {
+                                withAnimation(.snappy) { proxy.scrollTo("col-top-\(selectedTabID)", anchor: .top) }
+                            },
+                            onTapFollow: {}
+                        )
+                    } else if !isLocalOnlyRoute {
+                        CollapsedNavEntityToolbar(
+                            avatarURL: coverURL,
+                            primaryLine: effectiveTitle,
+                            secondaryLine: "云端收藏夹",
                             isFollowed: false,
                             showFollowButton: false,
                             isDisabled: false,
@@ -2779,10 +2797,8 @@ public struct CollectionDetailView: View {
             appState.cacheCollectionDetail(fetched)
             loadedCol = appState.cachedCollectionDetail(id: fetched.id) ?? fetched
         }
-        withAnimation(.smooth(duration: 0.24)) {
-            if let loadedCol { collection = loadedCol }
-            rowsByTab[resolvedAllID] = cleanItems
-        }
+        if let loadedCol { collection = loadedCol }
+        rowsByTab[resolvedAllID] = cleanItems
         hasMoreByTab[resolvedAllID] = !cleanItems.isEmpty
         loadedTabs.insert(resolvedAllID)
         if let currentTab = activeTabs.first(where: { $0.id == selectedTabID }),
@@ -2790,6 +2806,36 @@ public struct CollectionDetailView: View {
            currentTab.url != nil {
             await loadTab(currentTab, force: true)
         }
+    }
+
+    private var collectionPlaceholderHeaderCard: some View {
+        HStack(spacing: 12) {
+            CollectionCoverView(
+                logoURL: coverURL,
+                hasLocal: hasLocalFolder,
+                hasCloud: !isLocalOnlyRoute,
+                size: 56,
+                cornerRadius: 12
+            )
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(effectiveTitle).font(.headline)
+                    if hasLocalFolder {
+                        SourceOriginBadge(isCloud: false)
+                    }
+                    if !isLocalOnlyRoute {
+                        SourceOriginBadge(isCloud: true)
+                    }
+                }
+                Text("正在加载收藏夹信息…")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(14)
+        .c001CardStyle(cornerRadius: 22)
+        .padding(.horizontal, 12)
     }
 
     private func touchCollectionTab(_ id: String) {

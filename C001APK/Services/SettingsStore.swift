@@ -138,6 +138,14 @@ public final class SettingsStore {
     public var showEmoji: Bool {
         didSet { defaults.set(showEmoji, forKey: "settings.showEmoji") }
     }
+
+    public var showSearchHotWords: Bool {
+        didSet { defaults.set(showSearchHotWords, forKey: "settings.showSearchHotWords") }
+    }
+
+    public var showSearchHotRanking: Bool {
+        didSet { defaults.set(showSearchHotRanking, forKey: "settings.showSearchHotRanking") }
+    }
     public var foldCoinReplies: Bool {
         didSet { defaults.set(foldCoinReplies, forKey: "settings.foldCoinReplies") }
     }
@@ -254,6 +262,8 @@ public final class SettingsStore {
         self.fontScale = savedScale > 0 ? savedScale : 1.0
 
         self.showEmoji = defaults.object(forKey: "settings.showEmoji") as? Bool ?? true
+        self.showSearchHotWords = defaults.object(forKey: "settings.showSearchHotWords") as? Bool ?? true
+        self.showSearchHotRanking = defaults.object(forKey: "settings.showSearchHotRanking") as? Bool ?? true
         self.foldCoinReplies = defaults.bool(forKey: "settings.foldCoinReplies")
         self.mediaAutoLoadMode = MediaAutoLoadMode(rawValue: defaults.integer(forKey: "settings.mediaAutoLoadMode")) ?? .always
         self.mediaDisplayStyle = MediaDisplayStyle(rawValue: defaults.integer(forKey: "settings.mediaDisplayStyle")) ?? .stackedCards

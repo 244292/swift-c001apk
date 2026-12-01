@@ -179,12 +179,10 @@ public struct SwipeDeckView: View {
                         }
                     }
                 } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "line.3.horizontal.decrease.circle")
-                        Text(viewModel.sourceMode.rawValue)
-                            .font(.caption.weight(.semibold))
-                    }
+                    Label("筛选聚合范围", systemImage: "line.3.horizontal.decrease")
+                        .foregroundStyle(viewModel.sourceMode != .all ? Color.accentColor : Color.primary)
                 }
+                .accessibilityLabel("筛选聚合范围：\(viewModel.sourceMode.rawValue)")
             }
 
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -412,17 +410,27 @@ private struct SwipeFeedCardItemView: View {
 
                 VStack(alignment: .leading, spacing: 3) {
                     if !feed.messageTitle.isEmpty {
-                        Text(feed.messageTitle)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
+                        EmojiBundleStore.richEmojiText(
+                            feed.messageTitle,
+                            emojiPointSize: 17,
+                            showEmoji: appState.settings.showEmoji,
+                            enableLinks: false
+                        )
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
                     }
                     if !card.plainSummary.isEmpty {
-                        Text(card.plainSummary)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(feed.messageTitle.isEmpty ? 2 : 1)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        EmojiBundleStore.richEmojiText(
+                            feed.message.isEmpty ? card.plainSummary : feed.message,
+                            emojiPointSize: 15,
+                            showEmoji: appState.settings.showEmoji,
+                            enableLinks: false
+                        )
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(feed.messageTitle.isEmpty ? 2 : 1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
                 .contentShape(Rectangle())

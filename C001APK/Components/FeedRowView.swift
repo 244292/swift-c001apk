@@ -276,10 +276,15 @@ public struct FeedRowView: View {
     private var bodyContent: some View {
         let baseFontSize = 15.5 * appState.settings.fontScale
         if !feed.messageTitle.isEmpty {
-            Text(feed.messageTitle)
-                .font(.system(size: 16.5 * appState.settings.fontScale, weight: .semibold))
-                .foregroundStyle(.primary)
-                .lineLimit(3)
+            EmojiBundleStore.richEmojiText(
+                feed.messageTitle,
+                emojiPointSize: 19 * appState.settings.fontScale,
+                showEmoji: appState.settings.showEmoji,
+                enableLinks: false
+            )
+            .font(.system(size: 16.5 * appState.settings.fontScale, weight: .semibold))
+            .foregroundStyle(.primary)
+            .lineLimit(3)
         }
 
         if !feed.message.isEmpty {
@@ -312,11 +317,16 @@ public struct FeedRowView: View {
                     .padding(.vertical, 2)
                     .background(Color.accentColor.opacity(0.14), in: Capsule())
 
-                Text(title.isEmpty ? "查看原问题" : title)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
+                EmojiBundleStore.richEmojiText(
+                    title.isEmpty ? "查看原问题" : title,
+                    emojiPointSize: 17 * appState.settings.fontScale,
+                    showEmoji: appState.settings.showEmoji,
+                    enableLinks: false
+                )
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
 
                 Spacer(minLength: 4)
 
@@ -377,7 +387,19 @@ public struct FeedRowView: View {
     // Subview helper kept above is replaced by shared FeedRelationEntitiesView below.
 
     private func hotReplyPreview(_ reply: ReplyItem) -> some View {
-        Text("\(Text("\(reply.username)：").font(.system(size: 13.5 * appState.settings.fontScale, weight: .semibold)).foregroundStyle(Color.primary.opacity(0.82)))\(Text(FeedHTMLParser.plainText(reply.message)).font(.system(size: 13.5 * appState.settings.fontScale)).foregroundStyle(Color.secondary))")
+        let prefix = Text("\(reply.username)：")
+            .font(.system(size: 13.5 * appState.settings.fontScale, weight: .semibold))
+            .foregroundStyle(Color.primary.opacity(0.82))
+        let message = EmojiBundleStore.richEmojiText(
+            reply.message,
+            emojiPointSize: 16 * appState.settings.fontScale,
+            showEmoji: appState.settings.showEmoji,
+            enableLinks: false
+        )
+        .font(.system(size: 13.5 * appState.settings.fontScale))
+        .foregroundStyle(Color.secondary)
+
+        return Text("\(prefix)\(message)")
         .lineLimit(2)
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
@@ -966,11 +988,16 @@ public struct FeedRatingCardView: View {
                 .foregroundStyle(color)
                 .padding(.top, 2)
 
-            Text(FeedHTMLParser.plainText(text))
-                .font(.system(size: fontSize))
-                .foregroundStyle(.primary)
-                .lineLimit(lineLimit)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            EmojiBundleStore.richEmojiText(
+                text,
+                emojiPointSize: fontSize * 1.15,
+                showEmoji: appState.settings.showEmoji,
+                enableLinks: false
+            )
+            .font(.system(size: fontSize))
+            .foregroundStyle(.primary)
+            .lineLimit(lineLimit)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

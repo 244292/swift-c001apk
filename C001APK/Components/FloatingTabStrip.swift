@@ -403,10 +403,16 @@ public struct PinnedEntityHeaderOverlay<TabKey: Hashable, Header: View, TabStrip
         VStack(spacing: 0) {
             if hasHeader {
                 header
-                    .onGeometryChange(for: CGFloat.self) { geo in
-                        geo.size.height
-                    } action: { _, h in
-                        coordinator.updateHeaderHeight(h, hasHeader: true)
+                    .background {
+                        GeometryReader { geo in
+                            Color.clear
+                                .onAppear {
+                                    coordinator.updateHeaderHeight(geo.size.height, hasHeader: true)
+                                }
+                                .onChange(of: geo.size.height) { _, h in
+                                    coordinator.updateHeaderHeight(h, hasHeader: true)
+                                }
+                        }
                     }
                     .modifier(EntityHeaderFadeModifier(
                         coordinator: coordinator,
@@ -422,10 +428,16 @@ public struct PinnedEntityHeaderOverlay<TabKey: Hashable, Header: View, TabStrip
             }
 
             tabStrip
-                .onGeometryChange(for: CGFloat.self) { geo in
-                    geo.size.height
-                } action: { _, h in
-                    coordinator.updateStripHeight(h)
+                .background {
+                    GeometryReader { geo in
+                        Color.clear
+                            .onAppear {
+                                coordinator.updateStripHeight(geo.size.height)
+                            }
+                            .onChange(of: geo.size.height) { _, h in
+                                coordinator.updateStripHeight(h)
+                            }
+                    }
                 }
         }
         .modifier(EntityHeaderCollapseOffsetModifier(

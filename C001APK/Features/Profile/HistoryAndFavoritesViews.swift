@@ -1791,17 +1791,27 @@ public struct StoredFeedCardRow: View {
                 }
 
                 if !fallbackTitle.isEmpty {
-                    Text(fallbackTitle)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
+                    EmojiBundleStore.richEmojiText(
+                        fallbackTitle,
+                        emojiPointSize: 19 * appState.settings.fontScale,
+                        showEmoji: appState.settings.showEmoji,
+                        enableLinks: false
+                    )
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
                 }
 
                 if !fallbackPreview.isEmpty {
-                    Text(fallbackPreview)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(4)
+                    EmojiBundleStore.richEmojiText(
+                        fallbackPreview,
+                        emojiPointSize: 17 * appState.settings.fontScale,
+                        showEmoji: appState.settings.showEmoji,
+                        enableLinks: false
+                    )
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(4)
                 }
             }
             .padding(14)

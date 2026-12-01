@@ -123,7 +123,28 @@ public struct SearchView: View {
         }
         .task(id: appState.isSessionBootstrapped) {
             guard appState.isSessionBootstrapped else { return }
-            await viewModel.loadDiscoveryIfNeeded()
+            await viewModel.loadDiscoveryIfNeeded(
+                loadHotWords: appState.settings.showSearchHotWords,
+                loadHotRanking: appState.settings.showSearchHotRanking
+            )
+        }
+        .onChange(of: appState.settings.showSearchHotWords) { _, enabled in
+            guard appState.isSessionBootstrapped else { return }
+            Task {
+                await viewModel.loadDiscoveryIfNeeded(
+                    loadHotWords: enabled,
+                    loadHotRanking: appState.settings.showSearchHotRanking
+                )
+            }
+        }
+        .onChange(of: appState.settings.showSearchHotRanking) { _, enabled in
+            guard appState.isSessionBootstrapped else { return }
+            Task {
+                await viewModel.loadDiscoveryIfNeeded(
+                    loadHotWords: appState.settings.showSearchHotWords,
+                    loadHotRanking: enabled
+                )
+            }
         }
     }
 
@@ -225,7 +246,7 @@ public struct SearchView: View {
                 }
             }
 
-            if !viewModel.hotWords.isEmpty {
+            if appState.settings.showSearchHotWords && !viewModel.hotWords.isEmpty {
                 Section("热门搜索") {
                     ForEach(Array(viewModel.hotWords.enumerated()), id: \.offset) { idx, word in
                         Button {
@@ -251,37 +272,43 @@ public struct SearchView: View {
                 }
             }
 
-            Section {
-                if viewModel.isLoadingDiscovery && viewModel.hotRankingRows.isEmpty {
+            if appState.settings.showSearchHotRanking {
+                Section {
+                    if viewModel.isLoadingDiscovery && viewModel.hotRankingRows.isEmpty {
+                        HStack {
+                            Spacer()
+                            ProgressView()
+                            Spacer()
+                        }
+                    } else if viewModel.hotRankingRows.isEmpty {
+                        Text("下拉或稍后刷新加载热榜")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(Array(viewModel.hotRankingRows.prefix(20).enumerated()), id: \.element.id) { idx, row in
+                            hotRankingRowView(row: row, rank: idx + 1)
+                        }
+                    }
+                } header: {
                     HStack {
+                        Text("酷安热榜")
                         Spacer()
-                        ProgressView()
-                        Spacer()
-                    }
-                } else if viewModel.hotRankingRows.isEmpty {
-                    Text("下拉或稍后刷新加载热榜")
+                        Button("完整热榜") {
+                            appState.push(.page(link: "V9_HOME_TAB_RANKING", title: "热榜"))
+                        }
                         .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(Array(viewModel.hotRankingRows.prefix(20).enumerated()), id: \.element.id) { idx, row in
-                        hotRankingRowView(row: row, rank: idx + 1)
                     }
-                }
-            } header: {
-                HStack {
-                    Text("酷安热榜")
-                    Spacer()
-                    Button("完整热榜") {
-                        appState.push(.page(link: "V9_HOME_TAB_RANKING", title: "热榜"))
-                    }
-                    .font(.caption)
                 }
             }
         }
         .listStyle(.insetGrouped)
         .scrollDismissesKeyboard(.immediately)
         .refreshable {
-            await viewModel.loadDiscoveryIfNeeded(force: true)
+            await viewModel.loadDiscoveryIfNeeded(
+                force: true,
+                loadHotWords: appState.settings.showSearchHotWords,
+                loadHotRanking: appState.settings.showSearchHotRanking
+            )
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
     }
@@ -304,10 +331,15 @@ public struct SearchView: View {
                         .frame(width: 22, alignment: .center)
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(headline.isEmpty ? feed.username : headline)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.primary)
-                            .lineLimit(2)
+                        EmojiBundleStore.richEmojiText(
+                            headline.isEmpty ? feed.username : headline,
+                            emojiPointSize: 16,
+                            showEmoji: appState.settings.showEmoji,
+                            enableLinks: false
+                        )
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
 
                         HStack(spacing: 8) {
                             if !feed.username.isEmpty {
