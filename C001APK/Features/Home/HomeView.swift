@@ -10,9 +10,17 @@ public struct HomeView: View {
     @State private var selectedDisplayTab: HomeDisplayTab = .builtin(.feed)
     @State private var scrolledDisplayTab: HomeDisplayTab? = .builtin(.feed)
     @State private var showTabEditor = false
+    @State private var fabState = HomeFabState()
     @State private var navAvatarSeed = UUID().uuidString
 
     public init() {}
+
+    private func pageID(for displayTab: HomeDisplayTab) -> String {
+        if case .builtin(.follow) = displayTab {
+            return "follow-\(followViewModel.segment.rawValue)"
+        }
+        return displayTab.id
+    }
 
     public var body: some View {
         let displayTabs: [HomeDisplayTab] = appState.settings.homeTabConfig.visibleDisplayTabs
@@ -59,6 +67,19 @@ public struct HomeView: View {
                 }
             }
             .ignoresSafeArea(.keyboard, edges: .bottom)
+            .overlay(alignment: .bottomTrailing) {
+                if !appState.settings.hideHomePublishButton {
+                    HomePublishFAB(fabState: fabState) {
+                        if appState.accounts.isLoggedIn {
+                            appState.composeMode = .newFeed
+                        } else {
+                            appState.showLoginSheet = true
+                        }
+                    }
+                    .padding(.trailing, 16)
+                    .padding(.bottom, 12)
+                }
+            }
             .navigationTitle("酷安")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -141,6 +162,7 @@ public struct HomeView: View {
                 if case let .builtin(builtin) = newTab {
                     appState.homeSelectedTab = builtin
                 }
+                fabState.syncForActivePage(pageID: pageID(for: newTab))
                 if scrolledDisplayTab != newTab {
                     withAnimation(.snappy(duration: 0.25)) {
                         scrolledDisplayTab = newTab
@@ -148,6 +170,11 @@ public struct HomeView: View {
                 }
                 withAnimation(.snappy(duration: 0.25)) {
                     proxy.scrollTo("tab-chip-\(newTab.id)", anchor: .center)
+                }
+            }
+            .onChange(of: followViewModel.segment) { _, _ in
+                if case .builtin(.follow) = activeDisplayTab {
+                    fabState.syncForActivePage(pageID: pageID(for: activeDisplayTab))
                 }
             }
             .onAppear {
@@ -218,6 +245,7 @@ public struct HomeView: View {
                     } else {
                         proxy.scrollTo("home-top-\(activeDisplayTab.id)", anchor: .top)
                     }
+                    fabState.expandForScrollToTop(pageID: pageID(for: activeDisplayTab))
                 }
                 Task {
                     switch activeDisplayTab {
@@ -250,6 +278,7 @@ public struct HomeView: View {
             onReselect: { seg in
                 withAnimation(.snappy) {
                     proxy.scrollTo("follow-top-\(seg.rawValue)", anchor: .top)
+                    fabState.expandForScrollToTop(pageID: "follow-\(seg.rawValue)")
                 }
             }
         )
@@ -285,6 +314,7 @@ public struct HomeView: View {
             onReselect: { tab in
                 withAnimation(.snappy) {
                     proxy.scrollTo("home-top-\(tab.id)", anchor: .top)
+                    fabState.expandForScrollToTop(pageID: tab.id)
                 }
             }
         )
@@ -293,7 +323,15 @@ public struct HomeView: View {
     @ViewBuilder
     private func tabContent(for tab: HomeTabType) -> some View {
         if tab == .follow {
-            FollowSegmentPageView(viewModel: followViewModel, seg: followViewModel.segment)
+            let activeSeg = followViewModel.segment
+            FollowSegmentPageView(viewModel: followViewModel, seg: activeSeg) { oldOffset, newOffset in
+                fabState.recordScroll(
+                    pageID: "follow-\(activeSeg.rawValue)",
+                    oldOffset: oldOffset,
+                    newOffset: newOffset,
+                    isActivePage: HomeDisplayTab.builtin(.follow) == selectedDisplayTab
+                )
+            }
         } else {
         let rows = viewModel.rowsByTab[tab] ?? []
         let isLoading = viewModel.loadingTabs.contains(tab)
@@ -337,6 +375,16 @@ public struct HomeView: View {
                     }
                     .padding(.bottom, 16)
                 }
+            }
+            .onScrollGeometryChange(for: CGFloat.self) { geo in
+                geo.contentOffset.y + geo.contentInsets.top
+            } action: { oldOffset, newOffset in
+                fabState.recordScroll(
+                    pageID: HomeDisplayTab.builtin(tab).id,
+                    oldOffset: oldOffset,
+                    newOffset: newOffset,
+                    isActivePage: HomeDisplayTab.builtin(tab) == selectedDisplayTab
+                )
             }
             .refreshable {
                 await viewModel.loadInitial(tab: tab, appState: appState, force: true)
@@ -388,6 +436,16 @@ public struct HomeView: View {
                     }
                     .padding(.bottom, 16)
                 }
+            }
+            .onScrollGeometryChange(for: CGFloat.self) { geo in
+                geo.contentOffset.y + geo.contentInsets.top
+            } action: { oldOffset, newOffset in
+                fabState.recordScroll(
+                    pageID: HomeDisplayTab.server(tab).id,
+                    oldOffset: oldOffset,
+                    newOffset: newOffset,
+                    isActivePage: HomeDisplayTab.server(tab) == selectedDisplayTab
+                )
             }
             .refreshable {
                 await viewModel.loadInitialServerTab(tab, appState: appState, force: true)
@@ -662,5 +720,71 @@ struct RootTabsEditorSheet: View {
                 draftHidden = appState.settings.rootTabConfig.hidden
             }
         }
+    }
+}
+
+@MainActor
+@Observable
+private final class HomeFabState {
+    var isCollapsed = false
+    var offsetsByPageID: [String: CGFloat] = [:]
+
+    func recordScroll(pageID: String, oldOffset: CGFloat, newOffset: CGFloat, isActivePage: Bool) {
+        offsetsByPageID[pageID] = newOffset
+        guard isActivePage else { return }
+        let delta = newOffset - oldOffset
+        if newOffset <= 12 {
+            if isCollapsed { isCollapsed = false }
+        } else if (delta > 2 && newOffset > 40) || (newOffset > 80 && delta >= 0) {
+            if !isCollapsed { isCollapsed = true }
+        }
+    }
+
+    func syncForActivePage(pageID: String) {
+        let currentOffset = offsetsByPageID[pageID] ?? 0
+        let shouldCollapse = currentOffset > 40
+        if isCollapsed != shouldCollapse {
+            isCollapsed = shouldCollapse
+        }
+    }
+
+    func expandForScrollToTop(pageID: String) {
+        offsetsByPageID[pageID] = 0
+        if isCollapsed {
+            isCollapsed = false
+        }
+    }
+}
+
+private struct HomePublishFAB: View {
+    let fabState: HomeFabState
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: fabState.isCollapsed ? 0 : 6) {
+                Image(systemName: "square.and.pencil")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 22, height: 22)
+                if !fabState.isCollapsed {
+                    Text("发布动态")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .leading)))
+                }
+            }
+            .padding(.horizontal, fabState.isCollapsed ? 11 : 16)
+            .frame(minWidth: 44, minHeight: 44, maxHeight: 44)
+            .background(Color.black.opacity(0.001), in: Capsule())
+            .clipShape(Capsule())
+            .contentShape(Capsule())
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .foregroundStyle(Color.accentColor)
+        }
+        .buttonStyle(.plain)
+        .contentShape(Capsule())
+        .zIndex(50)
+        .animation(.snappy(duration: 0.24), value: fabState.isCollapsed)
     }
 }

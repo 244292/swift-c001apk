@@ -198,7 +198,7 @@ public struct ComposeSheet: View {
         }
     }
 
-    private func waitForKeyboardDidHide(timeoutMilliseconds: Int = 420) async {
+    private func waitForKeyboardDidHide(timeoutMilliseconds: Int = 210) async {
         guard isKeyboardVisible else { return }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             keyboardDidHideWaiters.append(continuation)
@@ -207,8 +207,6 @@ public struct ComposeSheet: View {
                 resumeKeyboardDidHideWaiters()
             }
         }
-        // Wait one display tick after keyboardDidHide so safe-area layout settles before inserting the emoji panel.
-        try? await Task.sleep(for: .milliseconds(25))
     }
 
     private var composeRootContainer: some View {
@@ -292,6 +290,7 @@ public struct ComposeSheet: View {
 
     private func updateKeyboardOverlap(from notification: Notification, hiding: Bool = false) {
         let duration = (notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
+        let curveRaw = (notification.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? Int) ?? 7
         let targetOverlap: CGFloat
         if hiding {
             targetOverlap = 0
@@ -307,8 +306,17 @@ public struct ComposeSheet: View {
         } else {
             targetOverlap = keyboardOverlapHeight
         }
-        withAnimation(.easeOut(duration: max(0.16, duration))) {
+        if duration <= 0.01 {
             keyboardOverlapHeight = targetOverlap
+        } else if hiding || curveRaw == 7 {
+            let snappyDuration = hiding ? min(0.20, max(0.16, duration)) : min(0.24, max(0.18, duration))
+            withAnimation(.snappy(duration: snappyDuration, extraBounce: 0)) {
+                keyboardOverlapHeight = targetOverlap
+            }
+        } else {
+            withAnimation(.easeOut(duration: max(0.16, duration))) {
+                keyboardOverlapHeight = targetOverlap
+            }
         }
     }
 

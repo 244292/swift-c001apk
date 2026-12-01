@@ -13,7 +13,6 @@ public struct RootTabView: View {
 
     private enum RootBottomAccessoryMode {
         case none
-        case homePublish
         case feedDetail(FeedDetailAccessoryPayload)
     }
 
@@ -27,11 +26,6 @@ public struct RootTabView: View {
                 return .feedDetail(activeFeedAccessory)
             }
             return .none
-        }
-        if appState.selectedTab == .home,
-           appState.homeNavigationPath.isEmpty,
-           !appState.settings.hideHomePublishButton {
-            return .homePublish
         }
         return .none
     }
@@ -63,14 +57,6 @@ public struct RootTabView: View {
                 switch bottomAccessoryMode {
                 case .none:
                     EmptyView()
-                case .homePublish:
-                    HomePublishBottomAccessory {
-                        if appState.accounts.isLoggedIn {
-                            appState.composeMode = .newFeed
-                        } else {
-                            appState.showLoginSheet = true
-                        }
-                    }
                 case let .feedDetail(payload):
                     FeedDetailBottomAccessory(
                         payload: payload,
@@ -387,50 +373,6 @@ public struct AppRouteDestinationView: View {
     }
 }
 
-private struct HomePublishBottomAccessory: View {
-    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
-    let action: () -> Void
-
-    var body: some View {
-        let isInline = (placement == .inline)
-        Button(action: action) {
-            if isInline {
-                HStack(spacing: 5) {
-                    Image(systemName: "square.and.pencil")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
-                    Text("发布动态")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-                .padding(.horizontal, 10)
-                .frame(minHeight: 32)
-                .contentShape(Capsule())
-            } else {
-                HStack(spacing: 8) {
-                    Image(systemName: "square.and.pencil")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
-                    Text("发布动态")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                    Spacer(minLength: 0)
-                    Text("分享新鲜事…")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 14)
-                .frame(maxWidth: .infinity, minHeight: 40)
-                .contentShape(Capsule())
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("发布动态")
-    }
-}
-
 private struct FeedDetailBottomAccessory: View {
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
     let payload: FeedDetailAccessoryPayload
@@ -452,7 +394,7 @@ private struct FeedDetailBottomAccessory: View {
                 }
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, isInline ? 10 : 12)
-                .frame(maxWidth: .infinity, minHeight: isInline ? 30 : 34, maxHeight: isInline ? 30 : 34)
+                .frame(maxWidth: .infinity, minHeight: isInline ? 30 : 36, maxHeight: isInline ? 30 : 36)
                 .background(Color.primary.opacity(0.06), in: Capsule())
                 .contentShape(Capsule())
             }
@@ -496,7 +438,7 @@ private struct FeedDetailBottomAccessory: View {
             .buttonStyle(.plain)
             .accessibilityLabel("转发")
         }
-        .padding(.horizontal, isInline ? 8 : 12)
+        .padding(.horizontal, isInline ? 8 : 6)
         .padding(.vertical, isInline ? 4 : 6)
     }
 }
