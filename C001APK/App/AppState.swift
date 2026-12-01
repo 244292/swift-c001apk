@@ -994,28 +994,26 @@ public final class AppState {
         hiddenTabBarTab == tab && hiddenTabBarSeed != nil
     }
 
+    public var previousRouteBeforeTop: AppRoute? {
+        currentActiveNavigationPath().dropLast().last
+    }
+
     public func setTabBarHidden(seed: String, tab: RootTab) {
         if hiddenTabBarTab == tab && hiddenTabBarSeed == seed { return }
-        withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
-            hiddenTabBarTab = tab
-            hiddenTabBarSeed = seed
-        }
+        hiddenTabBarTab = tab
+        hiddenTabBarSeed = seed
     }
 
     public func clearTabBarHidden(seed: String) {
         guard hiddenTabBarSeed == seed else { return }
-        withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
-            hiddenTabBarSeed = nil
-            hiddenTabBarTab = nil
-        }
+        hiddenTabBarSeed = nil
+        hiddenTabBarTab = nil
     }
 
     public func clearTabBarHiddenForTab(_ tab: RootTab) {
         guard hiddenTabBarTab == tab else { return }
-        withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
-            hiddenTabBarSeed = nil
-            hiddenTabBarTab = nil
-        }
+        hiddenTabBarSeed = nil
+        hiddenTabBarTab = nil
     }
 
     private func currentActiveNavigationPath() -> [AppRoute] {
