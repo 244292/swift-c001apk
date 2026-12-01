@@ -48,7 +48,6 @@ public struct RootTabView: View {
                     .allowsHitTesting(bottomAccessoryEnabled)
                 }
             }
-            .animation(.snappy(duration: 0.24, extraBounce: 0), value: bottomAccessoryEnabled)
             .onChange(of: activeAccessoryPayload) { _, newPayload in
                 if let newPayload {
                     lastRenderedFeedAccessory = newPayload

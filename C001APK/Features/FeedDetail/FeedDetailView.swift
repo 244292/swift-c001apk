@@ -1423,8 +1423,7 @@ private struct FeedDetailLifecycleObserver: UIViewControllerRepresentable {
 
         private var attachedGestureIDs: Set<ObjectIdentifier> = []
         private var attachedGestures: [WeakPan] = []
-        private var didTriggerInteractiveExit = false
-        private var didTriggerInteractiveReturnToHost = false
+        private var activeExitGestureID: ObjectIdentifier?
 
         override func viewDidLoad() {
             super.viewDidLoad()
@@ -1444,20 +1443,25 @@ private struct FeedDetailLifecycleObserver: UIViewControllerRepresentable {
         override func viewWillAppear(_ animated: Bool) {
             super.viewWillAppear(animated)
             attachNavigationGesturesIfNeeded()
-            onWillAppear?()
             if let coordinator = transitionCoordinator, coordinator.isInteractive {
+                // Interactive return back to FeedDetailView: do NOT toggle bottom accessory mid-drag
+                // (avoids multi-gesture true->false->true flicker and grey backdrop in expanded TabBar);
+                // activate cleanly right when the user releases finger and commits the return.
                 coordinator.notifyWhenInteractionChanges { [weak self] context in
-                    guard context.isCancelled else { return }
+                    guard !context.isCancelled else { return }
                     Task { @MainActor [weak self] in
-                        self?.onAppearCancelled?()
+                        self?.onWillAppear?()
                     }
                 }
+            } else {
+                onWillAppear?()
             }
         }
 
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
             attachNavigationGesturesIfNeeded()
+            onWillAppear?()
         }
 
         override func viewWillDisappear(_ animated: Bool) {
@@ -1517,68 +1521,50 @@ private struct FeedDetailLifecycleObserver: UIViewControllerRepresentable {
             }
             attachedGestures.removeAll()
             attachedGestureIDs.removeAll()
+            activeExitGestureID = nil
         }
 
         @objc private func handleNavigationPan(_ gesture: UIPanGestureRecognizer) {
             guard let host = parent, let nav = host.navigationController else { return }
             let stack = nav.viewControllers
+            let gestureID = ObjectIdentifier(gesture)
             let translation = gesture.translation(in: nav.view)
             let isClearRightwardReturn = translation.x > 12 && abs(translation.x) > abs(translation.y)
 
-            if stack.last === host {
-                switch gesture.state {
-                case .began:
-                    didTriggerInteractiveExit = false
-                case .changed:
-                    if !didTriggerInteractiveExit && isClearRightwardReturn {
-                        didTriggerInteractiveExit = true
-                        onWillDisappear?()
-                    }
-                case .ended, .cancelled, .failed:
-                    guard didTriggerInteractiveExit else { return }
-                    didTriggerInteractiveExit = false
-                    if let coordinator = nav.transitionCoordinator {
-                        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
-                            Task { @MainActor [weak self] in
-                                guard let self, let host = self.parent, let nav = host.navigationController else { return }
-                                if nav.viewControllers.last === host && !host.isMovingFromParent {
-                                    self.onDisappearCancelled?()
-                                }
+            guard stack.last === host else {
+                if activeExitGestureID == gestureID {
+                    activeExitGestureID = nil
+                }
+                return
+            }
+
+            switch gesture.state {
+            case .began:
+                if activeExitGestureID == gestureID {
+                    activeExitGestureID = nil
+                }
+            case .changed:
+                if activeExitGestureID == nil && isClearRightwardReturn {
+                    activeExitGestureID = gestureID
+                    onWillDisappear?()
+                }
+            case .ended, .cancelled, .failed:
+                guard activeExitGestureID == gestureID else { return }
+                activeExitGestureID = nil
+                if let coordinator = nav.transitionCoordinator {
+                    coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                        Task { @MainActor [weak self] in
+                            guard let self, let host = self.parent, let nav = host.navigationController else { return }
+                            if nav.viewControllers.last === host && !host.isMovingFromParent {
+                                self.onDisappearCancelled?()
                             }
                         }
-                    } else if nav.viewControllers.last === host && !host.isMovingFromParent {
-                        onDisappearCancelled?()
                     }
-                default:
-                    break
+                } else if nav.viewControllers.last === host && !host.isMovingFromParent {
+                    onDisappearCancelled?()
                 }
-            } else if stack.count >= 2 && stack[stack.count - 2] === host {
-                switch gesture.state {
-                case .began:
-                    didTriggerInteractiveReturnToHost = false
-                case .changed:
-                    if !didTriggerInteractiveReturnToHost && isClearRightwardReturn {
-                        didTriggerInteractiveReturnToHost = true
-                        onWillAppear?()
-                    }
-                case .ended, .cancelled, .failed:
-                    guard didTriggerInteractiveReturnToHost else { return }
-                    didTriggerInteractiveReturnToHost = false
-                    if let coordinator = nav.transitionCoordinator {
-                        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
-                            Task { @MainActor [weak self] in
-                                guard let self, let host = self.parent, let nav = host.navigationController else { return }
-                                if nav.viewControllers.last !== host {
-                                    self.onAppearCancelled?()
-                                }
-                            }
-                        }
-                    } else if nav.viewControllers.last !== host {
-                        onAppearCancelled?()
-                    }
-                default:
-                    break
-                }
+            default:
+                break
             }
         }
     }
