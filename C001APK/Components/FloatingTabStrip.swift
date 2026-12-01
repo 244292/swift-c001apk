@@ -201,7 +201,7 @@ public struct CollapsedNavEntityToolbar: ToolbarContent {
 @MainActor
 @Observable
 public final class EntityHeaderScrollCoordinator<TabKey: Hashable> {
-    public static var defaultPinnedTopClearance: CGFloat { 10 }
+    public static var defaultPinnedTopClearance: CGFloat { 0 }
 
     /// Active tab's vertical scroll offset. Read ONLY inside `PinnedEntityHeaderOverlay` transforms.
     public var scrollOffset: CGFloat = 0
@@ -260,7 +260,7 @@ public final class EntityHeaderScrollCoordinator<TabKey: Hashable> {
                 tx.disablesAnimations = true
                 withTransaction(tx) {
                     headerHeight = 0
-                    updateNavCollapsed(for: scrollOffset)
+                    updateNavCollapsed(for: scrollOffset, animated: false)
                 }
             }
             return
@@ -270,7 +270,7 @@ public final class EntityHeaderScrollCoordinator<TabKey: Hashable> {
         tx.disablesAnimations = true
         withTransaction(tx) {
             headerHeight = height
-            updateNavCollapsed(for: scrollOffset)
+            updateNavCollapsed(for: scrollOffset, animated: false)
         }
     }
 
@@ -293,7 +293,7 @@ public final class EntityHeaderScrollCoordinator<TabKey: Hashable> {
                 scrollOffset = newOffset
             }
         }
-        updateNavCollapsed(for: newOffset)
+        updateNavCollapsed(for: newOffset, animated: true)
     }
 
     public func switchToTab(_ tab: TabKey) {
@@ -305,20 +305,38 @@ public final class EntityHeaderScrollCoordinator<TabKey: Hashable> {
         let visualTarget = saved > collapseLimit ? collapseLimit : saved
         withAnimation(.snappy(duration: 0.24)) {
             scrollOffset = visualTarget
-            updateNavCollapsed(for: saved)
+            updateNavCollapsed(for: saved, animated: false)
         }
     }
 
-    private func updateNavCollapsed(for offset: CGFloat) {
+    private func updateNavCollapsed(for offset: CGFloat, animated: Bool) {
         guard headerHeight > 1 else {
-            if isNavCollapsed { isNavCollapsed = false }
+            if isNavCollapsed {
+                if animated {
+                    withAnimation(.snappy(duration: 0.22)) {
+                        isNavCollapsed = false
+                    }
+                } else {
+                    isNavCollapsed = false
+                }
+            }
             return
         }
         let distance = max(1, headerHeight - Self.defaultPinnedTopClearance)
+        let nextCollapsed: Bool
         if !isNavCollapsed && offset >= distance * 0.56 {
-            isNavCollapsed = true
+            nextCollapsed = true
         } else if isNavCollapsed && offset <= distance * 0.44 {
-            isNavCollapsed = false
+            nextCollapsed = false
+        } else {
+            return
+        }
+        if animated {
+            withAnimation(.snappy(duration: 0.22)) {
+                isNavCollapsed = nextCollapsed
+            }
+        } else {
+            isNavCollapsed = nextCollapsed
         }
     }
 }
