@@ -27,15 +27,12 @@ public struct UserDetailView: View {
     @State private var isTogglingFollow = false
     @State private var suppressNextFollowTap = false
     @State private var secretFollowFeedbackTrigger = false
-    @State private var headerHeight: CGFloat = 104
-    @State private var stripHeight: CGFloat = 52
-    @State private var scrollOffset: CGFloat = 0
-    @State private var scrollOffsetByTab = TabScrollOffsetStore<UserTab>()
+    @State private var headerScroll = EntityHeaderScrollCoordinator<UserTab>(initialHeaderHeight: 104, initialStripHeight: 52)
     @State private var tabTasks: [UserTab: Task<Void, Never>] = [:]
     @State private var recentUserTabOrder: [UserTab] = []
 
     private var showCollapsedNavToolbar: Bool {
-        headerHeight > 1 && scrollOffset >= headerHeight * 0.55
+        headerScroll.isNavCollapsed
     }
 
     private var resolvedNumericUID: String {
@@ -130,10 +127,10 @@ public struct UserDetailView: View {
         ScrollViewReader { proxy in
             ZStack(alignment: .top) {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 0) {
+                    HStack(spacing: 0) {
                         ForEach(Array(userTabs.enumerated()), id: \.element.id) { idx, item in
                             Group {
-                                if abs(idx - activeUserTabIdx) <= 1 {
+                                if headerScroll.isTabMounted(item, index: idx, activeIndex: activeUserTabIdx) {
                                     tabScrollPage(for: item)
                                 } else {
                                     Color.clear
@@ -151,9 +148,8 @@ public struct UserDetailView: View {
                 .scrollClipDisabled()
 
                 PinnedEntityHeaderOverlay(
-                    scrollOffset: scrollOffset,
-                    headerHeight: $headerHeight,
-                    stripHeight: $stripHeight
+                    coordinator: headerScroll,
+                    hasHeader: true
                 ) {
                     headerCard
                         .padding(.top, 8)
@@ -276,20 +272,17 @@ public struct UserDetailView: View {
                     }
                 }
             }
-            .animation(.easeInOut(duration: 0.18), value: showCollapsedNavToolbar)
             .onChange(of: scrolledTab) { _, newTab in
                 if let newTab, newTab != tab {
                     tab = newTab
                 }
             }
             .onChange(of: tab) { _, nextTab in
+                headerScroll.switchToTab(nextTab)
                 if scrolledTab != nextTab {
                     withAnimation(.snappy(duration: 0.24)) {
                         scrolledTab = nextTab
                     }
-                }
-                withAnimation(.easeOut(duration: 0.22)) {
-                    scrollOffset = scrollOffsetByTab[nextTab]
                 }
                 startLoadTab(nextTab, force: false)
             }
@@ -297,11 +290,13 @@ public struct UserDetailView: View {
                 if profile == nil, let cached = appState.cachedUserProfile(uid: uid) {
                     profile = cached
                 }
+                headerScroll.activateInitialTab(tab)
             }
             .task(id: uid) {
                 if profile == nil, let cached = appState.cachedUserProfile(uid: uid) {
                     profile = cached
                 }
+                headerScroll.activateInitialTab(tab)
                 async let headerLoad: Void = reloadProfileHeader(showPromptOnCaptcha: false)
                 async let tabLoad: Void = reloadTab(tab, force: !loadedTabs.contains(tab))
                 _ = await (headerLoad, tabLoad)
@@ -329,7 +324,7 @@ public struct UserDetailView: View {
         ScrollView {
             VStack(spacing: 0) {
                 Color.clear
-                    .frame(height: max(0, headerHeight + stripHeight))
+                    .frame(height: max(0, headerScroll.topSpacerHeight(hasHeader: true, hasStrip: true)))
                     .id("user-top-\(item.rawValue)")
                 LazyVStack(alignment: .leading, spacing: 10) {
                     tabBody(for: item)
@@ -341,14 +336,7 @@ public struct UserDetailView: View {
         .onScrollGeometryChange(for: CGFloat.self) { geo in
             geo.contentOffset.y + geo.contentInsets.top
         } action: { _, newOffset in
-            guard item == tab else { return }
-            scrollOffsetByTab[item] = newOffset
-            let collapseBoundary = headerHeight + 24
-            if newOffset <= collapseBoundary || scrollOffset <= collapseBoundary {
-                if abs(newOffset - scrollOffset) > 0.5 || (newOffset <= 0 && scrollOffset > 0) {
-                    scrollOffset = newOffset
-                }
-            }
+            headerScroll.recordScrollOffset(newOffset, for: item)
         }
         .refreshable {
             await reloadProfileHeader(showPromptOnCaptcha: true)
@@ -923,7 +911,7 @@ public struct UserDetailView: View {
     private func touchUserTab(_ target: UserTab) {
         recentUserTabOrder.removeAll { $0 == target }
         recentUserTabOrder.append(target)
-        while recentUserTabOrder.count > 5 {
+        while recentUserTabOrder.count > 8 {
             let evicted = recentUserTabOrder.removeFirst()
             guard evicted != target, evicted != tab, evicted != .home else { continue }
             feedRowsByTab.removeValue(forKey: evicted)
@@ -931,6 +919,7 @@ public struct UserDetailView: View {
             pageByTab.removeValue(forKey: evicted)
             hasMoreByTab.removeValue(forKey: evicted)
             tabErrors.removeValue(forKey: evicted)
+            headerScroll.evictTab(evicted)
         }
     }
 

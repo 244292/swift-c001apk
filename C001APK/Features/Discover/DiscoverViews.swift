@@ -58,15 +58,12 @@ public struct TopicDetailView: View {
     @State private var pageByTab: [String: Int] = [:]
     @State private var hasMoreByTab: [String: Bool] = [:]
     @State private var isTogglingFollow = false
-    @State private var headerHeight: CGFloat = 100
-    @State private var stripHeight: CGFloat = 0
-    @State private var scrollOffset: CGFloat = 0
-    @State private var scrollOffsetByTab = TabScrollOffsetStore<String>()
+    @State private var headerScroll = EntityHeaderScrollCoordinator<String>(initialHeaderHeight: 100, initialStripHeight: 52)
     @State private var hasInitialized = false
     @State private var didResolveTopicMetadata = false
 
     private var showCollapsedNavToolbar: Bool {
-        topic != nil && headerHeight > 1 && scrollOffset >= headerHeight * 0.55
+        topic != nil && headerScroll.isNavCollapsed
     }
 
     private let fallbackSortOptions: [HomeSection] = [
@@ -135,10 +132,10 @@ public struct TopicDetailView: View {
                     let activeTopicIdx = activeTabs.firstIndex(where: { $0.id == activeTabID }) ?? 0
                     ZStack(alignment: .top) {
                         ScrollView(.horizontal, showsIndicators: false) {
-                            LazyHStack(spacing: 0) {
+                            HStack(spacing: 0) {
                                 ForEach(Array(activeTabs.enumerated()), id: \.element.id) { idx, tabItem in
                                     Group {
-                                        if abs(idx - activeTopicIdx) <= 1 {
+                                        if headerScroll.isTabMounted(tabItem.id, index: idx, activeIndex: activeTopicIdx) {
                                             topicFeedScrollPage(for: tabItem)
                                         } else {
                                             Color.clear
@@ -156,10 +153,8 @@ public struct TopicDetailView: View {
                         .scrollClipDisabled()
 
                         PinnedEntityHeaderOverlay(
-                            scrollOffset: scrollOffset,
-                            hasHeader: true,
-                            headerHeight: $headerHeight,
-                            stripHeight: $stripHeight
+                            coordinator: headerScroll,
+                            hasHeader: true
                         ) {
                             if let currentTopic = topic ?? appState.cachedTopicDetail(tag: tag) {
                                 topicHeaderCard(currentTopic)
@@ -256,7 +251,6 @@ public struct TopicDetailView: View {
                 }
             }
             .animation(.snappy(duration: 0.24), value: !currentSortOptions.isEmpty)
-            .animation(.easeInOut(duration: 0.18), value: showCollapsedNavToolbar)
             .onChange(of: scrolledTabID) { _, newValue in
                 if let newValue, newValue != activeTabID {
                     activeTabID = newValue
@@ -264,13 +258,11 @@ public struct TopicDetailView: View {
             }
             .onChange(of: activeTabID) { _, newValue in
                 appState.pageTabSelections["topic-\(tag)"] = newValue
+                headerScroll.switchToTab(newValue)
                 if scrolledTabID != newValue {
                     withAnimation(.snappy(duration: 0.24)) {
                         scrolledTabID = newValue
                     }
-                }
-                withAnimation(.easeOut(duration: 0.22)) {
-                    scrollOffset = scrollOffsetByTab[newValue]
                 }
                 if let target = activeTabs.first(where: { $0.id == newValue }) {
                     Task { await reloadFeeds(for: target, force: false) }
@@ -281,12 +273,16 @@ public struct TopicDetailView: View {
                     topic = cached
                     didResolveTopicMetadata = true
                 }
+                headerScroll.activateInitialTab(activeTabID)
             }
             .task(id: tag) {
                 if topic == nil, let cached = appState.cachedTopicDetail(tag: tag) {
                     topic = cached
                 }
-                guard !hasInitialized || topic == nil else { return }
+                guard !hasInitialized || topic == nil else {
+                    headerScroll.activateInitialTab(activeTabID)
+                    return
+                }
                 var loadedTopic = try? await API.topicDetail(tag: tag)
                 if var fetched = loadedTopic {
                     if !fetched.isFollowed && (topic?.isFollowed == true || appState.isEntityKnownFollowed(kind: "topic", keys: [fetched.id, tag, fetched.title])) {
@@ -314,6 +310,7 @@ public struct TopicDetailView: View {
                     if let initialTab {
                         activeTabID = initialTab.id
                         scrolledTabID = initialTab.id
+                        headerScroll.activateInitialTab(initialTab.id)
                     }
                     didResolveTopicMetadata = true
                 }
@@ -440,7 +437,7 @@ public struct TopicDetailView: View {
         let hasLoaded = loadedTabs.contains(tabItem.id)
 
         let hasStrip = activeTabs.count > 1
-        let topInsetHeight = headerHeight + (hasStrip ? max(stripHeight, 52) : 10)
+        let topInsetHeight = headerScroll.topSpacerHeight(hasHeader: true, hasStrip: hasStrip)
 
         return ScrollView {
             VStack(spacing: 0) {
@@ -472,14 +469,7 @@ public struct TopicDetailView: View {
         .onScrollGeometryChange(for: CGFloat.self) { geo in
             geo.contentOffset.y + geo.contentInsets.top
         } action: { _, newOffset in
-            guard tabItem.id == activeTabID else { return }
-            scrollOffsetByTab[tabItem.id] = newOffset
-            let collapseBoundary = headerHeight + 24
-            if newOffset <= collapseBoundary || scrollOffset <= collapseBoundary {
-                if abs(newOffset - scrollOffset) > 0.5 || (newOffset <= 0 && scrollOffset > 0) {
-                    scrollOffset = newOffset
-                }
-            }
+            headerScroll.recordScrollOffset(newOffset, for: tabItem.id)
         }
         .refreshable {
             if var fetched = try? await API.topicDetail(tag: tag) {
@@ -535,13 +525,14 @@ public struct TopicDetailView: View {
     private func touchTopicTab(_ id: String) {
         recentTopicTabOrder.removeAll { $0 == id }
         recentTopicTabOrder.append(id)
-        while recentTopicTabOrder.count > 5 {
+        while recentTopicTabOrder.count > 8 {
             let evicted = recentTopicTabOrder.removeFirst()
             guard evicted != id, evicted != activeTabID else { continue }
             rowsByTab.removeValue(forKey: evicted)
             loadedTabs.remove(evicted)
             pageByTab.removeValue(forKey: evicted)
             hasMoreByTab.removeValue(forKey: evicted)
+            headerScroll.evictTab(evicted)
         }
     }
 
@@ -697,15 +688,12 @@ public struct ProductDetailView: View {
     @State private var hasMoreByTab: [String: Bool] = [:]
     @State private var isLoadingHeader = true
     @State private var isTogglingFollow = false
-    @State private var headerHeight: CGFloat = 112
-    @State private var stripHeight: CGFloat = 0
-    @State private var scrollOffset: CGFloat = 0
-    @State private var scrollOffsetByTab = TabScrollOffsetStore<String>()
+    @State private var headerScroll = EntityHeaderScrollCoordinator<String>(initialHeaderHeight: 112, initialStripHeight: 52)
     @State private var hasInitialized = false
     @State private var didResolveProductTabs = false
 
     private var showCollapsedNavToolbar: Bool {
-        product != nil && headerHeight > 1 && scrollOffset >= headerHeight * 0.55
+        product != nil && headerScroll.isNavCollapsed
     }
     @State private var productVariants: [ProductConfigVariant] = []
     @State private var productSpecs: [ProductSpecEntry] = []
@@ -797,10 +785,10 @@ public struct ProductDetailView: View {
                     let activeProdIdx = activeChips.firstIndex(where: { $0.id == activeTabID }) ?? 0
                     ZStack(alignment: .top) {
                         ScrollView(.horizontal, showsIndicators: false) {
-                            LazyHStack(spacing: 0) {
+                            HStack(spacing: 0) {
                                 ForEach(Array(activeChips.enumerated()), id: \.element.id) { idx, chip in
                                     Group {
-                                        if abs(idx - activeProdIdx) <= 1 {
+                                        if headerScroll.isTabMounted(chip.id, index: idx, activeIndex: activeProdIdx) {
                                             productFeedPage(for: chip)
                                         } else {
                                             Color.clear
@@ -818,10 +806,8 @@ public struct ProductDetailView: View {
                         .scrollClipDisabled()
 
                         PinnedEntityHeaderOverlay(
-                            scrollOffset: scrollOffset,
-                            hasHeader: product != nil || appState.cachedProductDetail(id: productID) != nil || (initialTitle?.isEmpty == false),
-                            headerHeight: $headerHeight,
-                            stripHeight: $stripHeight
+                            coordinator: headerScroll,
+                            hasHeader: product != nil || appState.cachedProductDetail(id: productID) != nil || (initialTitle?.isEmpty == false)
                         ) {
                             if let currentProduct = product ?? appState.cachedProductDetail(id: productID) {
                                 productHeaderCard(currentProduct)
@@ -943,7 +929,6 @@ public struct ProductDetailView: View {
                 }
             }
             .animation(.snappy(duration: 0.24), value: !currentSortOptions.isEmpty)
-            .animation(.easeInOut(duration: 0.18), value: showCollapsedNavToolbar)
             .onChange(of: scrolledTabID) { _, newValue in
                 if let newValue, newValue != activeTabID {
                     activeTabID = newValue
@@ -951,13 +936,11 @@ public struct ProductDetailView: View {
             }
             .onChange(of: activeTabID) { _, newValue in
                 appState.pageTabSelections["product-\(productID)"] = newValue
+                headerScroll.switchToTab(newValue)
                 if scrolledTabID != newValue {
                     withAnimation(.snappy(duration: 0.24)) {
                         scrolledTabID = newValue
                     }
-                }
-                withAnimation(.easeOut(duration: 0.22)) {
-                    scrollOffset = scrollOffsetByTab[newValue]
                 }
                 if didResolveProductTabs {
                     Task { await reloadFeeds(for: newValue, force: false) }
@@ -969,13 +952,17 @@ public struct ProductDetailView: View {
                     if !cached.tabs.isEmpty { apiTabs = cached.tabs }
                     didResolveProductTabs = true
                 }
+                headerScroll.activateInitialTab(activeTabID)
             }
             .task(id: productID) {
                 if product == nil, let cached = appState.cachedProductDetail(id: productID) {
                     product = cached
                     if !cached.tabs.isEmpty { apiTabs = cached.tabs }
                 }
-                guard !hasInitialized || product == nil else { return }
+                guard !hasInitialized || product == nil else {
+                    headerScroll.activateInitialTab(activeTabID)
+                    return
+                }
                 hasInitialized = true
                 await reloadAll()
             }
@@ -996,9 +983,9 @@ public struct ProductDetailView: View {
         let hasLoaded = loadedTabs.contains(chip.id)
         let isSpecsTab = isConfigTab(id: chip.id, title: chip.title)
 
-        let hasStrip = activeChips.count > 1
-        let baseHeader = (product != nil || appState.cachedProductDetail(id: productID) != nil || (initialTitle?.isEmpty == false)) ? headerHeight : 0
-        let topInsetHeight = baseHeader + (hasStrip ? max(stripHeight, 52) : 10)
+        let hasStrip = !activeChips.isEmpty
+        let hasHeader = product != nil || appState.cachedProductDetail(id: productID) != nil || (initialTitle?.isEmpty == false)
+        let topInsetHeight = headerScroll.topSpacerHeight(hasHeader: hasHeader, hasStrip: hasStrip)
 
         return ScrollView {
             VStack(spacing: 0) {
@@ -1032,14 +1019,7 @@ public struct ProductDetailView: View {
         .onScrollGeometryChange(for: CGFloat.self) { geo in
             geo.contentOffset.y + geo.contentInsets.top
         } action: { _, newOffset in
-            guard chip.id == activeTabID else { return }
-            scrollOffsetByTab[chip.id] = newOffset
-            let collapseBoundary = headerHeight + 24
-            if newOffset <= collapseBoundary || scrollOffset <= collapseBoundary {
-                if abs(newOffset - scrollOffset) > 0.5 || (newOffset <= 0 && scrollOffset > 0) {
-                    scrollOffset = newOffset
-                }
-            }
+            headerScroll.recordScrollOffset(newOffset, for: chip.id)
         }
         .refreshable {
             await reloadAll()
@@ -1364,19 +1344,21 @@ public struct ProductDetailView: View {
             scrolledTabID = preferredDiscussion
         }
         didResolveProductTabs = true
+        headerScroll.activateInitialTab(activeTabID)
         await reloadFeeds(for: activeTabID, force: true)
     }
 
     private func touchProductTab(_ id: String) {
         recentProductTabOrder.removeAll { $0 == id }
         recentProductTabOrder.append(id)
-        while recentProductTabOrder.count > 5 {
+        while recentProductTabOrder.count > 8 {
             let evicted = recentProductTabOrder.removeFirst()
             guard evicted != id, evicted != activeTabID, evicted != "__specs__" else { continue }
             rowsByTab.removeValue(forKey: evicted)
             loadedTabs.remove(evicted)
             pageByTab.removeValue(forKey: evicted)
             hasMoreByTab.removeValue(forKey: evicted)
+            headerScroll.evictTab(evicted)
         }
     }
 
@@ -2263,10 +2245,7 @@ public struct CollectionDetailView: View {
     @State private var pageByTab: [String: Int] = [:]
     @State private var hasMoreByTab: [String: Bool] = [:]
     @State private var isTogglingFollow = false
-    @State private var headerHeight: CGFloat = 96
-    @State private var stripHeight: CGFloat = 52
-    @State private var scrollOffset: CGFloat = 0
-    @State private var scrollOffsetByTab = TabScrollOffsetStore<String>()
+    @State private var headerScroll = EntityHeaderScrollCoordinator<String>(initialHeaderHeight: 96, initialStripHeight: 52)
     @State private var selectedTabID: String = CollectionFilterTab.all.rawValue
     @State private var scrolledTabID: String? = CollectionFilterTab.all.rawValue
 
@@ -2296,7 +2275,7 @@ public struct CollectionDetailView: View {
     }
 
     private var showCollapsedNavToolbar: Bool {
-        headerHeight > 1 && scrollOffset >= headerHeight * 0.55
+        headerScroll.isNavCollapsed
     }
 
     public init(collectionID: String, initialTitle: String? = nil) {
@@ -2382,16 +2361,16 @@ public struct CollectionDetailView: View {
         let fallbackColor = CollectionCoverView.fallbackTint(hasCloud: hasCloudFolder)
 
         let hasHeader = collection != nil || hasLocalFolder
-        let topInsetHeight = (hasHeader ? headerHeight : 0) + max(stripHeight, 52)
+        let topInsetHeight = headerScroll.topSpacerHeight(hasHeader: hasHeader, hasStrip: true)
 
         let colTabs = activeTabs
         let activeColIdx = colTabs.firstIndex(where: { $0.id == selectedTabID }) ?? 0
         ScrollViewReader { proxy in
             ZStack(alignment: .top) {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 0) {
+                    HStack(spacing: 0) {
                         ForEach(Array(colTabs.enumerated()), id: \.element.id) { tabIdx, tab in
-                            if abs(tabIdx - activeColIdx) > 1 {
+                            if !headerScroll.isTabMounted(tab.id, index: tabIdx, activeIndex: activeColIdx) {
                                 Color.clear
                                     .containerRelativeFrame(.horizontal)
                                     .frame(maxHeight: .infinity)
@@ -2510,14 +2489,7 @@ public struct CollectionDetailView: View {
                             .onScrollGeometryChange(for: CGFloat.self) { geo in
                                 geo.contentOffset.y + geo.contentInsets.top
                             } action: { _, newOffset in
-                                guard tab.id == selectedTabID else { return }
-                                scrollOffsetByTab[tab.id] = newOffset
-                                let collapseBoundary = headerHeight + 24
-                                if newOffset <= collapseBoundary || scrollOffset <= collapseBoundary {
-                                    if abs(newOffset - scrollOffset) > 0.5 || (newOffset <= 0 && scrollOffset > 0) {
-                                        scrollOffset = newOffset
-                                    }
-                                }
+                                headerScroll.recordScrollOffset(newOffset, for: tab.id)
                             }
                             .refreshable {
                                 if isAllTab {
@@ -2539,10 +2511,8 @@ public struct CollectionDetailView: View {
                 .scrollClipDisabled()
 
                 PinnedEntityHeaderOverlay(
-                    scrollOffset: scrollOffset,
-                    hasHeader: hasHeader,
-                    headerHeight: $headerHeight,
-                    stripHeight: $stripHeight
+                    coordinator: headerScroll,
+                    hasHeader: hasHeader
                 ) {
                     if let collection {
                         HStack(spacing: 12) {
@@ -2637,16 +2607,15 @@ public struct CollectionDetailView: View {
             .onChange(of: scrolledTabID) { _, next in
                 if let next, next != selectedTabID {
                     selectedTabID = next
-                    scrollOffset = scrollOffsetByTab[next]
                 }
             }
             .onChange(of: selectedTabID) { _, next in
+                headerScroll.switchToTab(next)
                 if scrolledTabID != next {
                     withAnimation(.snappy(duration: 0.24)) {
                         scrolledTabID = next
                     }
                 }
-                scrollOffset = scrollOffsetByTab[next]
                 if let targetTab = activeTabs.first(where: { $0.id == next }),
                    targetTab.id != allTabID,
                    !loadedTabs.contains(targetTab.id),
@@ -2694,16 +2663,17 @@ public struct CollectionDetailView: View {
                     }
                 }
             }
-            .animation(.easeInOut(duration: 0.18), value: showCollapsedNavToolbar)
             .onAppear {
                 if !isLocalOnlyRoute, collection == nil, let cached = appState.cachedCollectionDetail(id: collectionID) {
                     collection = cached
                 }
+                headerScroll.activateInitialTab(selectedTabID)
             }
             .task(id: collectionID) {
                 if !isLocalOnlyRoute, collection == nil, let cached = appState.cachedCollectionDetail(id: collectionID) {
                     collection = cached
                 }
+                headerScroll.activateInitialTab(selectedTabID)
                 await reload()
             }
         }
@@ -2825,13 +2795,14 @@ public struct CollectionDetailView: View {
     private func touchCollectionTab(_ id: String) {
         recentCollectionTabOrder.removeAll { $0 == id }
         recentCollectionTabOrder.append(id)
-        while recentCollectionTabOrder.count > 5 {
+        while recentCollectionTabOrder.count > 8 {
             let evicted = recentCollectionTabOrder.removeFirst()
             guard evicted != id, evicted != selectedTabID, evicted != allTabID else { continue }
             rowsByTab.removeValue(forKey: evicted)
             loadedTabs.remove(evicted)
             pageByTab.removeValue(forKey: evicted)
             hasMoreByTab.removeValue(forKey: evicted)
+            headerScroll.evictTab(evicted)
         }
     }
 

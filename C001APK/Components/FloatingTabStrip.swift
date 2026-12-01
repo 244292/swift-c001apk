@@ -1,3 +1,4 @@
+import Observation
 import SwiftUI
 
 /// Unified horizontal capsule segment strip matching HomeView typography, pill sizing, and Liquid Glass chrome.
@@ -195,48 +196,189 @@ public struct CollapsedNavEntityToolbar: ToolbarContent {
     }
 }
 
-public struct PinnedEntityHeaderOverlay<Header: View, TabStrip: View>: View {
-    public let scrollOffset: CGFloat
+/// Coordinates high-frequency vertical scroll offsets for tabbed detail pages with a collapsible header.
+/// Isolates `scrollOffset` inside an `@Observable` object so parent views and feed lists never re-evaluate while dragging.
+@MainActor
+@Observable
+public final class EntityHeaderScrollCoordinator<TabKey: Hashable> {
+    public static var defaultPinnedTopClearance: CGFloat { 10 }
+
+    /// Active tab's vertical scroll offset. Read ONLY inside `PinnedEntityHeaderOverlay` transforms.
+    public var scrollOffset: CGFloat = 0
+
+    /// Measured unscaled height of the header card.
+    public var headerHeight: CGFloat
+
+    /// Measured height of the horizontal category strip.
+    public var stripHeight: CGFloat
+
+    /// Discrete collapsed flag with hysteresis for top-bar `CollapsedNavEntityToolbar`.
+    public private(set) var isNavCollapsed: Bool = false
+
+    /// Tabs that have been entered and should keep their `ScrollView` mounted to preserve scroll position.
+    public var visitedTabs: Set<TabKey> = []
+
+    @ObservationIgnored
+    private var offsetsByTab: [TabKey: CGFloat] = [:]
+
+    @ObservationIgnored
+    private var activeTab: TabKey?
+
+    public init(
+        initialHeaderHeight: CGFloat = 100,
+        initialStripHeight: CGFloat = 52
+    ) {
+        self.headerHeight = initialHeaderHeight
+        self.stripHeight = initialStripHeight
+    }
+
+    public func activateInitialTab(_ tab: TabKey) {
+        visitedTabs.insert(tab)
+        if activeTab == nil {
+            activeTab = tab
+        }
+    }
+
+    public func isTabMounted(_ tab: TabKey, index: Int, activeIndex: Int) -> Bool {
+        visitedTabs.contains(tab) || abs(index - activeIndex) <= 1
+    }
+
+    public func evictTab(_ tab: TabKey) {
+        visitedTabs.remove(tab)
+    }
+
+    public func topSpacerHeight(hasHeader: Bool = true, hasStrip: Bool = true) -> CGFloat {
+        let clearance = hasHeader ? 0 : Self.defaultPinnedTopClearance
+        let stripSpace = hasStrip ? max(stripHeight, 52) : 10
+        return (hasHeader ? headerHeight : 0) + clearance + stripSpace
+    }
+
+    public func updateHeaderHeight(_ height: CGFloat, hasHeader: Bool) {
+        guard hasHeader else {
+            if headerHeight != 0 {
+                var tx = Transaction(animation: nil)
+                tx.disablesAnimations = true
+                withTransaction(tx) {
+                    headerHeight = 0
+                    updateNavCollapsed(for: scrollOffset)
+                }
+            }
+            return
+        }
+        guard height > 1, abs(height - headerHeight) > 0.5 else { return }
+        var tx = Transaction(animation: nil)
+        tx.disablesAnimations = true
+        withTransaction(tx) {
+            headerHeight = height
+            updateNavCollapsed(for: scrollOffset)
+        }
+    }
+
+    public func updateStripHeight(_ height: CGFloat) {
+        let clamped = max(0, height)
+        guard abs(clamped - stripHeight) > 0.5 else { return }
+        var tx = Transaction(animation: nil)
+        tx.disablesAnimations = true
+        withTransaction(tx) {
+            stripHeight = clamped
+        }
+    }
+
+    public func recordScrollOffset(_ newOffset: CGFloat, for tab: TabKey) {
+        offsetsByTab[tab] = newOffset
+        guard tab == activeTab else { return }
+        let collapseLimit = max(headerHeight + 24, 160)
+        if newOffset <= collapseLimit || scrollOffset <= collapseLimit {
+            if abs(newOffset - scrollOffset) > 0.5 || (newOffset <= 0 && scrollOffset > 0) {
+                scrollOffset = newOffset
+            }
+        }
+        updateNavCollapsed(for: newOffset)
+    }
+
+    public func switchToTab(_ tab: TabKey) {
+        visitedTabs.insert(tab)
+        guard activeTab != tab else { return }
+        activeTab = tab
+        let saved = offsetsByTab[tab] ?? 0
+        let collapseLimit = max(headerHeight + 24, 160)
+        let visualTarget = saved > collapseLimit ? collapseLimit : saved
+        withAnimation(.snappy(duration: 0.24)) {
+            scrollOffset = visualTarget
+            updateNavCollapsed(for: saved)
+        }
+    }
+
+    private func updateNavCollapsed(for offset: CGFloat) {
+        guard headerHeight > 1 else {
+            if isNavCollapsed { isNavCollapsed = false }
+            return
+        }
+        let distance = max(1, headerHeight - Self.defaultPinnedTopClearance)
+        if !isNavCollapsed && offset >= distance * 0.56 {
+            isNavCollapsed = true
+        } else if isNavCollapsed && offset <= distance * 0.44 {
+            isNavCollapsed = false
+        }
+    }
+}
+
+private struct EntityHeaderFadeModifier<TabKey: Hashable>: ViewModifier {
+    let coordinator: EntityHeaderScrollCoordinator<TabKey>
+    let hasHeader: Bool
+    let pinnedTopClearance: CGFloat
+
+    func body(content: Content) -> some View {
+        let distance = hasHeader ? max(1, coordinator.headerHeight - pinnedTopClearance) : 1
+        let progress = min(1, max(0, coordinator.scrollOffset / distance))
+        let fadeT = min(1, max(0, progress / 0.58))
+        let smoothFade = fadeT * fadeT * (3 - 2 * fadeT)
+        let opacity = Double(1 - smoothFade)
+        let scale = 1 - 0.03 * progress
+
+        content
+            .scaleEffect(scale, anchor: .top)
+            .opacity(opacity)
+            .allowsHitTesting(progress < 0.50)
+    }
+}
+
+private struct EntityHeaderCollapseOffsetModifier<TabKey: Hashable>: ViewModifier {
+    let coordinator: EntityHeaderScrollCoordinator<TabKey>
+    let hasHeader: Bool
+    let pinnedTopClearance: CGFloat
+
+    func body(content: Content) -> some View {
+        let maxCollapse = hasHeader ? max(0, coordinator.headerHeight - pinnedTopClearance) : 0
+        let collapseOffset = coordinator.scrollOffset < 0
+            ? coordinator.scrollOffset
+            : min(maxCollapse, coordinator.scrollOffset)
+        let baseY: CGFloat = hasHeader ? 0 : pinnedTopClearance
+
+        content
+            .offset(y: baseY - collapseOffset)
+    }
+}
+
+public struct PinnedEntityHeaderOverlay<TabKey: Hashable, Header: View, TabStrip: View>: View {
+    public let coordinator: EntityHeaderScrollCoordinator<TabKey>
     public let hasHeader: Bool
-    @Binding public var headerHeight: CGFloat
-    @Binding public var stripHeight: CGFloat
+    public let pinnedTopClearance: CGFloat
     @ViewBuilder public let header: Header
     @ViewBuilder public let tabStrip: TabStrip
 
     public init(
-        scrollOffset: CGFloat,
+        coordinator: EntityHeaderScrollCoordinator<TabKey>,
         hasHeader: Bool = true,
-        headerHeight: Binding<CGFloat>,
-        stripHeight: Binding<CGFloat>,
+        pinnedTopClearance: CGFloat = EntityHeaderScrollCoordinator<TabKey>.defaultPinnedTopClearance,
         @ViewBuilder header: () -> Header,
         @ViewBuilder tabStrip: () -> TabStrip
     ) {
-        self.scrollOffset = scrollOffset
+        self.coordinator = coordinator
         self.hasHeader = hasHeader
-        self._headerHeight = headerHeight
-        self._stripHeight = stripHeight
+        self.pinnedTopClearance = pinnedTopClearance
         self.header = header()
         self.tabStrip = tabStrip()
-    }
-
-    private var effectiveHeaderHeight: CGFloat {
-        hasHeader ? headerHeight : 0
-    }
-
-    private var maxCollapseDistance: CGFloat {
-        max(0, effectiveHeaderHeight)
-    }
-
-    private var collapseOffset: CGFloat {
-        if scrollOffset < 0 {
-            return scrollOffset
-        }
-        return min(maxCollapseDistance, scrollOffset)
-    }
-
-    private var progress: CGFloat {
-        guard maxCollapseDistance > 1 else { return 0 }
-        return min(1, max(0, scrollOffset / maxCollapseDistance))
     }
 
     public var body: some View {
@@ -246,38 +388,32 @@ public struct PinnedEntityHeaderOverlay<Header: View, TabStrip: View>: View {
                     .onGeometryChange(for: CGFloat.self) { geo in
                         geo.size.height
                     } action: { _, h in
-                        if h > 1, abs(h - headerHeight) > 0.5 {
-                            headerHeight = h
-                        }
+                        coordinator.updateHeaderHeight(h, hasHeader: true)
                     }
-                    .scaleEffect(1 - 0.04 * progress, anchor: .top)
-                    .opacity(Double(max(0, 1 - progress * 1.25)))
-                    .allowsHitTesting(progress < 0.75)
+                    .modifier(EntityHeaderFadeModifier(
+                        coordinator: coordinator,
+                        hasHeader: hasHeader,
+                        pinnedTopClearance: pinnedTopClearance
+                    ))
+            } else {
+                Color.clear
+                    .frame(height: 0)
+                    .onAppear {
+                        coordinator.updateHeaderHeight(0, hasHeader: false)
+                    }
             }
 
             tabStrip
                 .onGeometryChange(for: CGFloat.self) { geo in
                     geo.size.height
                 } action: { _, h in
-                    let clamped = max(0, h)
-                    if abs(clamped - stripHeight) > 0.5 {
-                        stripHeight = clamped
-                    }
+                    coordinator.updateStripHeight(h)
                 }
         }
-        .offset(y: -collapseOffset)
-    }
-}
-
-/// Non-observable reference store for per-tab scroll offsets so recording scroll position
-/// never triggers SwiftUI `body` re-evaluation during deep vertical scrolling.
-public final class TabScrollOffsetStore<TabKey: Hashable> {
-    private var offsets: [TabKey: CGFloat] = [:]
-
-    public init() {}
-
-    public subscript(key: TabKey) -> CGFloat {
-        get { offsets[key] ?? 0 }
-        set { offsets[key] = newValue }
+        .modifier(EntityHeaderCollapseOffsetModifier(
+            coordinator: coordinator,
+            hasHeader: hasHeader,
+            pinnedTopClearance: pinnedTopClearance
+        ))
     }
 }
