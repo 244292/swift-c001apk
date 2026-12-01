@@ -198,7 +198,7 @@ public struct ComposeSheet: View {
         }
     }
 
-    private func waitForKeyboardDidHide(timeoutMilliseconds: Int = 210) async {
+    private func waitForKeyboardDidHide(timeoutMilliseconds: Int = 450) async {
         guard isKeyboardVisible else { return }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             keyboardDidHideWaiters.append(continuation)
