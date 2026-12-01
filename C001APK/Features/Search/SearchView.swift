@@ -436,7 +436,7 @@ public struct SearchView: View {
     }
 
     private func suggestionsList(query: String, suggestions: [String]) -> some View {
-        SearchSuggestionsScrollView(
+        SearchSuggestionsListView(
             query: query,
             suggestions: suggestions,
             onSearchCurrent: {
@@ -782,7 +782,7 @@ public struct ScopedSearchView: View {
     }
 
     private func suggestionsView(query: String, suggestions: [String]) -> some View {
-        SearchSuggestionsScrollView(
+        SearchSuggestionsListView(
             query: query,
             suggestions: suggestions,
             onSearchCurrent: {
@@ -874,72 +874,44 @@ public struct ScopedSearchView: View {
     }
 }
 
-private struct SearchSuggestionsScrollView: View {
+private struct SearchSuggestionsListView: View {
     let query: String
     let suggestions: [String]
     let onSearchCurrent: () -> Void
     let onSelectSuggestion: (String) -> Void
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+        List {
+            Section {
                 Button(action: onSearchCurrent) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.accentColor)
-                        Text("搜索「\(query)」")
-                            .font(.body.weight(.medium))
-                            .foregroundStyle(.primary)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 13)
-                    .contentShape(Rectangle())
+                    Label("搜索「\(query)」", systemImage: "magnifyingglass")
+                        .fontWeight(.medium)
+                        .foregroundStyle(.primary)
                 }
-                .buttonStyle(.plain)
-                .c001CardStyle(cornerRadius: 20)
+            }
 
-                if !suggestions.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("搜索建议")
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 14)
-
-                        VStack(spacing: 0) {
-                            ForEach(Array(suggestions.enumerated()), id: \.offset) { idx, word in
-                                Button {
-                                    onSelectSuggestion(word)
-                                } label: {
-                                    HStack(spacing: 10) {
-                                        Image(systemName: "magnifyingglass")
-                                            .font(.subheadline)
-                                            .foregroundStyle(.secondary)
-                                        Text(word)
-                                            .foregroundStyle(.primary)
-                                        Spacer()
-                                    }
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 12)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-
-                                if idx + 1 < suggestions.count {
-                                    Divider().padding(.leading, 42)
-                                }
+            if !suggestions.isEmpty {
+                Section("搜索建议") {
+                    ForEach(suggestions, id: \.self) { word in
+                        Button {
+                            onSelectSuggestion(word)
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "magnifyingglass")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                Text(word)
+                                    .foregroundStyle(.primary)
+                                Spacer()
                             }
                         }
-                        .c001CardStyle(cornerRadius: 20)
                     }
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 10)
-            .padding(.bottom, 20)
         }
+        .listStyle(.insetGrouped)
         .scrollDismissesKeyboard(.immediately)
         .ignoresSafeArea(.keyboard, edges: .bottom)
+        .scrollEdgeEffectStyle(.soft, for: .top)
     }
 }
