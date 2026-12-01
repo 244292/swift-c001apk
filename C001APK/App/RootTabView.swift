@@ -437,11 +437,6 @@ private struct FeedDetailBottomAccessory: View {
         }
         .padding(.horizontal, isInline ? 8 : 6)
         .padding(.vertical, isInline ? 4 : 6)
-        .transaction { transaction in
-            if !shouldTrackPlacement {
-                transaction.animation = nil
-            }
-        }
         .onAppear {
             if shouldTrackPlacement {
                 lastActiveIsInline = (placement == .inline)

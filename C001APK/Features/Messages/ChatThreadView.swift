@@ -185,10 +185,9 @@ public struct ChatThreadView: View {
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var lastObservedTailID: String?
     @State private var showEmojiPanel = false
+    @State private var isEmojiMounted = false
     @State private var isKeyboardVisible = false
-    @State private var keyboardOverlapHeight: CGFloat = 0
-    @State private var lastKnownKeyboardHeight: CGFloat = 0
-    @State private var isDismissingKeyboardForEmoji = false
+    @State private var emojiUnmountTask: Task<Void, Never>?
     @FocusState private var isComposerFocused: Bool
 
     private let bottomAnchorID = "chat-bottom-anchor"
@@ -277,56 +276,23 @@ public struct ChatThreadView: View {
                 }
             }
             .onChange(of: isComposerFocused) { _, focused in
-                if focused {
-                    isDismissingKeyboardForEmoji = false
-                    if showEmojiPanel {
-                        Task { @MainActor in
-                            try? await Task.sleep(for: .milliseconds(360))
-                            guard isComposerFocused, showEmojiPanel, keyboardOverlapHeight < 80 else { return }
-                            withAnimation(.snappy(duration: 0.20, extraBounce: 0)) {
-                                showEmojiPanel = false
-                            }
-                        }
-                    }
+                if focused, showEmojiPanel {
+                    collapseEmojiPanel(duration: 0.24)
                 }
             }
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 composerBar
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            bottomTraySlot
-        }
-        .ignoresSafeArea(.keyboard, edges: .bottom)
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             isKeyboardVisible = true
-            isDismissingKeyboardForEmoji = false
-            updateKeyboardOverlap(from: note)
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
-            updateKeyboardOverlap(from: note)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { note in
-            updateKeyboardOverlap(from: note, hiding: true)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
-            isKeyboardVisible = true
-            if isComposerFocused, showEmojiPanel {
-                if keyboardOverlapHeight >= effectiveEmojiHeight - 8 {
-                    showEmojiPanel = false
-                } else {
-                    withAnimation(.easeOut(duration: 0.18)) {
-                        showEmojiPanel = false
-                    }
-                }
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             isKeyboardVisible = false
-            isDismissingKeyboardForEmoji = false
-            if keyboardOverlapHeight != 0 {
-                keyboardOverlapHeight = 0
-            }
+        }
+        .onDisappear {
+            emojiUnmountTask?.cancel()
+            emojiUnmountTask = nil
         }
         .c001PageBackground()
         .navigationTitle(peerName.isEmpty ? "私信" : peerName)
@@ -554,193 +520,123 @@ public struct ChatThreadView: View {
         }
     }
 
-    private var effectiveEmojiHeight: CGFloat {
-        max(260, lastKnownKeyboardHeight)
-    }
-
-    private var bottomSpacerHeight: CGFloat {
-        if showEmojiPanel {
-            if isComposerFocused || isDismissingKeyboardForEmoji {
-                return max(keyboardOverlapHeight, effectiveEmojiHeight)
-            }
-            if keyboardOverlapHeight > 0 {
-                return keyboardOverlapHeight + 212
-            }
-            return effectiveEmojiHeight
+    private func collapseEmojiPanel(duration: Double) {
+        emojiUnmountTask?.cancel()
+        withAnimation(.easeOut(duration: duration)) {
+            showEmojiPanel = false
         }
-        return keyboardOverlapHeight
-    }
-
-    private func activeKeyWindow() -> UIWindow? {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        for scene in scenes {
-            if let keyWindow = scene.windows.first(where: { $0.isKeyWindow }) {
-                return keyWindow
-            }
-        }
-        return scenes.first?.windows.first
-    }
-
-    private func updateKeyboardOverlap(from notification: Notification, hiding: Bool = false) {
-        let duration = (notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
-        let curveRaw = (notification.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? Int) ?? 7
-        let targetOverlap: CGFloat
-        if hiding {
-            targetOverlap = 0
-        } else if let endFrame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
-                  let window = activeKeyWindow() {
-            let localFrame = window.convert(endFrame, from: nil)
-            if localFrame.maxY >= window.bounds.maxY - 12 {
-                let coveredFromBottom = max(0, window.bounds.maxY - localFrame.minY)
-                targetOverlap = max(0, coveredFromBottom - window.safeAreaInsets.bottom)
-            } else {
-                targetOverlap = 0
-            }
-        } else {
-            targetOverlap = keyboardOverlapHeight
-        }
-
-        if targetOverlap > 120 {
-            lastKnownKeyboardHeight = targetOverlap
-        }
-        if duration <= 0.01 {
-            keyboardOverlapHeight = targetOverlap
-        } else if hiding || curveRaw == 7 {
-            let snappyDuration = hiding ? min(0.22, max(0.16, duration)) : min(0.25, max(0.18, duration))
-            withAnimation(.snappy(duration: snappyDuration, extraBounce: 0)) {
-                keyboardOverlapHeight = targetOverlap
-            }
-        } else {
-            withAnimation(.easeOut(duration: max(0.16, duration))) {
-                keyboardOverlapHeight = targetOverlap
-            }
+        emojiUnmountTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(Int(duration * 1000) + 30))
+            guard !Task.isCancelled, !showEmojiPanel else { return }
+            isEmojiMounted = false
         }
     }
 
     private func dismissKeyboardAndEmoji() {
-        isDismissingKeyboardForEmoji = false
         isComposerFocused = false
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
-            showEmojiPanel = false
+        if showEmojiPanel || isEmojiMounted {
+            collapseEmojiPanel(duration: 0.22)
         }
     }
 
     private func toggleEmojiAndKeyboard() {
         if showEmojiPanel {
-            isDismissingKeyboardForEmoji = false
+            collapseEmojiPanel(duration: 0.24)
             isComposerFocused = true
-            if isKeyboardVisible {
-                withAnimation(.easeOut(duration: 0.18)) {
-                    showEmojiPanel = false
-                }
-            }
         } else {
-            if keyboardOverlapHeight > 120 {
-                lastKnownKeyboardHeight = keyboardOverlapHeight
-            }
-            let hadSoftwareKeyboard = isKeyboardVisible || keyboardOverlapHeight > 0
-            isDismissingKeyboardForEmoji = hadSoftwareKeyboard
-            if hadSoftwareKeyboard {
-                showEmojiPanel = true
-            } else {
-                withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
-                    showEmojiPanel = true
-                }
-            }
+            emojiUnmountTask?.cancel()
+            emojiUnmountTask = nil
             isComposerFocused = false
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            isEmojiMounted = true
+            withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
+                showEmojiPanel = true
+            }
         }
     }
 
     private var composerBar: some View {
         let canSend = !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let pickerHeight: CGFloat = isKeyboardVisible ? 204 : 260
+        let slotHeight: CGFloat = showEmojiPanel ? (pickerHeight + 6) : 0
 
-        return GlassEffectContainer(spacing: 10) {
-            HStack(alignment: .bottom, spacing: 10) {
-                PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                    Image(systemName: "photo")
-                        .font(.body.weight(.semibold))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                        .glassEffect(.regular.interactive(), in: .circle)
-                        .foregroundStyle(.primary)
+        return VStack(spacing: 0) {
+            GlassEffectContainer(spacing: 10) {
+                HStack(alignment: .bottom, spacing: 10) {
+                    PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                        Image(systemName: "photo")
+                            .font(.body.weight(.semibold))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
+                            .glassEffect(.regular.interactive(), in: .circle)
+                            .foregroundStyle(.primary)
+                    }
+
+                    Button {
+                        toggleEmojiAndKeyboard()
+                    } label: {
+                        Image(systemName: showEmojiPanel ? "keyboard" : "face.smiling")
+                            .font(.body.weight(.semibold))
+                            .contentTransition(.identity)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
+                            .glassEffect(.regular.interactive(), in: .circle)
+                            .foregroundStyle(showEmojiPanel ? Color.accentColor : Color.primary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(showEmojiPanel ? "切换键盘" : "选择表情")
+
+                    TextField("发私信…", text: $draftText, axis: .vertical)
+                        .font(.body)
+                        .lineLimit(1...5)
+                        .focused($isComposerFocused)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .frame(minHeight: 44)
+                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+
+                    Button {
+                        let text = draftText
+                        draftText = ""
+                        Task { await viewModel.sendText(text, appState: appState) }
+                    } label: {
+                        Image(systemName: "arrow.up")
+                            .font(.body.weight(.bold))
+                            .frame(width: 44, height: 44)
+                            .background(
+                                canSend ? Color(red: 0.0, green: 0.478, blue: 1.0) : Color.clear,
+                                in: Circle()
+                            )
+                            .glassEffect(.regular.interactive(), in: .circle)
+                            .foregroundStyle(canSend ? Color.white : Color.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canSend)
                 }
+            }
+            .padding(.bottom, 8)
 
-                Button {
-                    toggleEmojiAndKeyboard()
-                } label: {
-                    Image(systemName: showEmojiPanel ? "keyboard" : "face.smiling")
-                        .font(.body.weight(.semibold))
-                        .contentTransition(.identity)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                        .glassEffect(.regular.interactive(), in: .circle)
-                        .foregroundStyle(showEmojiPanel ? Color.accentColor : Color.primary)
+            if isEmojiMounted || showEmojiPanel {
+                ZStack(alignment: .top) {
+                    EmojiPickerView(height: pickerHeight) { name in
+                        draftText += name
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.06), lineWidth: 0.5)
+                    }
+                    .padding(.bottom, 6)
+                    .opacity(showEmojiPanel ? 1 : 0)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(showEmojiPanel ? "切换键盘" : "选择表情")
-
-                TextField("发私信…", text: $draftText, axis: .vertical)
-                    .font(.body)
-                    .lineLimit(1...5)
-                    .focused($isComposerFocused)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .frame(minHeight: 44)
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-
-                Button {
-                    let text = draftText
-                    draftText = ""
-                    Task { await viewModel.sendText(text, appState: appState) }
-                } label: {
-                    Image(systemName: "arrow.up")
-                        .font(.body.weight(.bold))
-                        .frame(width: 44, height: 44)
-                        .background(
-                            canSend ? Color(red: 0.0, green: 0.478, blue: 1.0) : Color.clear,
-                            in: Circle()
-                        )
-                        .glassEffect(.regular.interactive(), in: .circle)
-                        .foregroundStyle(canSend ? Color.white : Color.secondary)
-                }
-                .buttonStyle(.plain)
-                .disabled(!canSend)
+                .frame(height: slotHeight, alignment: .top)
+                .clipped()
+                .allowsHitTesting(showEmojiPanel)
             }
         }
         .padding(.horizontal, 14)
         .padding(.top, 6)
-        .padding(.bottom, 8)
-    }
-
-    private var bottomTraySlot: some View {
-        let isSearchingEmoji = showEmojiPanel && !isComposerFocused && !isDismissingKeyboardForEmoji && keyboardOverlapHeight > 0
-        let pickerHeight: CGFloat = isSearchingEmoji ? 204 : max(248, effectiveEmojiHeight - 8)
-
-        return ZStack(alignment: .top) {
-            Color.clear
-                .frame(maxWidth: .infinity)
-                .frame(height: bottomSpacerHeight)
-
-            if showEmojiPanel {
-                EmojiPickerView(height: pickerHeight) { name in
-                    draftText += name
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.06), lineWidth: 0.5)
-                }
-                .padding(.horizontal, 14)
-                .padding(.bottom, 6)
-                .transition(.opacity)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: bottomSpacerHeight)
-        .clipped()
-        .allowsHitTesting(showEmojiPanel)
     }
 }
 
