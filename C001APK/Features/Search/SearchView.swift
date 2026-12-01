@@ -5,6 +5,8 @@ public struct SearchView: View {
     @Environment(AppState.self) private var appState
     @State private var viewModel = SearchViewModel()
     @State private var scrolledCategory: SearchCategory? = .all
+    @State private var frozenSuggestionQuery = ""
+    @State private var frozenSuggestions: [String] = []
 
     public init() {}
 
@@ -19,6 +21,8 @@ public struct SearchView: View {
         let trimmedQuery = state.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         let showLanding = trimmedQuery.isEmpty && viewModel.submittedKeyword.isEmpty
         let showSuggestions = !showLanding && (viewModel.submittedKeyword.isEmpty || viewModel.submittedKeyword != trimmedQuery)
+        let activeSuggestionQuery = showSuggestions ? trimmedQuery : frozenSuggestionQuery
+        let activeSuggestions = showSuggestions ? viewModel.suggestions : frozenSuggestions
 
         ZStack {
             discoveryLanding
@@ -27,7 +31,7 @@ public struct SearchView: View {
                 .accessibilityHidden(!showLanding)
 
             if showSuggestions {
-                suggestionsList(query: trimmedQuery)
+                suggestionsList(query: activeSuggestionQuery, suggestions: activeSuggestions)
                     .c001PageBackground()
                     .transition(.opacity)
             } else if !showLanding {
@@ -119,10 +123,20 @@ public struct SearchView: View {
             }
         }
         .onChange(of: appState.searchQuery) { _, newValue in
-            if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                frozenSuggestionQuery = trimmed
+            }
+            if trimmed.isEmpty {
                 viewModel.submittedKeyword = ""
             }
             viewModel.updateSuggestions(for: newValue)
+        }
+        .onChange(of: viewModel.suggestions) { _, newSuggestions in
+            let trimmed = appState.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                frozenSuggestions = newSuggestions
+            }
         }
         .onChange(of: viewModel.feedFilter) { _, _ in
             if viewModel.category == .all && !viewModel.submittedKeyword.isEmpty {
@@ -421,44 +435,20 @@ public struct SearchView: View {
         }
     }
 
-    private func suggestionsList(query: String) -> some View {
-        List {
-            Section {
-                Button {
-                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    Task { await viewModel.submitSearch(query, category: viewModel.category, appState: appState, force: true) }
-                } label: {
-                    Label("搜索「\(query)」", systemImage: "magnifyingglass")
-                        .fontWeight(.medium)
-                        .foregroundStyle(.primary)
-                }
+    private func suggestionsList(query: String, suggestions: [String]) -> some View {
+        SearchSuggestionsScrollView(
+            query: query,
+            suggestions: suggestions,
+            onSearchCurrent: {
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                Task { await viewModel.submitSearch(query, category: viewModel.category, appState: appState, force: true) }
+            },
+            onSelectSuggestion: { word in
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                appState.searchQuery = word
+                Task { await viewModel.submitSearch(word, category: viewModel.category, appState: appState, force: true) }
             }
-
-            if !viewModel.suggestions.isEmpty {
-                Section("搜索建议") {
-                    ForEach(viewModel.suggestions, id: \.self) { word in
-                        Button {
-                            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                            appState.searchQuery = word
-                            Task { await viewModel.submitSearch(word, category: viewModel.category, appState: appState, force: true) }
-                        } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: "magnifyingglass")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                Text(word)
-                                    .foregroundStyle(.primary)
-                                Spacer()
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        .listStyle(.insetGrouped)
-        .scrollDismissesKeyboard(.immediately)
-        .ignoresSafeArea(.keyboard, edges: .bottom)
-        .scrollEdgeEffectStyle(.soft, for: .top)
+        )
     }
 
     private var resultsView: some View {
@@ -574,6 +564,8 @@ public struct ScopedSearchView: View {
     @Environment(AppState.self) private var appState
     @State private var viewModel: ScopedSearchViewModel
     @State private var scrolledFilter: SearchFeedFilter? = .all
+    @State private var frozenSuggestionQuery = ""
+    @State private var frozenSuggestions: [String] = []
 
     public init(context: ScopedSearchContext) {
         self.context = context
@@ -601,6 +593,8 @@ public struct ScopedSearchView: View {
         let trimmed = viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines)
         let showLanding = trimmed.isEmpty && viewModel.submittedKeyword.isEmpty
         let showSuggestions = !showLanding && (viewModel.submittedKeyword.isEmpty || viewModel.submittedKeyword != trimmed)
+        let activeSuggestionQuery = showSuggestions ? trimmed : frozenSuggestionQuery
+        let activeSuggestions = showSuggestions ? viewModel.suggestions : frozenSuggestions
 
         ZStack {
             landingView
@@ -609,7 +603,7 @@ public struct ScopedSearchView: View {
                 .accessibilityHidden(!showLanding)
 
             if showSuggestions {
-                suggestionsView(query: trimmed)
+                suggestionsView(query: activeSuggestionQuery, suggestions: activeSuggestions)
                     .c001PageBackground()
                     .transition(.opacity)
             } else if !showLanding {
@@ -671,10 +665,20 @@ public struct ScopedSearchView: View {
             }
         }
         .onChange(of: viewModel.query) { _, newValue in
-            if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                frozenSuggestionQuery = trimmed
+            }
+            if trimmed.isEmpty {
                 viewModel.submittedKeyword = ""
             }
             viewModel.updateSuggestions(for: newValue)
+        }
+        .onChange(of: viewModel.suggestions) { _, newSuggestions in
+            let trimmed = viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                frozenSuggestions = newSuggestions
+            }
         }
         .onChange(of: viewModel.sortOrder) { _, _ in
             if !viewModel.submittedKeyword.isEmpty {
@@ -777,44 +781,20 @@ public struct ScopedSearchView: View {
         .scrollEdgeEffectStyle(.soft, for: .top)
     }
 
-    private func suggestionsView(query: String) -> some View {
-        List {
-            Section {
-                Button {
-                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    Task { await viewModel.submitSearch(query, filter: viewModel.feedFilter, appState: appState, force: true) }
-                } label: {
-                    Label("搜索「\(query)」", systemImage: "magnifyingglass")
-                        .fontWeight(.medium)
-                        .foregroundStyle(.primary)
-                }
+    private func suggestionsView(query: String, suggestions: [String]) -> some View {
+        SearchSuggestionsScrollView(
+            query: query,
+            suggestions: suggestions,
+            onSearchCurrent: {
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                Task { await viewModel.submitSearch(query, filter: viewModel.feedFilter, appState: appState, force: true) }
+            },
+            onSelectSuggestion: { word in
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                viewModel.query = word
+                Task { await viewModel.submitSearch(word, filter: viewModel.feedFilter, appState: appState, force: true) }
             }
-
-            if !viewModel.suggestions.isEmpty {
-                Section("搜索建议") {
-                    ForEach(viewModel.suggestions, id: \.self) { word in
-                        Button {
-                            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                            viewModel.query = word
-                            Task { await viewModel.submitSearch(word, filter: viewModel.feedFilter, appState: appState, force: true) }
-                        } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: "magnifyingglass")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                Text(word)
-                                    .foregroundStyle(.primary)
-                                Spacer()
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        .listStyle(.insetGrouped)
-        .scrollDismissesKeyboard(.immediately)
-        .ignoresSafeArea(.keyboard, edges: .bottom)
-        .scrollEdgeEffectStyle(.soft, for: .top)
+        )
     }
 
     private var resultsView: some View {
@@ -891,5 +871,75 @@ public struct ScopedSearchView: View {
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
         }
+    }
+}
+
+private struct SearchSuggestionsScrollView: View {
+    let query: String
+    let suggestions: [String]
+    let onSearchCurrent: () -> Void
+    let onSelectSuggestion: (String) -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Button(action: onSearchCurrent) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                        Text("搜索「\(query)」")
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(.primary)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 13)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .c001CardStyle(cornerRadius: 20)
+
+                if !suggestions.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("搜索建议")
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 14)
+
+                        VStack(spacing: 0) {
+                            ForEach(Array(suggestions.enumerated()), id: \.offset) { idx, word in
+                                Button {
+                                    onSelectSuggestion(word)
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "magnifyingglass")
+                                            .font(.subheadline)
+                                            .foregroundStyle(.secondary)
+                                        Text(word)
+                                            .foregroundStyle(.primary)
+                                        Spacer()
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 12)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+
+                                if idx + 1 < suggestions.count {
+                                    Divider().padding(.leading, 42)
+                                }
+                            }
+                        }
+                        .c001CardStyle(cornerRadius: 20)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 20)
+        }
+        .scrollDismissesKeyboard(.immediately)
+        .ignoresSafeArea(.keyboard, edges: .bottom)
     }
 }

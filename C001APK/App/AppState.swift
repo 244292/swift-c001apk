@@ -119,9 +119,14 @@ public final class AppState {
     @ObservationIgnored private var knownFollowedEntityKeys: Set<String> = []
     @ObservationIgnored private var modalPushStack: [(id: UUID, handler: (AppRoute) -> Void)] = []
     @ObservationIgnored private var feedAccessoryHandlersBySeed: [String: FeedDetailAccessoryHandlers] = [:]
+    @ObservationIgnored private var accessoryAnimationLockUntil: ContinuousClock.Instant = .now
+    @ObservationIgnored private var pendingAccessoryTask: Task<Void, Never>?
+    @ObservationIgnored private var pendingDeactivateSeed: String?
+    @ObservationIgnored private var retiredAccessorySeeds: Set<String> = []
     public private(set) var feedAccessoryPayloadsBySeed: [String: FeedDetailAccessoryPayload] = [:]
     public private(set) var activeFeedAccessorySeed: String?
     public private(set) var activeFeedAccessoryTab: RootTab?
+    public private(set) var isFeedAccessoryDeactivating = false
 
     @ObservationIgnored private var lastCheckedPasteboardChangeCount: Int = -1
     @ObservationIgnored private var lastHandledClipboardLinkKey: String = UserDefaults.standard.string(forKey: "c001apk.lastHandledClipboardLinkKey.v1") ?? ""
@@ -736,6 +741,11 @@ public final class AppState {
         if let top = currentActiveNavigationPath().last, isSameLogicalRoute(top, route) {
             return
         }
+        if case .feed = route {
+            // Destination FeedDetailView will seamlessly take over accessory ownership.
+        } else if let currentSeed = activeFeedAccessorySeed, activeFeedAccessoryTab == selectedTab {
+            scheduleDeactivateFeedAccessory(seed: currentSeed)
+        }
         switch selectedTab {
         case .home: homeNavigationPath.append(route)
         case .partition: partitionNavigationPath.append(route)
@@ -850,21 +860,122 @@ public final class AppState {
         }
     }
 
-    public func activateFeedAccessory(seed: String, tab: RootTab) {
-        activeFeedAccessoryTab = tab
-        activeFeedAccessorySeed = seed
+    public func scheduleActivateFeedAccessory(seed: String, tab: RootTab) {
+        guard !retiredAccessorySeeds.contains(seed) else { return }
+        if activeFeedAccessorySeed == seed && activeFeedAccessoryTab == tab {
+            if pendingDeactivateSeed == seed {
+                pendingAccessoryTask?.cancel()
+                pendingAccessoryTask = nil
+                pendingDeactivateSeed = nil
+                isFeedAccessoryDeactivating = false
+            }
+            return
+        }
+        if let existing = activeFeedAccessorySeed, existing != seed {
+            pendingAccessoryTask?.cancel()
+            pendingAccessoryTask = nil
+            pendingDeactivateSeed = nil
+            isFeedAccessoryDeactivating = false
+            accessoryAnimationLockUntil = ContinuousClock.now + .milliseconds(250)
+            withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
+                activeFeedAccessoryTab = tab
+                activeFeedAccessorySeed = seed
+            }
+            return
+        }
+
+        pendingAccessoryTask?.cancel()
+        pendingAccessoryTask = nil
+        pendingDeactivateSeed = nil
+        isFeedAccessoryDeactivating = false
+
+        let now = ContinuousClock.now
+        if now >= accessoryAnimationLockUntil {
+            accessoryAnimationLockUntil = now + .milliseconds(250)
+            withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
+                activeFeedAccessoryTab = tab
+                activeFeedAccessorySeed = seed
+            }
+        } else {
+            let remaining = now.duration(to: accessoryAnimationLockUntil)
+            pendingAccessoryTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: remaining)
+                guard let self, !Task.isCancelled, !self.retiredAccessorySeeds.contains(seed) else { return }
+                self.pendingAccessoryTask = nil
+                self.accessoryAnimationLockUntil = ContinuousClock.now + .milliseconds(250)
+                withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
+                    self.activeFeedAccessoryTab = tab
+                    self.activeFeedAccessorySeed = seed
+                }
+            }
+        }
     }
 
-    public func deactivateFeedAccessory(seed: String) {
-        guard activeFeedAccessorySeed == seed else { return }
-        activeFeedAccessorySeed = nil
-        activeFeedAccessoryTab = nil
+    public func scheduleDeactivateFeedAccessory(seed: String) {
+        if activeFeedAccessorySeed != seed {
+            if activeFeedAccessorySeed == nil {
+                pendingAccessoryTask?.cancel()
+                pendingAccessoryTask = nil
+            }
+            return
+        }
+        if pendingDeactivateSeed == seed {
+            return
+        }
+        pendingAccessoryTask?.cancel()
+        pendingAccessoryTask = nil
+        isFeedAccessoryDeactivating = true
+
+        let now = ContinuousClock.now
+        if now >= accessoryAnimationLockUntil {
+            accessoryAnimationLockUntil = now + .milliseconds(250)
+            pendingDeactivateSeed = nil
+            withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
+                if activeFeedAccessorySeed == seed {
+                    activeFeedAccessorySeed = nil
+                    activeFeedAccessoryTab = nil
+                }
+            }
+            finishDeactivationCleanupIfRetired(seed: seed)
+        } else {
+            pendingDeactivateSeed = seed
+            let remaining = now.duration(to: accessoryAnimationLockUntil)
+            pendingAccessoryTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: remaining)
+                guard let self, !Task.isCancelled, self.pendingDeactivateSeed == seed else { return }
+                self.pendingAccessoryTask = nil
+                self.pendingDeactivateSeed = nil
+                self.accessoryAnimationLockUntil = ContinuousClock.now + .milliseconds(250)
+                withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
+                    if self.activeFeedAccessorySeed == seed {
+                        self.activeFeedAccessorySeed = nil
+                        self.activeFeedAccessoryTab = nil
+                    }
+                }
+                self.finishDeactivationCleanupIfRetired(seed: seed)
+            }
+        }
     }
 
     public func cleanupFeedAccessory(seed: String) {
-        deactivateFeedAccessory(seed: seed)
-        feedAccessoryPayloadsBySeed.removeValue(forKey: seed)
-        feedAccessoryHandlersBySeed.removeValue(forKey: seed)
+        retiredAccessorySeeds.insert(seed)
+        if activeFeedAccessorySeed == seed {
+            scheduleDeactivateFeedAccessory(seed: seed)
+            return
+        }
+        if pendingDeactivateSeed != seed {
+            feedAccessoryPayloadsBySeed.removeValue(forKey: seed)
+            feedAccessoryHandlersBySeed.removeValue(forKey: seed)
+            retiredAccessorySeeds.remove(seed)
+        }
+    }
+
+    private func finishDeactivationCleanupIfRetired(seed: String) {
+        if retiredAccessorySeeds.contains(seed) {
+            feedAccessoryPayloadsBySeed.removeValue(forKey: seed)
+            feedAccessoryHandlersBySeed.removeValue(forKey: seed)
+            retiredAccessorySeeds.remove(seed)
+        }
     }
 
     private func currentActiveNavigationPath() -> [AppRoute] {

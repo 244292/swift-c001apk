@@ -42,7 +42,8 @@ public struct RootTabView: View {
                     FeedDetailBottomAccessory(
                         payload: payload,
                         handlers: appState.feedAccessoryHandlers(for: payload.seed),
-                        isActive: bottomAccessoryEnabled
+                        isActive: bottomAccessoryEnabled,
+                        isDeactivating: appState.isFeedAccessoryDeactivating
                     )
                     .allowsHitTesting(bottomAccessoryEnabled)
                 }
@@ -364,10 +365,15 @@ private struct FeedDetailBottomAccessory: View {
     let payload: FeedDetailAccessoryPayload
     let handlers: FeedDetailAccessoryHandlers?
     let isActive: Bool
+    let isDeactivating: Bool
     @State private var lastActiveIsInline = false
 
+    private var shouldTrackPlacement: Bool {
+        isActive && !isDeactivating
+    }
+
     private var isInline: Bool {
-        isActive ? (placement == .inline) : lastActiveIsInline
+        shouldTrackPlacement ? (placement == .inline) : lastActiveIsInline
     }
 
     var body: some View {
@@ -432,21 +438,21 @@ private struct FeedDetailBottomAccessory: View {
         .padding(.horizontal, isInline ? 8 : 6)
         .padding(.vertical, isInline ? 4 : 6)
         .transaction { transaction in
-            if !isActive {
+            if !shouldTrackPlacement {
                 transaction.animation = nil
             }
         }
         .onAppear {
-            if isActive {
+            if shouldTrackPlacement {
                 lastActiveIsInline = (placement == .inline)
             }
         }
         .onChange(of: placement) { _, newPlacement in
-            if isActive {
+            if shouldTrackPlacement {
                 lastActiveIsInline = (newPlacement == .inline)
             }
         }
-        .onChange(of: isActive) { _, active in
+        .onChange(of: shouldTrackPlacement) { _, active in
             if active {
                 lastActiveIsInline = (placement == .inline)
             }

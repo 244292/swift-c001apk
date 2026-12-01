@@ -176,31 +176,21 @@ public struct FeedDetailView: View {
                 onWillAppear: {
                     let tab = observedTab ?? appState.selectedTab
                     observedTab = tab
-                    withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
-                        appState.activateFeedAccessory(seed: detailSeed, tab: tab)
-                    }
+                    appState.scheduleActivateFeedAccessory(seed: detailSeed, tab: tab)
                 },
                 onAppearCancelled: {
-                    withAnimation(.snappy(duration: 0.20, extraBounce: 0)) {
-                        appState.deactivateFeedAccessory(seed: detailSeed)
-                    }
+                    appState.scheduleDeactivateFeedAccessory(seed: detailSeed)
                 },
                 onWillDisappear: {
-                    withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
-                        appState.deactivateFeedAccessory(seed: detailSeed)
-                    }
+                    appState.scheduleDeactivateFeedAccessory(seed: detailSeed)
                 },
                 onDisappearCancelled: {
                     let tab = observedTab ?? appState.selectedTab
                     observedTab = tab
-                    withAnimation(.snappy(duration: 0.20, extraBounce: 0)) {
-                        appState.activateFeedAccessory(seed: detailSeed, tab: tab)
-                    }
+                    appState.scheduleActivateFeedAccessory(seed: detailSeed, tab: tab)
                 },
                 onRemovedFromStack: {
-                    withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
-                        appState.cleanupFeedAccessory(seed: detailSeed)
-                    }
+                    appState.cleanupFeedAccessory(seed: detailSeed)
                 }
             )
             .frame(width: 0, height: 0)
@@ -1421,11 +1411,20 @@ private struct FeedDetailLifecycleObserver: UIViewControllerRepresentable {
     }
 
     final class ObserverViewController: UIViewController {
+        private struct WeakPan {
+            weak var gesture: UIPanGestureRecognizer?
+        }
+
         var onWillAppear: (@MainActor () -> Void)?
         var onAppearCancelled: (@MainActor () -> Void)?
         var onWillDisappear: (@MainActor () -> Void)?
         var onDisappearCancelled: (@MainActor () -> Void)?
         var onRemovedFromStack: (@MainActor () -> Void)?
+
+        private var attachedGestureIDs: Set<ObjectIdentifier> = []
+        private var attachedGestures: [WeakPan] = []
+        private var didTriggerInteractiveExit = false
+        private var didTriggerInteractiveReturnToHost = false
 
         override func viewDidLoad() {
             super.viewDidLoad()
@@ -1433,8 +1432,18 @@ private struct FeedDetailLifecycleObserver: UIViewControllerRepresentable {
             view.isUserInteractionEnabled = false
         }
 
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            if parent != nil {
+                attachNavigationGesturesIfNeeded()
+            } else {
+                detachNavigationGestures()
+            }
+        }
+
         override func viewWillAppear(_ animated: Bool) {
             super.viewWillAppear(animated)
+            attachNavigationGesturesIfNeeded()
             onWillAppear?()
             if let coordinator = transitionCoordinator, coordinator.isInteractive {
                 coordinator.notifyWhenInteractionChanges { [weak self] context in
@@ -1444,6 +1453,11 @@ private struct FeedDetailLifecycleObserver: UIViewControllerRepresentable {
                     }
                 }
             }
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            attachNavigationGesturesIfNeeded()
         }
 
         override func viewWillDisappear(_ animated: Bool) {
@@ -1471,7 +1485,100 @@ private struct FeedDetailLifecycleObserver: UIViewControllerRepresentable {
                 removed = (host.parent == nil && view.window == nil)
             }
             if removed {
+                detachNavigationGestures()
                 onRemovedFromStack?()
+            }
+        }
+
+        private func attachNavigationGesturesIfNeeded() {
+            guard let host = parent, let nav = host.navigationController else { return }
+            var candidates: [UIPanGestureRecognizer] = []
+            if let pop = nav.interactivePopGestureRecognizer as? UIPanGestureRecognizer {
+                candidates.append(pop)
+            }
+            if let navGestures = nav.view.gestureRecognizers {
+                for gr in navGestures {
+                    if let pan = gr as? UIPanGestureRecognizer {
+                        candidates.append(pan)
+                    }
+                }
+            }
+            for pan in candidates {
+                let id = ObjectIdentifier(pan)
+                guard attachedGestureIDs.insert(id).inserted else { continue }
+                pan.addTarget(self, action: #selector(handleNavigationPan(_:)))
+                attachedGestures.append(WeakPan(gesture: pan))
+            }
+        }
+
+        private func detachNavigationGestures() {
+            for item in attachedGestures {
+                item.gesture?.removeTarget(self, action: #selector(handleNavigationPan(_:)))
+            }
+            attachedGestures.removeAll()
+            attachedGestureIDs.removeAll()
+        }
+
+        @objc private func handleNavigationPan(_ gesture: UIPanGestureRecognizer) {
+            guard let host = parent, let nav = host.navigationController else { return }
+            let stack = nav.viewControllers
+            let translation = gesture.translation(in: nav.view)
+            let isClearRightwardReturn = translation.x > 12 && abs(translation.x) > abs(translation.y)
+
+            if stack.last === host {
+                switch gesture.state {
+                case .began:
+                    didTriggerInteractiveExit = false
+                case .changed:
+                    if !didTriggerInteractiveExit && isClearRightwardReturn {
+                        didTriggerInteractiveExit = true
+                        onWillDisappear?()
+                    }
+                case .ended, .cancelled, .failed:
+                    guard didTriggerInteractiveExit else { return }
+                    didTriggerInteractiveExit = false
+                    if let coordinator = nav.transitionCoordinator {
+                        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                            Task { @MainActor [weak self] in
+                                guard let self, let host = self.parent, let nav = host.navigationController else { return }
+                                if nav.viewControllers.last === host && !host.isMovingFromParent {
+                                    self.onDisappearCancelled?()
+                                }
+                            }
+                        }
+                    } else if nav.viewControllers.last === host && !host.isMovingFromParent {
+                        onDisappearCancelled?()
+                    }
+                default:
+                    break
+                }
+            } else if stack.count >= 2 && stack[stack.count - 2] === host {
+                switch gesture.state {
+                case .began:
+                    didTriggerInteractiveReturnToHost = false
+                case .changed:
+                    if !didTriggerInteractiveReturnToHost && isClearRightwardReturn {
+                        didTriggerInteractiveReturnToHost = true
+                        onWillAppear?()
+                    }
+                case .ended, .cancelled, .failed:
+                    guard didTriggerInteractiveReturnToHost else { return }
+                    didTriggerInteractiveReturnToHost = false
+                    if let coordinator = nav.transitionCoordinator {
+                        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                            Task { @MainActor [weak self] in
+                                guard let self, let host = self.parent, let nav = host.navigationController else { return }
+                                if nav.viewControllers.last !== host {
+                                    self.onAppearCancelled?()
+                                }
+                            }
+                        }
+                    } else if nav.viewControllers.last !== host {
+                        onAppearCancelled?()
+                    }
+                default:
+                    break
+                }
             }
         }
     }

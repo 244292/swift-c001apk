@@ -25,9 +25,16 @@ public struct CollectionPickerSheet: View {
     }
 
     public var body: some View {
+        let localFolders = appState.historyAndFav.folders.filter { !$0.isCloudLinked }
+
         NavigationStack {
             List {
                 Section {
+                    pickerSectionHeader(isCloudWriteEnabled ? "当前模式：同步到云端" : "当前模式：仅保存到本机（防风控）")
+                        .listRowInsets(EdgeInsets(top: 10, leading: 0, bottom: 4, trailing: 0))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+
                     HStack(spacing: 10) {
                         TextField("新建收藏夹名称…", text: $newFolderName)
                             .textInputAutocapitalization(.never)
@@ -43,80 +50,123 @@ public struct CollectionPickerSheet: View {
                         }
                         .disabled(newFolderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isCreatingFolder)
                     }
-                } header: {
-                    Text(isCloudWriteEnabled ? "当前模式：同步到云端" : "当前模式：仅保存到本机（防风控）")
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .c001CardStyle(cornerRadius: 20)
+                    .padding(.horizontal, 12)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 0))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
                 }
 
-                Section("本机收藏夹") {
-                    ForEach(appState.historyAndFav.folders.filter { !$0.isCloudLinked }) { folder in
-                        let selected = appState.historyAndFav.isLocallyFavorited(feedID: feed.id, inLocalFolderID: folder.id)
-                        folderRow(
-                            id: folder.id,
-                            title: folder.title,
-                            subtitle: "\(appState.historyAndFav.count(inFolder: folder.id)) 条动态",
-                            isCloud: false,
-                            isSelected: selected
-                        ) {
-                            toggleFolderSelection(
+                Section {
+                    pickerSectionHeader("本机收藏夹")
+                        .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 4, trailing: 0))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+
+                    VStack(spacing: 0) {
+                        ForEach(Array(localFolders.enumerated()), id: \.element.id) { index, folder in
+                            let selected = appState.historyAndFav.isLocallyFavorited(feedID: feed.id, inLocalFolderID: folder.id)
+                            folderRow(
                                 id: folder.id,
                                 title: folder.title,
-                                isCloudFolder: false,
+                                subtitle: "\(appState.historyAndFav.count(inFolder: folder.id)) 条动态",
+                                isCloud: false,
                                 isSelected: selected
-                            )
+                            ) {
+                                toggleFolderSelection(
+                                    id: folder.id,
+                                    title: folder.title,
+                                    isCloudFolder: false,
+                                    isSelected: selected
+                                )
+                            }
+                            if index + 1 < localFolders.count {
+                                Divider().padding(.leading, 14)
+                            }
                         }
                     }
+                    .c001CardStyle(cornerRadius: 20)
+                    .padding(.horizontal, 12)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 0))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
                 }
 
                 if canUseCloudCollections {
                     Section {
-                        if isLoadingCloud && cloudCollections.isEmpty {
-                            HStack {
-                                ProgressView()
-                                Text("正在加载云端收藏夹…")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                        } else if cloudCollections.isEmpty {
-                            Text("暂无云端收藏夹")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        } else {
-                            ForEach(cloudCollections) { col in
-                                let selected: Bool = {
-                                    if isCloudWriteEnabled {
-                                        return appState.historyAndFav.isCloudFavorited(feedID: feed.id, inCloudCollection: col)
-                                    } else {
-                                        let norm = HistoryAndFavStore.normalizedFolderTitle(col.title)
-                                        if let matchingLocal = appState.historyAndFav.folders.first(where: {
-                                            !$0.isCloudLinked && HistoryAndFavStore.normalizedFolderTitle($0.title) == norm
-                                        }) {
-                                            return appState.historyAndFav.isLocallyFavorited(feedID: feed.id, inLocalFolderID: matchingLocal.id)
+                        pickerSectionHeader("云端收藏夹")
+                            .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 4, trailing: 0))
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+
+                        VStack(spacing: 0) {
+                            if isLoadingCloud && cloudCollections.isEmpty {
+                                HStack(spacing: 8) {
+                                    ProgressView()
+                                    Text("正在加载云端收藏夹…")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 12)
+                            } else if cloudCollections.isEmpty {
+                                HStack {
+                                    Text("暂无云端收藏夹")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 12)
+                            } else {
+                                ForEach(Array(cloudCollections.enumerated()), id: \.element.id) { index, col in
+                                    let selected: Bool = {
+                                        if isCloudWriteEnabled {
+                                            return appState.historyAndFav.isCloudFavorited(feedID: feed.id, inCloudCollection: col)
+                                        } else {
+                                            let norm = HistoryAndFavStore.normalizedFolderTitle(col.title)
+                                            if let matchingLocal = appState.historyAndFav.folders.first(where: {
+                                                !$0.isCloudLinked && HistoryAndFavStore.normalizedFolderTitle($0.title) == norm
+                                            }) {
+                                                return appState.historyAndFav.isLocallyFavorited(feedID: feed.id, inLocalFolderID: matchingLocal.id)
+                                            }
+                                            return false
                                         }
-                                        return false
-                                    }
-                                }()
-                                folderRow(
-                                    id: col.id,
-                                    title: col.title,
-                                    subtitle: "\(col.itemNum) 项内容" + (isCloudWriteEnabled ? "" : " · 将保存至本机同名列表"),
-                                    isCloud: true,
-                                    isSelected: selected
-                                ) {
-                                    toggleFolderSelection(
+                                    }()
+                                    folderRow(
                                         id: col.id,
                                         title: col.title,
-                                        isCloudFolder: true,
+                                        subtitle: "\(col.itemNum) 项内容" + (isCloudWriteEnabled ? "" : " · 将保存至本机同名列表"),
+                                        isCloud: true,
                                         isSelected: selected
-                                    )
+                                    ) {
+                                        toggleFolderSelection(
+                                            id: col.id,
+                                            title: col.title,
+                                            isCloudFolder: true,
+                                            isSelected: selected
+                                        )
+                                    }
+                                    if index + 1 < cloudCollections.count {
+                                        Divider().padding(.leading, 14)
+                                    }
                                 }
                             }
                         }
-                    } header: {
-                        Text("云端收藏夹")
+                        .c001CardStyle(cornerRadius: 20)
+                        .padding(.horizontal, 12)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 12, trailing: 0))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
                     }
                 }
             }
+            .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            .listSectionSeparator(.hidden)
             .c001NativeTopBar()
             .navigationTitle("选择收藏夹")
             .navigationBarTitleDisplayMode(.inline)
@@ -131,6 +181,14 @@ public struct CollectionPickerSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+    }
+
+    private func pickerSectionHeader(_ text: String) -> some View {
+        Text(text)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
     }
 
     private func folderRow(
@@ -160,7 +218,11 @@ public struct CollectionPickerSheet: View {
                         .foregroundStyle(Color.accentColor)
                 }
             }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .disabled(isSaving)
     }
 
