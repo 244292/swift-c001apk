@@ -48,7 +48,6 @@ public struct ComposeFloatingOverlayHost: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .ignoresSafeArea(.container, edges: .bottom)
         .scrollEdgeEffectHidden(true)
         .animation(.snappy(duration: 0.24, extraBounce: 0), value: composeMode?.id)
     }
@@ -201,8 +200,7 @@ public struct ComposeSheet: View {
     }
 
     private var composeRootContainer: some View {
-        let bottomSafe = currentBottomSafeAreaInset()
-        let bottomPadding: CGFloat = isKeyboardVisible ? 8 : max(10, bottomSafe + 6)
+        let bottomPadding: CGFloat = currentBottomSafeAreaInset() > 0 ? 8 : 10
         return VStack(spacing: showEmojiPanel ? 8 : 0) {
             composeMainGlassCard
             if showEmojiPanel {
