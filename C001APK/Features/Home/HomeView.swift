@@ -12,6 +12,10 @@ public struct HomeView: View {
     @State private var showTabEditor = false
     @State private var fabState = HomeFabState()
     @State private var navAvatarSeed = UUID().uuidString
+    @State private var currentSafeAreaBottom: CGFloat = 0
+    @State private var lastRootBottomInset: CGFloat = 0
+    @State private var isHoldingTabInsetForReturn = false
+    @State private var holdReleaseTask: Task<Void, Never>?
 
     public init() {}
 
@@ -67,8 +71,38 @@ public struct HomeView: View {
                 }
             }
             .ignoresSafeArea(.keyboard, edges: .bottom)
+            .onGeometryChange(for: CGFloat.self) { geo in
+                geo.safeAreaInsets.bottom
+            } action: { _, newBottom in
+                currentSafeAreaBottom = newBottom
+                if appState.homeNavigationPath.isEmpty && !appState.isTabBarHidden(for: .home) && !isHoldingTabInsetForReturn {
+                    lastRootBottomInset = newBottom
+                }
+                if isHoldingTabInsetForReturn && newBottom >= lastRootBottomInset - 2 {
+                    holdReleaseTask?.cancel()
+                    holdReleaseTask = nil
+                    isHoldingTabInsetForReturn = false
+                }
+            }
+            .onChange(of: appState.isTabBarHidden(for: .home)) { wasHidden, isHidden in
+                if wasHidden && !isHidden {
+                    holdReleaseTask?.cancel()
+                    isHoldingTabInsetForReturn = true
+                    holdReleaseTask = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(400))
+                        guard !Task.isCancelled else { return }
+                        isHoldingTabInsetForReturn = false
+                    }
+                }
+            }
+            .onDisappear {
+                holdReleaseTask?.cancel()
+                holdReleaseTask = nil
+            }
             .overlay(alignment: .bottomTrailing) {
                 if !appState.settings.hideHomePublishButton {
+                    let shouldPreserveTabInset = !appState.homeNavigationPath.isEmpty || isHoldingTabInsetForReturn || appState.isTabBarHidden(for: .home)
+                    let missingTabInset = shouldPreserveTabInset ? max(0, lastRootBottomInset - currentSafeAreaBottom) : 0
                     HomePublishFAB(fabState: fabState) {
                         if appState.accounts.isLoggedIn {
                             appState.composeMode = .newFeed
@@ -77,7 +111,7 @@ public struct HomeView: View {
                         }
                     }
                     .padding(.trailing, 16)
-                    .padding(.bottom, 12)
+                    .padding(.bottom, 12 + missingTabInset)
                 }
             }
             .navigationTitle("酷安")

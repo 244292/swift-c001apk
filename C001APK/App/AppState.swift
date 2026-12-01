@@ -127,6 +127,8 @@ public final class AppState {
     public private(set) var activeFeedAccessorySeed: String?
     public private(set) var activeFeedAccessoryTab: RootTab?
     public private(set) var isFeedAccessoryDeactivating = false
+    public private(set) var hiddenTabBarSeed: String?
+    public private(set) var hiddenTabBarTab: RootTab?
 
     @ObservationIgnored private var lastCheckedPasteboardChangeCount: Int = -1
     @ObservationIgnored private var lastHandledClipboardLinkKey: String = UserDefaults.standard.string(forKey: "c001apk.lastHandledClipboardLinkKey.v1") ?? ""
@@ -746,6 +748,16 @@ public final class AppState {
         } else if let currentSeed = activeFeedAccessorySeed, activeFeedAccessoryTab == selectedTab {
             scheduleDeactivateFeedAccessory(seed: currentSeed)
         }
+        switch route {
+        case .messages, .chat:
+            if hiddenTabBarTab != selectedTab || hiddenTabBarSeed == nil {
+                setTabBarHidden(seed: "__pending_route__", tab: selectedTab)
+            }
+        default:
+            if hiddenTabBarTab == selectedTab && hiddenTabBarSeed != nil {
+                clearTabBarHiddenForTab(selectedTab)
+            }
+        }
         switch selectedTab {
         case .home: homeNavigationPath.append(route)
         case .partition: partitionNavigationPath.append(route)
@@ -975,6 +987,34 @@ public final class AppState {
             feedAccessoryPayloadsBySeed.removeValue(forKey: seed)
             feedAccessoryHandlersBySeed.removeValue(forKey: seed)
             retiredAccessorySeeds.remove(seed)
+        }
+    }
+
+    public func isTabBarHidden(for tab: RootTab) -> Bool {
+        hiddenTabBarTab == tab && hiddenTabBarSeed != nil
+    }
+
+    public func setTabBarHidden(seed: String, tab: RootTab) {
+        if hiddenTabBarTab == tab && hiddenTabBarSeed == seed { return }
+        withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
+            hiddenTabBarTab = tab
+            hiddenTabBarSeed = seed
+        }
+    }
+
+    public func clearTabBarHidden(seed: String) {
+        guard hiddenTabBarSeed == seed else { return }
+        withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
+            hiddenTabBarSeed = nil
+            hiddenTabBarTab = nil
+        }
+    }
+
+    public func clearTabBarHiddenForTab(_ tab: RootTab) {
+        guard hiddenTabBarTab == tab else { return }
+        withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
+            hiddenTabBarSeed = nil
+            hiddenTabBarTab = nil
         }
     }
 
