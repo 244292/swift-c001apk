@@ -694,7 +694,16 @@ public struct FeedRelationEntitiesView: View {
             ForEach(entities) { entity in
                 let chipTID = "relchip-\(chipSeed)-\(entity.id)"
                 Button {
-                    if !entity.url.isEmpty {
+                    let lowerType = entity.entityType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    if ["apk", "game", "app", "apkcomment", "apk_comment"].contains(lowerType) {
+                        if !entity.url.isEmpty, let link = FeedLink.resolve(entity.url), case .app = link {
+                            appState.openRawLink(entity.url, title: entity.title, transitionID: chipTID)
+                        } else if !entity.id.isEmpty, !entity.id.hasPrefix("rel-"), entity.id != "0" {
+                            appState.push(.app(id: entity.id, initialTitle: entity.title, transitionID: chipTID))
+                        } else if !entity.url.isEmpty {
+                            appState.openRawLink(entity.url, title: entity.title, transitionID: chipTID)
+                        }
+                    } else if !entity.url.isEmpty {
                         appState.openRawLink(entity.url, title: entity.title, transitionID: chipTID)
                     } else {
                         appState.push(.topic(tag: entity.title, transitionID: chipTID))
@@ -741,7 +750,7 @@ public struct FeedRelationEntitiesView: View {
         let lowerType = entity.entityType.lowercased()
         let lowerURL = entity.url.lowercased()
         if lowerType == "product" || lowerURL.contains("/product/") { return "iphone" }
-        if lowerType == "apk" || lowerURL.contains("/apk/") || lowerURL.contains("/game/") { return "app" }
+        if lowerType == "apk" || lowerType == "game" || lowerType == "app" || lowerURL.contains("/apk/") || lowerURL.contains("/game/") { return "app" }
         if lowerType == "dyh" || lowerURL.contains("/dyh/") { return "newspaper" }
         if lowerType == "collection" || lowerURL.contains("/collection/") { return "star" }
         return "number"

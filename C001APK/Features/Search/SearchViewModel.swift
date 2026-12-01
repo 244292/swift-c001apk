@@ -282,15 +282,24 @@ public final class ScopedSearchViewModel {
     public var query: String = ""
     public var submittedKeyword: String = ""
     public var feedFilter: SearchFeedFilter = .all
-    public var sortOrder: SearchSortOrder = .defaultOrder
+    public var sortOrder: SearchSortOrder = .defaultOrder {
+        didSet {
+            if oldValue != sortOrder {
+                rowsByFilter.removeAll()
+                searchedQueryKeyByFilter.removeAll()
+                pageByFilter.removeAll()
+                hasMoreByFilter.removeAll()
+            }
+        }
+    }
     public var suggestions: [String] = []
-    public private(set) var rows: [HomeFeedRow] = []
-    public private(set) var isSearching = false
-    public private(set) var isLoadingMore = false
-    public private(set) var hasMore = true
-    public private(set) var lastSearchedKey = ""
+    public private(set) var rowsByFilter: [SearchFeedFilter: [HomeFeedRow]] = [:]
+    public private(set) var searchingFilters: Set<SearchFeedFilter> = []
+    public private(set) var loadingMoreFilters: Set<SearchFeedFilter> = []
+    public private(set) var hasMoreByFilter: [SearchFeedFilter: Bool] = [:]
+    public private(set) var searchedQueryKeyByFilter: [SearchFeedFilter: String] = [:]
 
-    private var currentPage = 1
+    private var pageByFilter: [SearchFeedFilter: Int] = [:]
     private var usesBoardKeywordFallback = false
     private var debounceTask: Task<Void, Never>?
 
@@ -298,8 +307,8 @@ public final class ScopedSearchViewModel {
         self.context = context
     }
 
-    public var currentQueryKey: String {
-        "\(submittedKeyword)|\(feedFilter.rawValue)|\(sortOrder.rawValue)"
+    public func currentQueryKey(for keyword: String, filter: SearchFeedFilter) -> String {
+        "\(keyword)|\(filter.rawValue)|\(sortOrder.rawValue)"
     }
 
     public func updateSuggestions(for input: String) {
@@ -319,43 +328,60 @@ public final class ScopedSearchViewModel {
         }
     }
 
-    public func submitSearch(_ keyword: String, appState: AppState, force: Bool = false) async {
+    public func submitSearch(
+        _ keyword: String,
+        filter targetFilter: SearchFeedFilter? = nil,
+        appState: AppState,
+        force: Bool = false
+    ) async {
         let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        let activeFilter = targetFilter ?? feedFilter
         if submittedKeyword != trimmed {
             submittedKeyword = trimmed
-            rows = []
-            lastSearchedKey = ""
+            rowsByFilter.removeAll()
+            searchedQueryKeyByFilter.removeAll()
+            pageByFilter.removeAll()
+            hasMoreByFilter.removeAll()
             usesBoardKeywordFallback = false
             appState.settings.addSearchHistory(trimmed)
         }
         suggestions = []
 
-        let key = "\(trimmed)|\(feedFilter.rawValue)|\(sortOrder.rawValue)"
-        if !force && lastSearchedKey == key {
+        let key = currentQueryKey(for: trimmed, filter: activeFilter)
+        if !force && searchedQueryKeyByFilter[activeFilter] == key {
             return
         }
 
-        currentPage = 1
-        hasMore = true
-        isSearching = true
-        defer { isSearching = false }
+        pageByFilter[activeFilter] = 1
+        hasMoreByFilter[activeFilter] = true
+        searchingFilters.insert(activeFilter)
+        defer { searchingFilters.remove(activeFilter) }
 
-        if await fetch(keyword: trimmed, page: 1, append: false, appState: appState) {
-            lastSearchedKey = key
+        if await fetch(filter: activeFilter, keyword: trimmed, page: 1, append: false, appState: appState) {
+            searchedQueryKeyByFilter[activeFilter] = key
         }
     }
 
-    public func loadMore(appState: AppState) async {
-        guard !isSearching, !isLoadingMore, hasMore, !submittedKeyword.isEmpty else { return }
-        isLoadingMore = true
-        defer { isLoadingMore = false }
-        let next = currentPage + 1
-        _ = await fetch(keyword: submittedKeyword, page: next, append: true, appState: appState)
+    public func loadMore(filter targetFilter: SearchFeedFilter, appState: AppState) async {
+        guard !searchingFilters.contains(targetFilter),
+              !loadingMoreFilters.contains(targetFilter),
+              hasMoreByFilter[targetFilter] != false,
+              !submittedKeyword.isEmpty else { return }
+        loadingMoreFilters.insert(targetFilter)
+        defer { loadingMoreFilters.remove(targetFilter) }
+        let next = (pageByFilter[targetFilter] ?? 1) + 1
+        _ = await fetch(filter: targetFilter, keyword: submittedKeyword, page: next, append: true, appState: appState)
     }
 
     @discardableResult
-    private func fetch(keyword: String, page: Int, append: Bool, appState: AppState) async -> Bool {
+    private func fetch(
+        filter targetFilter: SearchFeedFilter,
+        keyword: String,
+        page: Int,
+        append: Bool,
+        appState: AppState
+    ) async -> Bool {
         do {
             var items: [JSON]
             let scopedPageType: String? = context.pageType.isEmpty ? nil : context.pageType
@@ -366,7 +392,7 @@ public final class ScopedSearchViewModel {
                 items = try await API.search(
                     keyword: expandedQuery,
                     type: "feed",
-                    feedType: feedFilter.rawValue,
+                    feedType: targetFilter.rawValue,
                     sort: sortOrder.apiSortValue,
                     page: page,
                     isStrict: sortOrder.isStrict
@@ -375,7 +401,7 @@ public final class ScopedSearchViewModel {
                 items = try await API.search(
                     keyword: keyword,
                     type: "feed",
-                    feedType: feedFilter.rawValue,
+                    feedType: targetFilter.rawValue,
                     sort: sortOrder.apiSortValue,
                     page: page,
                     isStrict: sortOrder.isStrict,
@@ -387,7 +413,7 @@ public final class ScopedSearchViewModel {
                     let fallback = (try? await API.search(
                         keyword: expandedQuery,
                         type: "feed",
-                        feedType: feedFilter.rawValue,
+                        feedType: targetFilter.rawValue,
                         sort: sortOrder.apiSortValue,
                         page: 1,
                         isStrict: sortOrder.isStrict
@@ -405,19 +431,20 @@ public final class ScopedSearchViewModel {
                 ImagePipeline.shared.preheatRows(parsed, from: -1)
             }
             if append {
-                var seen = Set(rows.map(\.id))
+                let existing = rowsByFilter[targetFilter] ?? []
+                var seen = Set(existing.map(\.id))
                 let unique = parsed.filter { seen.insert($0.id).inserted }
                 withAnimation(.smooth(duration: 0.24)) {
-                    rows.append(contentsOf: unique)
+                    rowsByFilter[targetFilter] = existing + unique
                 }
-                hasMore = !unique.isEmpty
+                hasMoreByFilter[targetFilter] = !unique.isEmpty
             } else {
                 withAnimation(.smooth(duration: 0.24)) {
-                    rows = parsed
+                    rowsByFilter[targetFilter] = parsed
                 }
-                hasMore = !parsed.isEmpty
+                hasMoreByFilter[targetFilter] = !parsed.isEmpty
             }
-            currentPage = page
+            pageByFilter[targetFilter] = page
             return true
         } catch {
             _ = await appState.handleAPIError(error)

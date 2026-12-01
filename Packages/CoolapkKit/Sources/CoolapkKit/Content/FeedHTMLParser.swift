@@ -161,8 +161,14 @@ public enum FeedLink: Hashable, Sendable {
         if let pid = extractLeadingSegment(from: pathOnly, prefix: "/product/"), isNumericID(pid) {
             return .product(pid)
         }
-        if lowerPath == "/apk/detail" || lowerPath == "/game/detail",
-           let aid = queryDict["id"], !aid.isEmpty {
+        let appQueryTarget = ["id", "apkId", "apk_id", "aid", "apkname", "apkName", "packageName", "package_name"]
+            .compactMap { key in
+                queryDict.first { $0.key.caseInsensitiveCompare(key) == .orderedSame }?.value
+            }
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty && $0 != "0" }
+        if ["/apk", "/game", "/apk/detail", "/game/detail", "/apk/commentlist", "/apk/rating", "/feed/apkcommentlist"].contains(lowerPath),
+           let aid = appQueryTarget {
             return .app(aid)
         }
         if let appID = extractLeadingSegment(from: pathOnly, prefix: "/apk/") ?? extractLeadingSegment(from: pathOnly, prefix: "/game/") {

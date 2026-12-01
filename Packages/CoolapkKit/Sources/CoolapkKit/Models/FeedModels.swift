@@ -1574,19 +1574,45 @@ public struct FeedItem: Identifiable, Hashable, Sendable, Codable {
         var resolvedTargetURL = ""
         var resolvedTargetPic = ""
         var resolvedTargetInfo = ""
+        var resolvedTargetType = ""
+        var resolvedTargetID = ""
+        var resolvedTargetApkName = ""
         if json.targetRow.exists, !json.targetRow.isNull {
             resolvedTargetTitle = json.targetRow.title.string
             resolvedTargetURL = json.targetRow.url.string
             resolvedTargetPic = coolapkNormalizedURL(json.targetRow.logo.string.isEmpty ? json.targetRow.pic.string : json.targetRow.logo.string)
             resolvedTargetInfo = json.targetRow.description.string
+            resolvedTargetType = json.targetRow.targetType.string.isEmpty ? json.targetRow.entityType.string : json.targetRow.targetType.string
+            resolvedTargetID = json.targetRow.id.identifier.isEmpty ? json.targetRow.entityId.identifier : json.targetRow.id.identifier
+            resolvedTargetApkName = json.targetRow.apkname.string.isEmpty ? json.targetRow.packageName.string : json.targetRow.apkname.string
         }
         if resolvedTargetTitle.isEmpty, !json.ttitle.string.isEmpty {
             resolvedTargetTitle = json.ttitle.string
             resolvedTargetURL = json.turl.string
             resolvedTargetPic = coolapkNormalizedURL(json.tpic.string)
         }
+        if resolvedTargetType.isEmpty {
+            resolvedTargetType = [json.target_type.string, json.ttype.string].first { !$0.isEmpty } ?? ""
+        }
+        if resolvedTargetID.isEmpty || resolvedTargetID == "0" {
+            resolvedTargetID = [json.target_id.identifier, json.tid.identifier].first { !$0.isEmpty && $0 != "0" } ?? ""
+        }
         if resolvedTargetTitle.isEmpty, !json.topic_title.string.isEmpty {
             resolvedTargetTitle = json.topic_title.string
+        }
+        let lowerResolvedTargetType = resolvedTargetType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if ["apk", "game", "app", "apkcomment", "apk_comment"].contains(lowerResolvedTargetType) {
+            let alreadyAppRoute: Bool = {
+                guard !resolvedTargetURL.isEmpty, let link = FeedLink.resolve(resolvedTargetURL) else { return false }
+                if case .app = link { return true }
+                return false
+            }()
+            if !alreadyAppRoute {
+                let appTarget = [resolvedTargetID, resolvedTargetApkName].first { !$0.isEmpty && $0 != "0" } ?? ""
+                if !appTarget.isEmpty {
+                    resolvedTargetURL = "/apk/\(appTarget)"
+                }
+            }
         }
         targetTitle = resolvedTargetTitle
         targetURL = resolvedTargetURL
@@ -1760,7 +1786,7 @@ public struct FeedItem: Identifiable, Hashable, Sendable, Codable {
 
         var builtRelations: [FeedRelationEntity] = []
         var seenRelationKeys = Set<String>()
-        func appendRelation(id: String, title: String, url: String, pic: String, entityType: String) {
+        func appendRelation(id: String, title: String, url: String, pic: String, entityType: String, apkName: String = "") {
             let cleanTitle = TopicItem.cleanTitle(title)
             let cleanURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !cleanTitle.isEmpty || !cleanURL.isEmpty else { return }
@@ -1769,7 +1795,21 @@ public struct FeedItem: Identifiable, Hashable, Sendable, Codable {
             }
             let dedupeKey = cleanTitle.isEmpty ? cleanURL.lowercased() : cleanTitle.lowercased()
             guard seenRelationKeys.insert(dedupeKey).inserted else { return }
-            let resolvedURL = cleanURL.isEmpty ? "/t/\(cleanTitle)" : cleanURL
+            let lowerEntityType = entityType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let resolvedURL: String = {
+                if ["apk", "game", "app", "apkcomment", "apk_comment"].contains(lowerEntityType) {
+                    if !cleanURL.isEmpty, let link = FeedLink.resolve(cleanURL), case .app = link {
+                        return cleanURL
+                    }
+                    let appTarget = [id, apkName].first { !$0.isEmpty && $0 != "0" } ?? ""
+                    if !appTarget.isEmpty {
+                        return "/apk/\(appTarget)"
+                    }
+                } else if lowerEntityType == "product", cleanURL.isEmpty, !id.isEmpty, id != "0" {
+                    return "/product/\(id)"
+                }
+                return cleanURL.isEmpty ? "/t/\(cleanTitle)" : cleanURL
+            }()
             let entityID = id.isEmpty ? "rel-\(builtRelations.count)-\(dedupeKey)" : id
             builtRelations.append(FeedRelationEntity(
                 id: entityID,
@@ -1782,22 +1822,25 @@ public struct FeedItem: Identifiable, Hashable, Sendable, Codable {
 
         if !resolvedTargetTitle.isEmpty || !resolvedTargetURL.isEmpty {
             appendRelation(
-                id: json.targetRow.id.identifier.isEmpty ? json.tid.identifier : json.targetRow.id.identifier,
+                id: resolvedTargetID,
                 title: resolvedTargetTitle,
                 url: resolvedTargetURL,
                 pic: resolvedTargetPic,
-                entityType: json.targetRow.targetType.string.isEmpty ? json.targetRow.entityType.string : json.targetRow.targetType.string
+                entityType: resolvedTargetType,
+                apkName: resolvedTargetApkName
             )
         }
         for rel in allRelationRowArrays {
             let relPic = rel.logo.string.isEmpty ? rel.pic.string : rel.logo.string
             let relID = rel.id.identifier.isEmpty ? rel.entityId.identifier : rel.id.identifier
+            let relApkName = rel.apkname.string.isEmpty ? rel.packageName.string : rel.apkname.string
             appendRelation(
                 id: relID,
                 title: rel.title.string,
                 url: rel.url.string,
                 pic: relPic,
-                entityType: rel.entityType.string.isEmpty ? rel.targetType.string : rel.entityType.string
+                entityType: rel.entityType.string.isEmpty ? rel.targetType.string : rel.entityType.string,
+                apkName: relApkName
             )
         }
         for tag in tags {

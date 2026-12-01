@@ -48,6 +48,7 @@ public struct ComposeFloatingOverlayHost: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .ignoresSafeArea(.keyboard, edges: .bottom)
         .scrollEdgeEffectHidden(true)
         .animation(.snappy(duration: 0.24, extraBounce: 0), value: composeMode?.id)
     }
@@ -69,6 +70,7 @@ public struct ComposeSheet: View {
     @State private var searchedTopics: [TopicItem] = []
     @State private var isSearchingPicker = false
     @State private var isKeyboardVisible = false
+    @State private var keyboardOverlapHeight: CGFloat = 0
     @State private var keyboardDidHideWaiters: [CheckedContinuation<Void, Never>] = []
     @State private var pendingInputSwitchTask: Task<Void, Never>?
     @FocusState private var isInputFocused: Bool
@@ -158,14 +160,24 @@ public struct ComposeSheet: View {
                     }
                 }
             }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
                 isKeyboardVisible = true
+                updateKeyboardOverlap(from: note)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+                updateKeyboardOverlap(from: note)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { note in
+                updateKeyboardOverlap(from: note, hiding: true)
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
                 isKeyboardVisible = true
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
                 isKeyboardVisible = false
+                if keyboardOverlapHeight != 0 {
+                    keyboardOverlapHeight = 0
+                }
                 resumeKeyboardDidHideWaiters()
             }
             .onDisappear {
@@ -200,14 +212,14 @@ public struct ComposeSheet: View {
     }
 
     private var composeRootContainer: some View {
-        let bottomPadding: CGFloat = currentBottomSafeAreaInset() > 0 ? 8 : 10
+        let baseBottomPadding: CGFloat = currentBottomSafeAreaInset() > 0 ? 8 : 10
         return VStack(spacing: showEmojiPanel ? 8 : 0) {
             composeMainGlassCard
             if showEmojiPanel {
                 composeBottomEmojiSlot
             }
         }
-        .padding(.bottom, bottomPadding)
+        .padding(.bottom, keyboardOverlapHeight + baseBottomPadding)
     }
 
     private var composeMainGlassCard: some View {
@@ -264,14 +276,40 @@ public struct ComposeSheet: View {
         }
     }
 
-    private func currentBottomSafeAreaInset() -> CGFloat {
+    private func activeKeyWindow() -> UIWindow? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         for scene in scenes {
             if let keyWindow = scene.windows.first(where: { $0.isKeyWindow }) {
-                return keyWindow.safeAreaInsets.bottom
+                return keyWindow
             }
         }
-        return scenes.first?.windows.first?.safeAreaInsets.bottom ?? 0
+        return scenes.first?.windows.first
+    }
+
+    private func currentBottomSafeAreaInset() -> CGFloat {
+        activeKeyWindow()?.safeAreaInsets.bottom ?? 0
+    }
+
+    private func updateKeyboardOverlap(from notification: Notification, hiding: Bool = false) {
+        let duration = (notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
+        let targetOverlap: CGFloat
+        if hiding {
+            targetOverlap = 0
+        } else if let endFrame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+                  let window = activeKeyWindow() {
+            let localFrame = window.convert(endFrame, from: nil)
+            if localFrame.maxY >= window.bounds.maxY - 12 {
+                let coveredFromBottom = max(0, window.bounds.maxY - localFrame.minY)
+                targetOverlap = max(0, coveredFromBottom - window.safeAreaInsets.bottom)
+            } else {
+                targetOverlap = 0
+            }
+        } else {
+            targetOverlap = keyboardOverlapHeight
+        }
+        withAnimation(.easeOut(duration: max(0.16, duration))) {
+            keyboardOverlapHeight = targetOverlap
+        }
     }
 
     private func toggleEmojiAndKeyboard() {

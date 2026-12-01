@@ -16,14 +16,22 @@ public struct SearchView: View {
     public var body: some View {
         @Bindable var state = appState
 
-        Group {
-            let trimmedQuery = state.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmedQuery.isEmpty && viewModel.submittedKeyword.isEmpty {
-                discoveryLanding
-            } else if viewModel.submittedKeyword.isEmpty || viewModel.submittedKeyword != trimmedQuery {
+        let trimmedQuery = state.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let showLanding = trimmedQuery.isEmpty && viewModel.submittedKeyword.isEmpty
+        let showSuggestions = !showLanding && (viewModel.submittedKeyword.isEmpty || viewModel.submittedKeyword != trimmedQuery)
+
+        ZStack {
+            discoveryLanding
+                .opacity(showLanding ? 1 : 0)
+                .allowsHitTesting(showLanding)
+                .accessibilityHidden(!showLanding)
+
+            if showSuggestions {
                 suggestionsList
-            } else {
+                    .c001PageBackground()
+            } else if !showLanding {
                 resultsView
+                    .c001PageBackground()
             }
         }
         .c001PageBackground()
@@ -47,6 +55,7 @@ public struct SearchView: View {
             placement: .navigationBarDrawer(displayMode: .always),
             prompt: searchPrompt
         )
+        .searchPresentationToolbarBehavior(.avoidHidingContent)
         .onSubmit(of: .search) {
             Task {
                 await viewModel.submitSearch(
@@ -303,6 +312,7 @@ public struct SearchView: View {
         }
         .listStyle(.insetGrouped)
         .scrollDismissesKeyboard(.immediately)
+        .ignoresSafeArea(.keyboard, edges: .bottom)
         .refreshable {
             await viewModel.loadDiscoveryIfNeeded(
                 force: true,
@@ -436,6 +446,12 @@ public struct SearchView: View {
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $scrolledCategory)
         .scrollClipDisabled()
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .onAppear {
+            if scrolledCategory != viewModel.category {
+                scrolledCategory = viewModel.category
+            }
+        }
         .onChange(of: scrolledCategory) { _, newCat in
             if let newCat, newCat != viewModel.category {
                 viewModel.category = newCat
@@ -527,6 +543,7 @@ public struct ScopedSearchView: View {
 
     @Environment(AppState.self) private var appState
     @State private var viewModel: ScopedSearchViewModel
+    @State private var scrolledFilter: SearchFeedFilter? = .all
 
     public init(context: ScopedSearchContext) {
         self.context = context
@@ -544,21 +561,29 @@ public struct ScopedSearchView: View {
 
     private var searchPrompt: String {
         let targetName = context.title.isEmpty ? context.kind.scopeLabel : "「\(context.title)」"
-        if viewModel.feedFilter != .all {
+        if !isShowingResults && viewModel.feedFilter != .all {
             return "在\(targetName)中搜索\(viewModel.feedFilter.label)"
         }
         return "在\(targetName)中搜索"
     }
 
     public var body: some View {
-        Group {
-            let trimmed = viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmed.isEmpty && viewModel.submittedKeyword.isEmpty {
-                landingView
-            } else if viewModel.submittedKeyword.isEmpty || viewModel.submittedKeyword != trimmed {
+        let trimmed = viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let showLanding = trimmed.isEmpty && viewModel.submittedKeyword.isEmpty
+        let showSuggestions = !showLanding && (viewModel.submittedKeyword.isEmpty || viewModel.submittedKeyword != trimmed)
+
+        ZStack {
+            landingView
+                .opacity(showLanding ? 1 : 0)
+                .allowsHitTesting(showLanding)
+                .accessibilityHidden(!showLanding)
+
+            if showSuggestions {
                 suggestionsView(query: trimmed)
-            } else {
-                resultsListView
+                    .c001PageBackground()
+            } else if !showLanding {
+                resultsView
+                    .c001PageBackground()
             }
         }
         .c001PageBackground()
@@ -582,10 +607,11 @@ public struct ScopedSearchView: View {
             placement: .navigationBarDrawer(displayMode: .always),
             prompt: searchPrompt
         )
+        .searchPresentationToolbarBehavior(.avoidHidingContent)
         .onSubmit(of: .search) {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             Task {
-                await viewModel.submitSearch(viewModel.query, appState: appState, force: true)
+                await viewModel.submitSearch(viewModel.query, filter: viewModel.feedFilter, appState: appState, force: true)
             }
         }
         .toolbar {
@@ -616,14 +642,9 @@ public struct ScopedSearchView: View {
             }
             viewModel.updateSuggestions(for: newValue)
         }
-        .onChange(of: viewModel.feedFilter) { _, _ in
-            if !viewModel.submittedKeyword.isEmpty {
-                Task { await viewModel.submitSearch(viewModel.submittedKeyword, appState: appState, force: true) }
-            }
-        }
         .onChange(of: viewModel.sortOrder) { _, _ in
             if !viewModel.submittedKeyword.isEmpty {
-                Task { await viewModel.submitSearch(viewModel.submittedKeyword, appState: appState, force: true) }
+                Task { await viewModel.submitSearch(viewModel.submittedKeyword, filter: viewModel.feedFilter, appState: appState, force: true) }
             }
         }
     }
@@ -694,7 +715,7 @@ public struct ScopedSearchView: View {
                         Button {
                             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                             viewModel.query = term
-                            Task { await viewModel.submitSearch(term, appState: appState, force: true) }
+                            Task { await viewModel.submitSearch(term, filter: viewModel.feedFilter, appState: appState, force: true) }
                         } label: {
                             Label(term, systemImage: "clock")
                         }
@@ -718,6 +739,7 @@ public struct ScopedSearchView: View {
         }
         .listStyle(.insetGrouped)
         .scrollDismissesKeyboard(.immediately)
+        .ignoresSafeArea(.keyboard, edges: .bottom)
         .scrollEdgeEffectStyle(.soft, for: .top)
     }
 
@@ -725,7 +747,7 @@ public struct ScopedSearchView: View {
         List {
             Button {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                Task { await viewModel.submitSearch(query, appState: appState, force: true) }
+                Task { await viewModel.submitSearch(query, filter: viewModel.feedFilter, appState: appState, force: true) }
             } label: {
                 Label("搜索「\(query)」", systemImage: "magnifyingglass")
                     .fontWeight(.medium)
@@ -735,7 +757,7 @@ public struct ScopedSearchView: View {
                 Button {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                     viewModel.query = word
-                    Task { await viewModel.submitSearch(word, appState: appState, force: true) }
+                    Task { await viewModel.submitSearch(word, filter: viewModel.feedFilter, appState: appState, force: true) }
                 } label: {
                     Label(word, systemImage: "magnifyingglass")
                 }
@@ -745,35 +767,77 @@ public struct ScopedSearchView: View {
         .scrollDismissesKeyboard(.immediately)
     }
 
+    private var resultsView: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(spacing: 0) {
+                ForEach(availableFilters) { filter in
+                    filterResultPage(for: filter)
+                        .containerRelativeFrame(.horizontal)
+                        .frame(maxHeight: .infinity)
+                        .id(filter)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $scrolledFilter)
+        .scrollClipDisabled()
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .onAppear {
+            if scrolledFilter != viewModel.feedFilter {
+                scrolledFilter = viewModel.feedFilter
+            }
+        }
+        .onChange(of: scrolledFilter) { _, newFilter in
+            if let newFilter, newFilter != viewModel.feedFilter {
+                viewModel.feedFilter = newFilter
+            }
+        }
+        .onChange(of: viewModel.feedFilter) { _, newFilter in
+            if scrolledFilter != newFilter {
+                withAnimation(.snappy(duration: 0.24)) {
+                    scrolledFilter = newFilter
+                }
+            }
+            if !viewModel.submittedKeyword.isEmpty {
+                Task { await viewModel.submitSearch(viewModel.submittedKeyword, filter: newFilter, appState: appState) }
+            }
+        }
+    }
+
     @ViewBuilder
-    private var resultsListView: some View {
-        let hasLoaded = viewModel.lastSearchedKey == viewModel.currentQueryKey && !viewModel.submittedKeyword.isEmpty
-        if (!hasLoaded || viewModel.isSearching) && viewModel.rows.isEmpty {
+    private func filterResultPage(for filter: SearchFeedFilter) -> some View {
+        let isSearching = viewModel.searchingFilters.contains(filter)
+        let expectedKey = viewModel.currentQueryKey(for: viewModel.submittedKeyword, filter: filter)
+        let hasLoaded = viewModel.searchedQueryKeyByFilter[filter] == expectedKey && !viewModel.submittedKeyword.isEmpty
+        let rows = viewModel.rowsByFilter[filter] ?? []
+
+        if (!hasLoaded || isSearching) && rows.isEmpty {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if viewModel.rows.isEmpty {
+        } else if rows.isEmpty {
             ContentUnavailableView.search(text: viewModel.submittedKeyword)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
                 LazyVStack(spacing: 10) {
-                    ForEach(Array(viewModel.rows.enumerated()), id: \.element.id) { idx, row in
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { idx, row in
                         HomeRowRenderer(row: row)
                             .onAppear {
-                                ImagePipeline.shared.preheatRows(viewModel.rows, from: idx)
-                                if idx >= viewModel.rows.count - 5 {
-                                    Task { await viewModel.loadMore(appState: appState) }
+                                ImagePipeline.shared.preheatRows(rows, from: idx)
+                                if idx >= rows.count - 5 {
+                                    Task { await viewModel.loadMore(filter: filter, appState: appState) }
                                 }
                             }
                     }
-                    if viewModel.isLoadingMore {
+                    if viewModel.loadingMoreFilters.contains(filter) {
                         ProgressView().padding(.vertical, 16)
                     }
                 }
                 .padding(.bottom, 16)
             }
             .refreshable {
-                await viewModel.submitSearch(viewModel.submittedKeyword, appState: appState, force: true)
+                await viewModel.submitSearch(viewModel.submittedKeyword, filter: filter, appState: appState, force: true)
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
         }
