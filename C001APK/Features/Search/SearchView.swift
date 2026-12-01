@@ -27,13 +27,17 @@ public struct SearchView: View {
                 .accessibilityHidden(!showLanding)
 
             if showSuggestions {
-                suggestionsList
+                suggestionsList(query: trimmedQuery)
                     .c001PageBackground()
+                    .transition(.opacity)
             } else if !showLanding {
                 resultsView
                     .c001PageBackground()
+                    .transition(.opacity)
             }
         }
+        .animation(.easeOut(duration: 0.16), value: showLanding)
+        .animation(.easeOut(duration: 0.16), value: showSuggestions)
         .c001PageBackground()
         .safeAreaBar(edge: .top, spacing: 0) {
             if isShowingResults {
@@ -417,18 +421,44 @@ public struct SearchView: View {
         }
     }
 
-    private var suggestionsList: some View {
-        List(viewModel.suggestions, id: \.self) { word in
-            Button {
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                appState.searchQuery = word
-                Task { await viewModel.submitSearch(word, category: viewModel.category, appState: appState, force: true) }
-            } label: {
-                Label(word, systemImage: "magnifyingglass")
+    private func suggestionsList(query: String) -> some View {
+        List {
+            Section {
+                Button {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    Task { await viewModel.submitSearch(query, category: viewModel.category, appState: appState, force: true) }
+                } label: {
+                    Label("搜索「\(query)」", systemImage: "magnifyingglass")
+                        .fontWeight(.medium)
+                        .foregroundStyle(.primary)
+                }
+            }
+
+            if !viewModel.suggestions.isEmpty {
+                Section("搜索建议") {
+                    ForEach(viewModel.suggestions, id: \.self) { word in
+                        Button {
+                            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                            appState.searchQuery = word
+                            Task { await viewModel.submitSearch(word, category: viewModel.category, appState: appState, force: true) }
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "magnifyingglass")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                Text(word)
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                            }
+                        }
+                    }
+                }
             }
         }
-        .listStyle(.plain)
+        .listStyle(.insetGrouped)
         .scrollDismissesKeyboard(.immediately)
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .scrollEdgeEffectStyle(.soft, for: .top)
     }
 
     private var resultsView: some View {
@@ -581,11 +611,15 @@ public struct ScopedSearchView: View {
             if showSuggestions {
                 suggestionsView(query: trimmed)
                     .c001PageBackground()
+                    .transition(.opacity)
             } else if !showLanding {
                 resultsView
                     .c001PageBackground()
+                    .transition(.opacity)
             }
         }
+        .animation(.easeOut(duration: 0.16), value: showLanding)
+        .animation(.easeOut(duration: 0.16), value: showSuggestions)
         .c001PageBackground()
         .safeAreaBar(edge: .top, spacing: 0) {
             if isShowingResults {
@@ -745,26 +779,42 @@ public struct ScopedSearchView: View {
 
     private func suggestionsView(query: String) -> some View {
         List {
-            Button {
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                Task { await viewModel.submitSearch(query, filter: viewModel.feedFilter, appState: appState, force: true) }
-            } label: {
-                Label("搜索「\(query)」", systemImage: "magnifyingglass")
-                    .fontWeight(.medium)
-            }
-
-            ForEach(viewModel.suggestions, id: \.self) { word in
+            Section {
                 Button {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    viewModel.query = word
-                    Task { await viewModel.submitSearch(word, filter: viewModel.feedFilter, appState: appState, force: true) }
+                    Task { await viewModel.submitSearch(query, filter: viewModel.feedFilter, appState: appState, force: true) }
                 } label: {
-                    Label(word, systemImage: "magnifyingglass")
+                    Label("搜索「\(query)」", systemImage: "magnifyingglass")
+                        .fontWeight(.medium)
+                        .foregroundStyle(.primary)
+                }
+            }
+
+            if !viewModel.suggestions.isEmpty {
+                Section("搜索建议") {
+                    ForEach(viewModel.suggestions, id: \.self) { word in
+                        Button {
+                            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                            viewModel.query = word
+                            Task { await viewModel.submitSearch(word, filter: viewModel.feedFilter, appState: appState, force: true) }
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "magnifyingglass")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                Text(word)
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                            }
+                        }
+                    }
                 }
             }
         }
-        .listStyle(.plain)
+        .listStyle(.insetGrouped)
         .scrollDismissesKeyboard(.immediately)
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .scrollEdgeEffectStyle(.soft, for: .top)
     }
 
     private var resultsView: some View {

@@ -4345,6 +4345,7 @@ public struct PartitionHubView: View {
                     discoverChannelsBody(proxy: proxy)
                 }
             }
+            .ignoresSafeArea(.keyboard, edges: .bottom)
             .c001PageBackground()
             .safeAreaBar(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
@@ -4394,6 +4395,7 @@ public struct PartitionHubView: View {
                 placement: .navigationBarDrawer(displayMode: .always),
                 prompt: "搜索分区、板块、榜单或功能"
             )
+            .searchPresentationToolbarBehavior(.avoidHidingContent)
             .onChange(of: searchText) { _, newValue in
                 if !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && selectedMode.id != 0 {
                     withAnimation(.snappy(duration: 0.22)) {
@@ -4986,6 +4988,7 @@ public struct ProductCategoryBrowserView: View {
                     .scrollClipDisabled()
                 }
             }
+            .ignoresSafeArea(.keyboard, edges: .bottom)
             .c001PageBackground()
             .safeAreaBar(edge: .top, spacing: 0) {
                 if !isSearching && !groups.isEmpty {
@@ -5013,6 +5016,7 @@ public struct ProductCategoryBrowserView: View {
                 placement: .navigationBarDrawer(displayMode: .always),
                 prompt: "搜索品牌或数码品类"
             )
+            .searchPresentationToolbarBehavior(.avoidHidingContent)
             .onChange(of: scrolledGroupID) { _, next in
                 if let next, next != selectedGroupID {
                     selectedGroupID = next
