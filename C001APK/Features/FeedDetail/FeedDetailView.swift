@@ -11,6 +11,7 @@ public struct FeedDetailView: View {
     @Environment(\.zoomNamespace) private var zoomNamespace
     @State private var viewModel: FeedDetailViewModel
     @State private var detailSeed = UUID().uuidString
+    @State private var observedTab: RootTab?
     @State private var selectedReplyForThread: ReplyItem?
     @State private var engagementMode: EngagementSelection?
     @State private var isExporting = false
@@ -170,12 +171,48 @@ public struct FeedDetailView: View {
             }
         }
         .animation(.easeInOut(duration: 0.18), value: showCollapsedNavToolbar)
-        .preference(key: FeedDetailAccessoryPreferenceKey.self, value: feedAccessoryPayload)
-        .onAppear {
-            registerAccessoryHandlers()
+        .background {
+            FeedDetailLifecycleObserver(
+                onWillAppear: {
+                    let tab = observedTab ?? appState.selectedTab
+                    observedTab = tab
+                    withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
+                        appState.activateFeedAccessory(seed: detailSeed, tab: tab)
+                    }
+                },
+                onAppearCancelled: {
+                    withAnimation(.snappy(duration: 0.20, extraBounce: 0)) {
+                        appState.deactivateFeedAccessory(seed: detailSeed)
+                    }
+                },
+                onWillDisappear: {
+                    withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
+                        appState.deactivateFeedAccessory(seed: detailSeed)
+                    }
+                },
+                onDisappearCancelled: {
+                    let tab = observedTab ?? appState.selectedTab
+                    observedTab = tab
+                    withAnimation(.snappy(duration: 0.20, extraBounce: 0)) {
+                        appState.activateFeedAccessory(seed: detailSeed, tab: tab)
+                    }
+                },
+                onRemovedFromStack: {
+                    withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
+                        appState.cleanupFeedAccessory(seed: detailSeed)
+                    }
+                }
+            )
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
         }
-        .onDisappear {
-            appState.unregisterFeedAccessoryHandlers(seed: detailSeed)
+        .onAppear {
+            observedTab = appState.selectedTab
+            registerAccessoryHandlers()
+            appState.updateFeedAccessoryPayload(feedAccessoryPayload, forSeed: detailSeed)
+        }
+        .onChange(of: feedAccessoryPayload) { _, newPayload in
+            appState.updateFeedAccessoryPayload(newPayload, forSeed: detailSeed)
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .sheet(item: $selectedReplyForThread) { reply in
@@ -1356,4 +1393,86 @@ struct ActivityShareSheet: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
+
+private struct FeedDetailLifecycleObserver: UIViewControllerRepresentable {
+    let onWillAppear: @MainActor () -> Void
+    let onAppearCancelled: @MainActor () -> Void
+    let onWillDisappear: @MainActor () -> Void
+    let onDisappearCancelled: @MainActor () -> Void
+    let onRemovedFromStack: @MainActor () -> Void
+
+    func makeUIViewController(context: Context) -> ObserverViewController {
+        let controller = ObserverViewController()
+        updateCallbacks(on: controller)
+        return controller
+    }
+
+    func updateUIViewController(_ uiViewController: ObserverViewController, context: Context) {
+        updateCallbacks(on: uiViewController)
+    }
+
+    private func updateCallbacks(on controller: ObserverViewController) {
+        controller.onWillAppear = onWillAppear
+        controller.onAppearCancelled = onAppearCancelled
+        controller.onWillDisappear = onWillDisappear
+        controller.onDisappearCancelled = onDisappearCancelled
+        controller.onRemovedFromStack = onRemovedFromStack
+    }
+
+    final class ObserverViewController: UIViewController {
+        var onWillAppear: (@MainActor () -> Void)?
+        var onAppearCancelled: (@MainActor () -> Void)?
+        var onWillDisappear: (@MainActor () -> Void)?
+        var onDisappearCancelled: (@MainActor () -> Void)?
+        var onRemovedFromStack: (@MainActor () -> Void)?
+
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.backgroundColor = .clear
+            view.isUserInteractionEnabled = false
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            onWillAppear?()
+            if let coordinator = transitionCoordinator, coordinator.isInteractive {
+                coordinator.notifyWhenInteractionChanges { [weak self] context in
+                    guard context.isCancelled else { return }
+                    Task { @MainActor [weak self] in
+                        self?.onAppearCancelled?()
+                    }
+                }
+            }
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            onWillDisappear?()
+            if let coordinator = transitionCoordinator, coordinator.isInteractive {
+                coordinator.notifyWhenInteractionChanges { [weak self] context in
+                    guard context.isCancelled else { return }
+                    Task { @MainActor [weak self] in
+                        self?.onDisappearCancelled?()
+                    }
+                }
+            }
+        }
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            let host: UIViewController = parent ?? self
+            let removed: Bool
+            if host.isBeingDismissed || host.isMovingFromParent {
+                removed = true
+            } else if let nav = host.navigationController {
+                removed = !nav.viewControllers.contains(host)
+            } else {
+                removed = (host.parent == nil && view.window == nil)
+            }
+            if removed {
+                onRemovedFromStack?()
+            }
+        }
+    }
 }

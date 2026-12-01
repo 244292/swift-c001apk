@@ -7,32 +7,16 @@ public struct RootTabView: View {
     @State private var startupRelease: AppReleaseInfo?
     @State private var showStartupUpdateAlert = false
     @State private var didRunStartupUpdateCheck = false
-    @State private var activeFeedAccessory: FeedDetailAccessoryPayload?
+    @State private var lastRenderedFeedAccessory: FeedDetailAccessoryPayload?
 
     public init() {}
 
-    private enum RootBottomAccessoryMode {
-        case none
-        case feedDetail(FeedDetailAccessoryPayload)
-    }
-
-    private var bottomAccessoryMode: RootBottomAccessoryMode {
-        if case let .feed(fid, _, _, _) = appState.activeTopRoute {
-            if let payload = activeFeedAccessory,
-               payload.feed.id == fid || payload.feed.effectiveFeedID == fid {
-                return .feedDetail(payload)
-            }
-            if let activeFeedAccessory {
-                return .feedDetail(activeFeedAccessory)
-            }
-            return .none
-        }
-        return .none
+    private var activeAccessoryPayload: FeedDetailAccessoryPayload? {
+        appState.activeFeedAccessoryPayload
     }
 
     private var bottomAccessoryEnabled: Bool {
-        if case .none = bottomAccessoryMode { return false }
-        return true
+        activeAccessoryPayload != nil
     }
 
     public var body: some View {
@@ -54,18 +38,19 @@ public struct RootTabView: View {
             .tabViewStyle(.sidebarAdaptable)
             .tabBarMinimizeBehavior(.onScrollDown)
             .tabViewBottomAccessory(isEnabled: bottomAccessoryEnabled) {
-                switch bottomAccessoryMode {
-                case .none:
-                    EmptyView()
-                case let .feedDetail(payload):
+                if let payload = activeAccessoryPayload ?? lastRenderedFeedAccessory {
                     FeedDetailBottomAccessory(
                         payload: payload,
                         handlers: appState.feedAccessoryHandlers(for: payload.seed)
                     )
+                    .allowsHitTesting(bottomAccessoryEnabled)
                 }
             }
-            .onPreferenceChange(FeedDetailAccessoryPreferenceKey.self) { payload in
-                activeFeedAccessory = payload
+            .animation(.snappy(duration: 0.24, extraBounce: 0), value: bottomAccessoryEnabled)
+            .onChange(of: activeAccessoryPayload) { _, newPayload in
+                if let newPayload {
+                    lastRenderedFeedAccessory = newPayload
+                }
             }
             .ignoresSafeArea(state.composeMode != nil ? .keyboard : [], edges: .bottom)
             .environment(\.zoomNamespace, appZoomNamespace)

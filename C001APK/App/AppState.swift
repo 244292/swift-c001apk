@@ -21,17 +21,6 @@ public struct FeedDetailAccessoryPayload: Equatable, Sendable {
     }
 }
 
-public struct FeedDetailAccessoryPreferenceKey: PreferenceKey {
-    public static let defaultValue: FeedDetailAccessoryPayload? = nil
-
-    public static func reduce(
-        value: inout FeedDetailAccessoryPayload?,
-        nextValue: () -> FeedDetailAccessoryPayload?
-    ) {
-        value = nextValue() ?? value
-    }
-}
-
 @MainActor
 public struct FeedDetailAccessoryHandlers {
     public let onComment: @MainActor () -> Void
@@ -130,6 +119,9 @@ public final class AppState {
     @ObservationIgnored private var knownFollowedEntityKeys: Set<String> = []
     @ObservationIgnored private var modalPushStack: [(id: UUID, handler: (AppRoute) -> Void)] = []
     @ObservationIgnored private var feedAccessoryHandlersBySeed: [String: FeedDetailAccessoryHandlers] = [:]
+    public private(set) var feedAccessoryPayloadsBySeed: [String: FeedDetailAccessoryPayload] = [:]
+    public private(set) var activeFeedAccessorySeed: String?
+    public private(set) var activeFeedAccessoryTab: RootTab?
 
     @ObservationIgnored private var lastCheckedPasteboardChangeCount: Int = -1
     @ObservationIgnored private var lastHandledClipboardLinkKey: String = UserDefaults.standard.string(forKey: "c001apk.lastHandledClipboardLinkKey.v1") ?? ""
@@ -834,16 +826,45 @@ public final class AppState {
         currentActiveNavigationPath().last
     }
 
+    public var activeFeedAccessoryPayload: FeedDetailAccessoryPayload? {
+        guard let seed = activeFeedAccessorySeed,
+              activeFeedAccessoryTab == selectedTab else {
+            return nil
+        }
+        return feedAccessoryPayloadsBySeed[seed]
+    }
+
     public func registerFeedAccessoryHandlers(seed: String, handlers: FeedDetailAccessoryHandlers) {
         feedAccessoryHandlersBySeed[seed] = handlers
     }
 
-    public func unregisterFeedAccessoryHandlers(seed: String) {
-        feedAccessoryHandlersBySeed.removeValue(forKey: seed)
-    }
-
     public func feedAccessoryHandlers(for seed: String) -> FeedDetailAccessoryHandlers? {
         feedAccessoryHandlersBySeed[seed]
+    }
+
+    public func updateFeedAccessoryPayload(_ payload: FeedDetailAccessoryPayload?, forSeed seed: String) {
+        if let payload {
+            feedAccessoryPayloadsBySeed[seed] = payload
+        } else {
+            feedAccessoryPayloadsBySeed.removeValue(forKey: seed)
+        }
+    }
+
+    public func activateFeedAccessory(seed: String, tab: RootTab) {
+        activeFeedAccessoryTab = tab
+        activeFeedAccessorySeed = seed
+    }
+
+    public func deactivateFeedAccessory(seed: String) {
+        guard activeFeedAccessorySeed == seed else { return }
+        activeFeedAccessorySeed = nil
+        activeFeedAccessoryTab = nil
+    }
+
+    public func cleanupFeedAccessory(seed: String) {
+        deactivateFeedAccessory(seed: seed)
+        feedAccessoryPayloadsBySeed.removeValue(forKey: seed)
+        feedAccessoryHandlersBySeed.removeValue(forKey: seed)
     }
 
     private func currentActiveNavigationPath() -> [AppRoute] {
