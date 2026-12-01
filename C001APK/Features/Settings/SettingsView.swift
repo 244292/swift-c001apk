@@ -47,7 +47,6 @@ public struct SettingsView: View {
                     showRootTabEditor = true
                 }
 
-                Toggle("底栏随页面滑动自动收起", isOn: $settings.minimizeTabBarOnScroll)
                 Toggle("不写东西（隐藏主页发布按钮）", isOn: $settings.hideHomePublishButton)
                 Toggle("触感反馈", isOn: $settings.enableHapticFeedback)
             }

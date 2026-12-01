@@ -170,10 +170,12 @@ public struct FeedDetailView: View {
             }
         }
         .animation(.easeInOut(duration: 0.18), value: showCollapsedNavToolbar)
-        .safeAreaBar(edge: .bottom, spacing: 0) {
-            if let feed = viewModel.feed {
-                bottomInteractionBar(feed)
-            }
+        .preference(key: FeedDetailAccessoryPreferenceKey.self, value: feedAccessoryPayload)
+        .onAppear {
+            registerAccessoryHandlers()
+        }
+        .onDisappear {
+            appState.unregisterFeedAccessoryHandlers(seed: detailSeed)
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .sheet(item: $selectedReplyForThread) { reply in
@@ -1212,83 +1214,46 @@ public struct FeedDetailView: View {
             .foregroundStyle(color)
     }
 
-    private func bottomInteractionBar(_ feed: FeedItem) -> some View {
-        let isBookmarked = appState.historyAndFav.isFavoritedAnywhere(feed)
+    private var feedAccessoryPayload: FeedDetailAccessoryPayload? {
+        guard let feed = viewModel.feed else { return nil }
+        if appState.contentFilter.match(feed: feed) != nil && !viewModel.temporarilyRevealedFilter {
+            return nil
+        }
+        return FeedDetailAccessoryPayload(
+            seed: detailSeed,
+            feed: feed,
+            isBookmarked: appState.historyAndFav.isFavoritedAnywhere(feed)
+        )
+    }
 
-        return GlassEffectContainer(spacing: 10) {
-            HStack(spacing: 10) {
-                Button {
+    private func registerAccessoryHandlers() {
+        appState.registerFeedAccessoryHandlers(
+            seed: detailSeed,
+            handlers: FeedDetailAccessoryHandlers(
+                onComment: {
+                    guard let feed = viewModel.feed else { return }
                     if appState.accounts.isLoggedIn {
                         appState.composeMode = .replyToFeed(feedID: feed.id, authorName: feed.username)
                     } else {
                         appState.showLoginSheet = true
                     }
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "bubble.right")
-                        Text("写评论…")
-                        Spacer(minLength: 0)
-                    }
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 16)
-                    .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
-                    .contentShape(Capsule())
-                    .glassEffect(.regular.interactive(), in: .capsule)
-                }
-                .buttonStyle(.plain)
-                .contentShape(Capsule())
-
-                Button {
+                },
+                onLike: {
                     Task { await viewModel.toggleLike(appState: appState) }
-                } label: {
-                    Image(systemName: feed.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(feed.isLiked ? Color.pink : Color.primary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                        .glassEffect(.regular.interactive(), in: .circle)
-                }
-                .buttonStyle(.plain)
-                .contentShape(Circle())
-                .sensoryFeedback(.impact(flexibility: .soft), trigger: feed.isLiked)
-
-                Button {
+                },
+                onCollect: {
                     Task { await viewModel.toggleCollect(appState: appState) }
-                } label: {
-                    Image(systemName: isBookmarked ? "star.fill" : "star")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(isBookmarked ? Color.orange : Color.primary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                        .glassEffect(.regular.interactive(), in: .circle)
-                }
-                .buttonStyle(.plain)
-                .contentShape(Circle())
-
-                Button {
+                },
+                onForward: {
+                    guard let feed = viewModel.feed else { return }
                     if appState.accounts.isLoggedIn {
                         appState.composeMode = .forward(feed)
                     } else {
                         appState.showLoginSheet = true
                     }
-                } label: {
-                    Image(systemName: "arrowshape.turn.up.right")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Color.primary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                        .glassEffect(.regular.interactive(), in: .circle)
                 }
-                .buttonStyle(.plain)
-                .contentShape(Circle())
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.top, 6)
-        .padding(.bottom, 8)
-        .background(Color.black.opacity(0.001))
-        .contentShape(Rectangle())
+            )
+        )
     }
 
     private func startExport(feed: FeedItem, format: ExportFormat) async {

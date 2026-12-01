@@ -10,7 +10,6 @@ public struct HomeView: View {
     @State private var selectedDisplayTab: HomeDisplayTab = .builtin(.feed)
     @State private var scrolledDisplayTab: HomeDisplayTab? = .builtin(.feed)
     @State private var showTabEditor = false
-    @State private var fabState = HomeFabState()
     @State private var navAvatarSeed = UUID().uuidString
 
     public init() {}
@@ -57,19 +56,6 @@ public struct HomeView: View {
                             subCategoryStrip(categories: subCategories, for: builtinTab)
                         }
                     }
-                }
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if !appState.settings.hideHomePublishButton {
-                    HomePublishFAB(fabState: fabState) {
-                        if appState.accounts.isLoggedIn {
-                            appState.composeMode = .newFeed
-                        } else {
-                            appState.showLoginSheet = true
-                        }
-                    }
-                    .padding(.trailing, 16)
-                    .padding(.bottom, 12)
                 }
             }
             .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -160,11 +146,6 @@ public struct HomeView: View {
                         scrolledDisplayTab = newTab
                     }
                 }
-                if fabState.isCollapsed {
-                    withAnimation(.snappy(duration: 0.22)) {
-                        fabState.isCollapsed = false
-                    }
-                }
                 withAnimation(.snappy(duration: 0.25)) {
                     proxy.scrollTo("tab-chip-\(newTab.id)", anchor: .center)
                 }
@@ -237,7 +218,6 @@ public struct HomeView: View {
                     } else {
                         proxy.scrollTo("home-top-\(activeDisplayTab.id)", anchor: .top)
                     }
-                    fabState.isCollapsed = false
                 }
                 Task {
                     switch activeDisplayTab {
@@ -270,7 +250,6 @@ public struct HomeView: View {
             onReselect: { seg in
                 withAnimation(.snappy) {
                     proxy.scrollTo("follow-top-\(seg.rawValue)", anchor: .top)
-                    fabState.isCollapsed = false
                 }
             }
         )
@@ -306,7 +285,6 @@ public struct HomeView: View {
             onReselect: { tab in
                 withAnimation(.snappy) {
                     proxy.scrollTo("home-top-\(tab.id)", anchor: .top)
-                    fabState.isCollapsed = false
                 }
             }
         )
@@ -315,17 +293,7 @@ public struct HomeView: View {
     @ViewBuilder
     private func tabContent(for tab: HomeTabType) -> some View {
         if tab == .follow {
-            FollowSegmentPageView(viewModel: followViewModel, seg: followViewModel.segment) { oldOffset, newOffset in
-                guard HomeDisplayTab.builtin(.follow) == selectedDisplayTab else { return }
-                let delta = newOffset - oldOffset
-                if newOffset <= 12 {
-                    if fabState.isCollapsed { fabState.isCollapsed = false }
-                } else if delta > 8 && newOffset > 40 {
-                    if !fabState.isCollapsed { fabState.isCollapsed = true }
-                } else if delta < -8 {
-                    if fabState.isCollapsed { fabState.isCollapsed = false }
-                }
-            }
+            FollowSegmentPageView(viewModel: followViewModel, seg: followViewModel.segment)
         } else {
         let rows = viewModel.rowsByTab[tab] ?? []
         let isLoading = viewModel.loadingTabs.contains(tab)
@@ -368,19 +336,6 @@ public struct HomeView: View {
                         }
                     }
                     .padding(.bottom, 16)
-                }
-            }
-            .onScrollGeometryChange(for: CGFloat.self) { geo in
-                geo.contentOffset.y + geo.contentInsets.top
-            } action: { oldOffset, newOffset in
-                guard HomeDisplayTab.builtin(tab) == selectedDisplayTab else { return }
-                let delta = newOffset - oldOffset
-                if newOffset <= 12 {
-                    if fabState.isCollapsed { fabState.isCollapsed = false }
-                } else if delta > 8 && newOffset > 40 {
-                    if !fabState.isCollapsed { fabState.isCollapsed = true }
-                } else if delta < -8 {
-                    if fabState.isCollapsed { fabState.isCollapsed = false }
                 }
             }
             .refreshable {
@@ -432,19 +387,6 @@ public struct HomeView: View {
                         }
                     }
                     .padding(.bottom, 16)
-                }
-            }
-            .onScrollGeometryChange(for: CGFloat.self) { geo in
-                geo.contentOffset.y + geo.contentInsets.top
-            } action: { oldOffset, newOffset in
-                guard HomeDisplayTab.server(tab) == selectedDisplayTab else { return }
-                let delta = newOffset - oldOffset
-                if newOffset <= 12 {
-                    if fabState.isCollapsed { fabState.isCollapsed = false }
-                } else if delta > 8 && newOffset > 40 {
-                    if !fabState.isCollapsed { fabState.isCollapsed = true }
-                } else if delta < -8 {
-                    if fabState.isCollapsed { fabState.isCollapsed = false }
                 }
             }
             .refreshable {
@@ -720,44 +662,5 @@ struct RootTabsEditorSheet: View {
                 draftHidden = appState.settings.rootTabConfig.hidden
             }
         }
-    }
-}
-
-@MainActor
-@Observable
-private final class HomeFabState {
-    var isCollapsed = false
-}
-
-private struct HomePublishFAB: View {
-    let fabState: HomeFabState
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: fabState.isCollapsed ? 0 : 6) {
-                Image(systemName: "square.and.pencil")
-                    .font(.body.weight(.semibold))
-                    .frame(width: 22, height: 22)
-                if !fabState.isCollapsed {
-                    Text("发布动态")
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .leading)))
-                }
-            }
-            .padding(.horizontal, fabState.isCollapsed ? 11 : 16)
-            .frame(minWidth: 44, minHeight: 44, maxHeight: 44)
-            .background(Color.black.opacity(0.001), in: Capsule())
-            .clipShape(Capsule())
-            .contentShape(Capsule())
-            .glassEffect(.regular.interactive(), in: .capsule)
-            .foregroundStyle(Color.accentColor)
-        }
-        .buttonStyle(.plain)
-        .contentShape(Capsule())
-        .zIndex(50)
-        .animation(.snappy(duration: 0.24), value: fabState.isCollapsed)
     }
 }

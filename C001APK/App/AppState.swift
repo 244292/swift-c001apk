@@ -9,6 +9,49 @@ public struct CaptchaSessionRequest: Identifiable, Sendable {
     public let challenge: CaptchaChallenge
 }
 
+public struct FeedDetailAccessoryPayload: Equatable, Sendable {
+    public let seed: String
+    public let feed: FeedItem
+    public let isBookmarked: Bool
+
+    public init(seed: String, feed: FeedItem, isBookmarked: Bool) {
+        self.seed = seed
+        self.feed = feed
+        self.isBookmarked = isBookmarked
+    }
+}
+
+public struct FeedDetailAccessoryPreferenceKey: PreferenceKey {
+    public static let defaultValue: FeedDetailAccessoryPayload? = nil
+
+    public static func reduce(
+        value: inout FeedDetailAccessoryPayload?,
+        nextValue: () -> FeedDetailAccessoryPayload?
+    ) {
+        value = nextValue() ?? value
+    }
+}
+
+@MainActor
+public struct FeedDetailAccessoryHandlers {
+    public let onComment: @MainActor () -> Void
+    public let onLike: @MainActor () -> Void
+    public let onCollect: @MainActor () -> Void
+    public let onForward: @MainActor () -> Void
+
+    public init(
+        onComment: @escaping @MainActor () -> Void,
+        onLike: @escaping @MainActor () -> Void,
+        onCollect: @escaping @MainActor () -> Void,
+        onForward: @escaping @MainActor () -> Void
+    ) {
+        self.onComment = onComment
+        self.onLike = onLike
+        self.onCollect = onCollect
+        self.onForward = onForward
+    }
+}
+
 @MainActor
 @Observable
 public final class AppState {
@@ -86,6 +129,7 @@ public final class AppState {
     @ObservationIgnored private var cachedDyhs: [String: DyhItem] = [:]
     @ObservationIgnored private var knownFollowedEntityKeys: Set<String> = []
     @ObservationIgnored private var modalPushStack: [(id: UUID, handler: (AppRoute) -> Void)] = []
+    @ObservationIgnored private var feedAccessoryHandlersBySeed: [String: FeedDetailAccessoryHandlers] = [:]
 
     @ObservationIgnored private var lastCheckedPasteboardChangeCount: Int = -1
     @ObservationIgnored private var lastHandledClipboardLinkKey: String = UserDefaults.standard.string(forKey: "c001apk.lastHandledClipboardLinkKey.v1") ?? ""
@@ -784,6 +828,22 @@ public final class AppState {
             return
         }
         push(route)
+    }
+
+    public var activeTopRoute: AppRoute? {
+        currentActiveNavigationPath().last
+    }
+
+    public func registerFeedAccessoryHandlers(seed: String, handlers: FeedDetailAccessoryHandlers) {
+        feedAccessoryHandlersBySeed[seed] = handlers
+    }
+
+    public func unregisterFeedAccessoryHandlers(seed: String) {
+        feedAccessoryHandlersBySeed.removeValue(forKey: seed)
+    }
+
+    public func feedAccessoryHandlers(for seed: String) -> FeedDetailAccessoryHandlers? {
+        feedAccessoryHandlersBySeed[seed]
     }
 
     private func currentActiveNavigationPath() -> [AppRoute] {

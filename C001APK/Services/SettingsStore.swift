@@ -129,9 +129,6 @@ public final class SettingsStore {
     public var hideHomePublishButton: Bool {
         didSet { defaults.set(hideHomePublishButton, forKey: "settings.hideHomePublishButton") }
     }
-    public var minimizeTabBarOnScroll: Bool {
-        didSet { defaults.set(minimizeTabBarOnScroll, forKey: "settings.minimizeTabBarOnScroll") }
-    }
     public var fontScale: Double {
         didSet { defaults.set(fontScale, forKey: "settings.fontScale") }
     }
@@ -257,7 +254,6 @@ public final class SettingsStore {
         }
 
         self.hideHomePublishButton = defaults.bool(forKey: "settings.hideHomePublishButton")
-        self.minimizeTabBarOnScroll = defaults.object(forKey: "settings.minimizeTabBarOnScroll") as? Bool ?? true
         let savedScale = defaults.double(forKey: "settings.fontScale")
         self.fontScale = savedScale > 0 ? savedScale : 1.0
 

@@ -7,8 +7,39 @@ public struct RootTabView: View {
     @State private var startupRelease: AppReleaseInfo?
     @State private var showStartupUpdateAlert = false
     @State private var didRunStartupUpdateCheck = false
+    @State private var activeFeedAccessory: FeedDetailAccessoryPayload?
 
     public init() {}
+
+    private enum RootBottomAccessoryMode {
+        case none
+        case homePublish
+        case feedDetail(FeedDetailAccessoryPayload)
+    }
+
+    private var bottomAccessoryMode: RootBottomAccessoryMode {
+        if case let .feed(fid, _, _, _) = appState.activeTopRoute {
+            if let payload = activeFeedAccessory,
+               payload.feed.id == fid || payload.feed.effectiveFeedID == fid {
+                return .feedDetail(payload)
+            }
+            if let activeFeedAccessory {
+                return .feedDetail(activeFeedAccessory)
+            }
+            return .none
+        }
+        if appState.selectedTab == .home,
+           appState.homeNavigationPath.isEmpty,
+           !appState.settings.hideHomePublishButton {
+            return .homePublish
+        }
+        return .none
+    }
+
+    private var bottomAccessoryEnabled: Bool {
+        if case .none = bottomAccessoryMode { return false }
+        return true
+    }
 
     public var body: some View {
         @Bindable var state = appState
@@ -27,7 +58,29 @@ public struct RootTabView: View {
                 }
             }
             .tabViewStyle(.sidebarAdaptable)
-            .tabBarMinimizeBehavior(appState.settings.minimizeTabBarOnScroll ? .onScrollDown : .never)
+            .tabBarMinimizeBehavior(.onScrollDown)
+            .tabViewBottomAccessory(isEnabled: bottomAccessoryEnabled) {
+                switch bottomAccessoryMode {
+                case .none:
+                    EmptyView()
+                case .homePublish:
+                    HomePublishBottomAccessory {
+                        if appState.accounts.isLoggedIn {
+                            appState.composeMode = .newFeed
+                        } else {
+                            appState.showLoginSheet = true
+                        }
+                    }
+                case let .feedDetail(payload):
+                    FeedDetailBottomAccessory(
+                        payload: payload,
+                        handlers: appState.feedAccessoryHandlers(for: payload.seed)
+                    )
+                }
+            }
+            .onPreferenceChange(FeedDetailAccessoryPreferenceKey.self) { payload in
+                activeFeedAccessory = payload
+            }
             .ignoresSafeArea(state.composeMode != nil ? .keyboard : [], edges: .bottom)
             .environment(\.zoomNamespace, appZoomNamespace)
             .environment(\.oledPureBlack, appState.settings.useOledPureBlackDarkMode)
@@ -268,6 +321,7 @@ public struct AppRouteDestinationView: View {
         case .messages:
             MessagesView()
                 .c001NativeTopBar()
+                .toolbar(.hidden, for: .tabBar)
         case let .chat(ukey, uid, username, avatar, transitionID):
             ChatThreadView(ukey: ukey, peerUID: uid, peerName: username, peerAvatar: avatar)
                 .c001NativeTopBar()
@@ -330,5 +384,119 @@ public struct AppRouteDestinationView: View {
                 .c001NativeTopBar()
                 .applyZoomTransition(sourceID: transitionID, in: zoomNamespace)
         }
+    }
+}
+
+private struct HomePublishBottomAccessory: View {
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+    let action: () -> Void
+
+    var body: some View {
+        let isInline = (placement == .inline)
+        Button(action: action) {
+            if isInline {
+                HStack(spacing: 5) {
+                    Image(systemName: "square.and.pencil")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                    Text("发布动态")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                .padding(.horizontal, 10)
+                .frame(minHeight: 32)
+                .contentShape(Capsule())
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: "square.and.pencil")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                    Text("发布动态")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 0)
+                    Text("分享新鲜事…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 14)
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .contentShape(Capsule())
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("发布动态")
+    }
+}
+
+private struct FeedDetailBottomAccessory: View {
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+    let payload: FeedDetailAccessoryPayload
+    let handlers: FeedDetailAccessoryHandlers?
+
+    var body: some View {
+        let isInline = (placement == .inline)
+        HStack(spacing: isInline ? 4 : 8) {
+            Button {
+                handlers?.onComment()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "bubble.right")
+                        .font(isInline ? .caption.weight(.semibold) : .subheadline)
+                    Text("写评论…")
+                        .font(isInline ? .caption.weight(.medium) : .subheadline)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, isInline ? 10 : 12)
+                .frame(maxWidth: .infinity, minHeight: isInline ? 30 : 34, maxHeight: isInline ? 30 : 34)
+                .background(Color.primary.opacity(0.06), in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("写评论")
+
+            Button {
+                handlers?.onLike()
+            } label: {
+                Image(systemName: payload.feed.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
+                    .font(isInline ? .subheadline.weight(.semibold) : .body.weight(.semibold))
+                    .foregroundStyle(payload.feed.isLiked ? Color.pink : Color.primary)
+                    .frame(width: isInline ? 30 : 36, height: isInline ? 30 : 36)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .sensoryFeedback(.impact(flexibility: .soft), trigger: payload.feed.isLiked)
+            .accessibilityLabel("点赞")
+
+            Button {
+                handlers?.onCollect()
+            } label: {
+                Image(systemName: payload.isBookmarked ? "star.fill" : "star")
+                    .font(isInline ? .subheadline.weight(.semibold) : .body.weight(.semibold))
+                    .foregroundStyle(payload.isBookmarked ? Color.orange : Color.primary)
+                    .frame(width: isInline ? 30 : 36, height: isInline ? 30 : 36)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("收藏")
+
+            Button {
+                handlers?.onForward()
+            } label: {
+                Image(systemName: "arrowshape.turn.up.right")
+                    .font(isInline ? .subheadline.weight(.semibold) : .body.weight(.semibold))
+                    .foregroundStyle(Color.primary)
+                    .frame(width: isInline ? 30 : 36, height: isInline ? 30 : 36)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("转发")
+        }
+        .padding(.horizontal, isInline ? 8 : 12)
+        .padding(.vertical, isInline ? 4 : 6)
     }
 }
