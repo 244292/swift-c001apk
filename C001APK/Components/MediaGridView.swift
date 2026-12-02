@@ -67,7 +67,7 @@ public struct MediaGridView: View {
                         .aspectRatio(1, contentMode: .fit)
                         .overlay {
                             RemoteImageView(
-                                url: item.thumbnailUrl,
+                                url: item.resolvedThumbnailURL(alwaysLoadOriginal: appState.settings.alwaysLoadOriginalImages),
                                 maxPixelSize: 420
                             )
                         }
@@ -124,7 +124,7 @@ public struct MediaGridView: View {
 
         return ZStack(alignment: .topTrailing) {
             RemoteImageView(
-                url: item.thumbnailUrl,
+                url: item.resolvedThumbnailURL(alwaysLoadOriginal: appState.settings.alwaysLoadOriginalImages),
                 maxPixelSize: 1080,
                 contentMode: .fill,
                 honorHDR: false
@@ -700,15 +700,18 @@ public struct PhotoStackCardView<MenuContent: View>: View {
                 availableWidth = newWidth
             }
         }
-        .task(id: "\(transitionSeed)-\(activeIdx)") {
+        .task(id: "\(transitionSeed)-\(activeIdx)-\(appState.settings.alwaysLoadOriginalImages)") {
             // Keep adjacent cards in both directions pre-decoded in memory cache so swiping left or right
             // immediately after a context menu preview never misses cache or flashes a blank background.
+            let alwaysOriginal = appState.settings.alwaysLoadOriginalImages
             let targetMax: CGFloat = adaptiveContentMode ? 960 : 1080
             for offset in [-2, -1, 0, 1, 2] {
                 let idx = ((activeIdx + offset) % count + count) % count
                 guard items.indices.contains(idx) else { continue }
                 let media = items[idx]
-                let url = adaptiveContentMode ? media.sourceUrl : media.thumbnailUrl
+                let url = (adaptiveContentMode && alwaysOriginal)
+                    ? media.sourceUrl
+                    : media.resolvedThumbnailURL(alwaysLoadOriginal: alwaysOriginal)
                 if ImagePipeline.cachedImageSync(urlString: url, maxPixelSize: targetMax, preferHDR: false) == nil {
                     if let loaded = await ImagePipeline.shared.loadImage(urlString: url, maxPixelSize: targetMax, preferHDR: false) {
                         updateDetectedRatio(index: idx, size: loaded.image.size)
@@ -734,6 +737,9 @@ public struct PhotoStackCardView<MenuContent: View>: View {
     @ViewBuilder
     private func deckCardSurface(at itemIndex: Int, size itemSize: CGSize) -> some View {
         let item = items[itemIndex]
+        let alwaysOriginal = appState.settings.alwaysLoadOriginalImages
+        let thumbURL = item.resolvedThumbnailURL(alwaysLoadOriginal: alwaysOriginal)
+        let primaryURL = (adaptiveContentMode && alwaysOriginal) ? item.sourceUrl : thumbURL
         let ratio = ratioForItem(at: itemIndex)
         let shouldLetterboxWide = adaptiveContentMode && (ratio ?? 1.0) > 1.38
 
@@ -743,7 +749,7 @@ public struct PhotoStackCardView<MenuContent: View>: View {
                 if shouldLetterboxWide {
                     ZStack {
                         RemoteImageView(
-                            url: item.thumbnailUrl,
+                            url: thumbURL,
                             maxPixelSize: 80,
                             contentMode: .fill
                         )
@@ -751,7 +757,7 @@ public struct PhotoStackCardView<MenuContent: View>: View {
                         .opacity(0.45)
                         .drawingGroup()
                         RemoteImageView(
-                            url: item.sourceUrl,
+                            url: primaryURL,
                             maxPixelSize: 960,
                             contentMode: .fit
                         ) { size in
@@ -760,7 +766,7 @@ public struct PhotoStackCardView<MenuContent: View>: View {
                     }
                 } else {
                     RemoteImageView(
-                        url: adaptiveContentMode ? item.sourceUrl : item.thumbnailUrl,
+                        url: primaryURL,
                         maxPixelSize: adaptiveContentMode ? 960 : 1080,
                         contentMode: .fill
                     ) { size in
@@ -1132,6 +1138,9 @@ public struct MediaContextMenuPreview: View {
         if let hit = ImagePipeline.cachedImageSync(urlString: item.sourceUrl, maxPixelSize: nil, preferHDR: preferHDR) {
             return hit
         }
+        if let hit = ImagePipeline.cachedImageSync(urlString: item.sourceUrl, maxPixelSize: 1400, preferHDR: preferHDR) {
+            return hit
+        }
         if let hit = ImagePipeline.cachedImageSync(urlString: item.sourceUrl, maxPixelSize: 1200, preferHDR: preferHDR) {
             return hit
         }
@@ -1141,10 +1150,22 @@ public struct MediaContextMenuPreview: View {
         if let hit = ImagePipeline.cachedImageSync(urlString: item.sourceUrl, maxPixelSize: 960, preferHDR: false) {
             return hit
         }
+        if let hit = ImagePipeline.cachedImageSync(urlString: item.sourceUrl, maxPixelSize: 420, preferHDR: false) {
+            return hit
+        }
+        if let hit = ImagePipeline.cachedImageSync(urlString: item.thumbnailUrl, maxPixelSize: 1400, preferHDR: false) {
+            return hit
+        }
+        if let hit = ImagePipeline.cachedImageSync(urlString: item.thumbnailUrl, maxPixelSize: 1200, preferHDR: false) {
+            return hit
+        }
         if let hit = ImagePipeline.cachedImageSync(urlString: item.thumbnailUrl, maxPixelSize: 1080, preferHDR: false) {
             return hit
         }
         if let hit = ImagePipeline.cachedImageSync(urlString: item.thumbnailUrl, maxPixelSize: 960, preferHDR: false) {
+            return hit
+        }
+        if let hit = ImagePipeline.cachedImageSync(urlString: item.thumbnailUrl, maxPixelSize: 420, preferHDR: false) {
             return hit
         }
         if let primaryURL, let hit = ImagePipeline.cachedAnyImageSync(urlString: primaryURL) {
@@ -1828,7 +1849,10 @@ struct HorizontalDeckPanOverlay: UIViewRepresentable {
             adaptiveContentMode: Bool,
             disableHDR: Bool
         ) -> UIImage? {
-            let primaryURL = adaptiveContentMode ? item.sourceUrl : item.thumbnailUrl
+            let alwaysOriginal = previewConfig?.appState.settings.alwaysLoadOriginalImages ?? false
+            let primaryURL = (adaptiveContentMode && alwaysOriginal)
+                ? item.sourceUrl
+                : item.resolvedThumbnailURL(alwaysLoadOriginal: alwaysOriginal)
             let primaryMax: CGFloat = adaptiveContentMode ? 960 : 1080
             let loaded = MediaContextMenuPreview.lookupCachedResult(
                 for: item,

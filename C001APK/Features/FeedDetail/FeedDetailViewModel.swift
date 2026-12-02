@@ -230,13 +230,13 @@ public final class FeedDetailViewModel {
     private func preheatFeedMedia(_ item: FeedItem) {
         var urls: [String] = []
         if !item.cover.isEmpty {
-            urls.append(item.cover)
+            urls.append(FeedMedia(sourceUrl: item.cover).thumbnailUrl)
         }
         for part in item.articleParts where part.type == "image" && !part.url.isEmpty {
-            urls.append(part.url)
+            urls.append(FeedMedia(sourceUrl: part.url).thumbnailUrl)
         }
         for media in item.mediaItems where !media.sourceUrl.isEmpty {
-            urls.append(media.sourceUrl)
+            urls.append(media.thumbnailUrl)
         }
         guard !urls.isEmpty else { return }
         let maxSize: CGFloat? = (item.kind == .feedArticle || !item.articleParts.isEmpty) ? 1400 : 1080

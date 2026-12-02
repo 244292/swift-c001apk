@@ -187,7 +187,11 @@ struct BannerCarouselView: View {
                     Color(.secondarySystemGroupedBackground)
                         .frame(width: itemSize.width, height: itemSize.height)
                         .overlay {
-                            RemoteImageView(url: banner.image, maxPixelSize: 1200, contentMode: .fill) { size in
+                            RemoteImageView(
+                                url: FeedMedia(sourceUrl: banner.image).resolvedThumbnailURL(alwaysLoadOriginal: appState.settings.alwaysLoadOriginalImages),
+                                maxPixelSize: 1200,
+                                contentMode: .fill
+                            ) { size in
                                 updateDetectedRatio(index: idx, size: size)
                             }
                             .frame(width: itemSize.width, height: itemSize.height)
@@ -401,7 +405,11 @@ struct SingleImageLinkCardView: View {
                 .aspectRatio(effectiveAspectRatio, contentMode: .fit)
                 .frame(maxWidth: .infinity)
                 .overlay {
-                    RemoteImageView(url: imageURL, maxPixelSize: 1200, contentMode: .fit) { size in
+                    RemoteImageView(
+                        url: FeedMedia(sourceUrl: imageURL).resolvedThumbnailURL(alwaysLoadOriginal: appState.settings.alwaysLoadOriginalImages),
+                        maxPixelSize: 1200,
+                        contentMode: .fit
+                    ) { size in
                         guard size.width > 0, size.height > 0 else { return }
                         let ratio = size.width / size.height
                         if let existing = detectedRatio, abs(existing - ratio) < 0.01 { return }
@@ -641,7 +649,11 @@ struct ImageTextSectionsView: View {
                     Color(.secondarySystemGroupedBackground)
                         .frame(width: itemSize.width, height: itemSize.height)
                         .overlay {
-                            RemoteImageView(url: section.style, maxPixelSize: 960, contentMode: .fill) { size in
+                            RemoteImageView(
+                                url: FeedMedia(sourceUrl: section.style).resolvedThumbnailURL(alwaysLoadOriginal: appState.settings.alwaysLoadOriginalImages),
+                                maxPixelSize: 960,
+                                contentMode: .fill
+                            ) { size in
                                 updateDetectedRatio(index: idx, size: size)
                             }
                             .frame(width: itemSize.width, height: itemSize.height)
@@ -1466,7 +1478,10 @@ public struct EventRowView: View {
                     Color.clear
                         .frame(height: 168)
                         .overlay {
-                            RemoteImageView(url: event.cover, maxPixelSize: 960)
+                            let coverURL = FeedMedia(sourceUrl: event.cover).resolvedThumbnailURL(
+                                alwaysLoadOriginal: appState.settings.alwaysLoadOriginalImages
+                            )
+                            RemoteImageView(url: coverURL, maxPixelSize: 960)
                         }
                         .clipped()
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))

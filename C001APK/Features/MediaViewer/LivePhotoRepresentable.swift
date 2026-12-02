@@ -270,9 +270,12 @@ public struct ZoomableImageScrollView: UIViewRepresentable {
         context.coordinator.onSingleTap = onSingleTap
         context.coordinator.imageView?.preferredImageDynamicRange = preferHDR ? .high : .standard
         if context.coordinator.imageView?.image !== image {
+            let wasAtRestScale = abs(uiView.zoomScale - uiView.minimumZoomScale) < 0.01
             context.coordinator.imageView?.image = image
-            uiView.zoomScale = 1.0
-            uiView.isScrollEnabled = false
+            if wasAtRestScale {
+                uiView.zoomScale = uiView.minimumZoomScale
+                uiView.isScrollEnabled = false
+            }
             uiView.setNeedsLayout()
         }
     }

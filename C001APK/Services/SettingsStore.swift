@@ -155,6 +155,9 @@ public final class SettingsStore {
     public var disableHDR: Bool {
         didSet { defaults.set(disableHDR, forKey: "settings.disableHDR") }
     }
+    public var alwaysLoadOriginalImages: Bool {
+        didSet { defaults.set(alwaysLoadOriginalImages, forKey: "settings.alwaysLoadOriginalImages") }
+    }
     public var livePhotoAutoPlay: Bool {
         didSet { defaults.set(livePhotoAutoPlay, forKey: "settings.livePhotoAutoPlay") }
     }
@@ -192,6 +195,7 @@ public final class SettingsStore {
         didSet { defaults.set(enableHapticFeedback, forKey: "settings.enableHapticFeedback") }
     }
     public static let imageCacheLimitOptionsMB: [Int] = [100, 250, 500, 1024, 2048]
+    public static let cachePruneTargetPercentOptions: [Int] = [20, 35, 50, 65, 80]
 
     public var livePhotoLoopPlay: Bool {
         didSet { defaults.set(livePhotoLoopPlay, forKey: "settings.livePhotoLoopPlay") }
@@ -201,6 +205,13 @@ public final class SettingsStore {
             defaults.set(maxImageCacheMB, forKey: "settings.maxImageCacheMB")
             let limitBytes = Int64(max(50, maxImageCacheMB)) * 1024 * 1024
             Task { await ImagePipeline.shared.updateMaxDiskBytes(limitBytes) }
+        }
+    }
+    public var cachePruneTargetPercent: Int {
+        didSet {
+            defaults.set(cachePruneTargetPercent, forKey: "settings.cachePruneTargetPercent")
+            let ratio = Double(cachePruneTargetPercent) / 100.0
+            Task { await ImagePipeline.shared.updatePruneTargetRatio(ratio) }
         }
     }
     public var useOledPureBlackDarkMode: Bool {
@@ -264,6 +275,7 @@ public final class SettingsStore {
         self.mediaAutoLoadMode = MediaAutoLoadMode(rawValue: defaults.integer(forKey: "settings.mediaAutoLoadMode")) ?? .always
         self.mediaDisplayStyle = MediaDisplayStyle(rawValue: defaults.integer(forKey: "settings.mediaDisplayStyle")) ?? .stackedCards
         self.disableHDR = defaults.bool(forKey: "settings.disableHDR")
+        self.alwaysLoadOriginalImages = defaults.bool(forKey: "settings.alwaysLoadOriginalImages")
         self.livePhotoAutoPlay = defaults.object(forKey: "settings.livePhotoAutoPlay") as? Bool ?? true
         self.recordHistory = defaults.object(forKey: "settings.recordHistory") as? Bool ?? true
         self.openInBrowser = defaults.bool(forKey: "settings.openInBrowser")
@@ -279,6 +291,8 @@ public final class SettingsStore {
         self.livePhotoLoopPlay = defaults.bool(forKey: "settings.livePhotoLoopPlay")
         let savedMaxCacheMB = defaults.integer(forKey: "settings.maxImageCacheMB")
         self.maxImageCacheMB = savedMaxCacheMB > 0 ? savedMaxCacheMB : 500
+        let savedTargetPercent = defaults.integer(forKey: "settings.cachePruneTargetPercent")
+        self.cachePruneTargetPercent = Self.cachePruneTargetPercentOptions.contains(savedTargetPercent) ? savedTargetPercent : 50
         self.useOledPureBlackDarkMode = defaults.bool(forKey: "settings.useOledPureBlackDarkMode")
         self.onboardingCompleted = defaults.bool(forKey: "settings.onboardingCompleted")
         self.searchHistory = defaults.stringArray(forKey: "settings.searchHistory") ?? []

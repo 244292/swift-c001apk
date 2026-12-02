@@ -1627,7 +1627,10 @@ public struct AppDetailView: View {
                                             Button {
                                                 appState.openMedia(shotMedia, at: idx, sourcePrefix: shotPrefix)
                                             } label: {
-                                                RemoteImageView(url: url, maxPixelSize: 540)
+                                                RemoteImageView(
+                                                    url: shotMedia[idx].resolvedThumbnailURL(alwaysLoadOriginal: appState.settings.alwaysLoadOriginalImages),
+                                                    maxPixelSize: 540
+                                                )
                                                     .frame(width: 140, height: 240)
                                                     .clipped()
                                                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -3166,7 +3169,11 @@ public struct EventDetailView: View {
                             let coverPrefix = "event-cover-\(transitionSeed)"
                             let coverMedia = FeedMedia(sourceUrl: event.cover)
                             let resolvedRatio = max(0.55, min(coverRatio ?? MediaGridView.inferredAspectRatio(from: event.cover) ?? 1.85, 2.8))
-                            RemoteImageView(url: event.cover, maxPixelSize: 1200, contentMode: .fit) { size in
+                            RemoteImageView(
+                                url: coverMedia.resolvedThumbnailURL(alwaysLoadOriginal: appState.settings.alwaysLoadOriginalImages),
+                                maxPixelSize: 1200,
+                                contentMode: .fit
+                            ) { size in
                                 guard size.width > 0, size.height > 0 else { return }
                                 let r = size.width / size.height
                                 if abs((coverRatio ?? 0) - r) > 0.01 {

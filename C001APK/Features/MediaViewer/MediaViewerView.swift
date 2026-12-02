@@ -506,6 +506,42 @@ private struct MediaPageItemView: View {
     @State private var gifData: Data?
     @State private var didFail = false
 
+    init(
+        item: FeedMedia,
+        chatContext: ChatMediaContext?,
+        pageIndex: Int,
+        activeIndex: Binding<Int>,
+        containerSize: CGSize,
+        disableHDR: Bool,
+        autoPlayLivePhoto: Bool,
+        isLoopingLivePhoto: Bool,
+        replayTrigger: Int,
+        onToggleControls: @escaping () -> Void,
+        onContrastDetected: @escaping (MediaContrastState) -> Void,
+        onMediaCapabilitiesDetected: @escaping (Bool, Bool) -> Void,
+        onLivePlayingChanged: @escaping (Bool) -> Void,
+        onResolvedURL: @escaping (String) -> Void
+    ) {
+        self.item = item
+        self.chatContext = chatContext
+        self.pageIndex = pageIndex
+        self._activeIndex = activeIndex
+        self.containerSize = containerSize
+        self.disableHDR = disableHDR
+        self.autoPlayLivePhoto = autoPlayLivePhoto
+        self.isLoopingLivePhoto = isLoopingLivePhoto
+        self.replayTrigger = replayTrigger
+        self.onToggleControls = onToggleControls
+        self.onContrastDetected = onContrastDetected
+        self.onMediaCapabilitiesDetected = onMediaCapabilitiesDetected
+        self.onLivePlayingChanged = onLivePlayingChanged
+        self.onResolvedURL = onResolvedURL
+        let initialCached = chatContext == nil
+            ? MediaContextMenuPreview.lookupCachedResult(for: item, disableHDR: disableHDR)
+            : nil
+        self._loadedResult = State(initialValue: initialCached)
+    }
+
     private var isCurrentPage: Bool {
         activeIndex == pageIndex
     }
@@ -650,6 +686,11 @@ private struct MediaPageItemView: View {
                 return
             }
 
+            if loadedResult == nil,
+               let cachedPreview = MediaContextMenuPreview.lookupCachedResult(for: item, disableHDR: disableHDR) {
+                loadedResult = cachedPreview
+            }
+
             if item.isGif {
                 gifData = await ImagePipeline.shared.fetchRawData(urlString: item.sourceUrl)
             }
@@ -658,8 +699,8 @@ private struct MediaPageItemView: View {
                 maxPixelSize: nil,
                 preferHDR: !disableHDR
             )
-            loadedResult = result
             if let result {
+                loadedResult = result
                 let detectedHDR = result.hasHDRGainMap || item.isHdr
                 let hasLiveHint = item.isLivePhoto || ImagePipeline.cachedLiveFlagSync(urlString: item.sourceUrl)
                 onMediaCapabilitiesDetected(detectedHDR, hasLiveHint)
@@ -675,7 +716,7 @@ private struct MediaPageItemView: View {
                 if !item.isGif {
                     await loadLiveVideoIfAvailable(hasHDR: detectedHDR)
                 }
-            } else {
+            } else if loadedResult == nil {
                 didFail = true
             }
         }

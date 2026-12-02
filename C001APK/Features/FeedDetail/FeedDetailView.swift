@@ -1355,7 +1355,11 @@ private struct FeedArticleImageView: View {
             .aspectRatio(clampedRatio, contentMode: .fit)
             .frame(maxWidth: .infinity)
             .overlay {
-                RemoteImageView(url: media.sourceUrl, maxPixelSize: 1400, contentMode: .fill) { size in
+                RemoteImageView(
+                    url: media.resolvedThumbnailURL(alwaysLoadOriginal: appState.settings.alwaysLoadOriginalImages),
+                    maxPixelSize: 1400,
+                    contentMode: .fill
+                ) { size in
                     guard size.width > 0, size.height > 0 else { return }
                     let ratio = size.width / size.height
                     if abs((detectedRatio ?? 0) - ratio) > 0.01 {

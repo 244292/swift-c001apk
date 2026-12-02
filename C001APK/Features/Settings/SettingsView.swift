@@ -84,6 +84,7 @@ public struct SettingsView: View {
                         Text(mode.label).tag(mode)
                     }
                 }
+                Toggle("始终加载原图", isOn: $settings.alwaysLoadOriginalImages)
                 Toggle("实况图片进入大图自动播放一次", isOn: $settings.livePhotoAutoPlay)
                 Toggle("实况图片大图默认循环播放", isOn: $settings.livePhotoLoopPlay)
                 Toggle("我不想看 HDR", isOn: $settings.disableHDR)
@@ -173,6 +174,13 @@ public struct SettingsView: View {
                     ForEach(SettingsStore.imageCacheLimitOptionsMB, id: \.self) { mb in
                         Text(mb >= 1024 ? "\(mb / 1024) GB" : "\(mb) MB")
                             .tag(mb)
+                    }
+                }
+
+                Picker("超限清理至上限比例", selection: $settings.cachePruneTargetPercent) {
+                    ForEach(SettingsStore.cachePruneTargetPercentOptions, id: \.self) { percent in
+                        Text("\(percent)%")
+                            .tag(percent)
                     }
                 }
 

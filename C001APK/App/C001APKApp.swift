@@ -29,10 +29,14 @@ struct C001APKApp: App {
                     case .background:
                         backgroundEnteredAt = Date()
                     case .active:
+                        let returningFromBackground = (backgroundEnteredAt != nil)
                         backgroundEnteredAt = nil
                         appState.checkClipboardForCoolapkLink()
                         Task {
                             await CoolapkClient.shared.prepareForForeground(flushConnections: false)
+                            if returningFromBackground {
+                                await ImagePipeline.shared.pruneDiskCacheIfNeeded()
+                            }
                         }
                     default:
                         break

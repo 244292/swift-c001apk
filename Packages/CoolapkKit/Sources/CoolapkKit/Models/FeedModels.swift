@@ -1,5 +1,7 @@
 import Foundation
 
+public let coolapkThumbnailSuffix = ".s.jpg"
+
 public func coolapkNormalizedURL(_ url: String) -> String {
     coolapkNormalizedMediaURL(url, preserveHTTP: false)
 }
@@ -9,6 +11,32 @@ public func coolapkNormalizedMediaURL(_ url: String, preserveHTTP: Bool) -> Stri
     if !preserveHTTP && url.hasPrefix("http://") { return "https://" + url.dropFirst("http://".count) }
     if url.hasPrefix("//") { return "https:" + url }
     return url
+}
+
+public func coolapkOriginalImageURL(_ rawURL: String) -> String {
+    let normalized = coolapkNormalizedURL(rawURL)
+    guard !normalized.isEmpty else { return normalized }
+    if normalized.lowercased().hasSuffix(coolapkThumbnailSuffix) {
+        return String(normalized.dropLast(coolapkThumbnailSuffix.count))
+    }
+    return normalized
+}
+
+public func coolapkThumbnailURL(for rawURL: String) -> String {
+    let normalized = coolapkNormalizedURL(rawURL)
+    guard !normalized.isEmpty else { return normalized }
+    guard let url = URL(string: normalized),
+          let host = url.host?.lowercased(),
+          host == "image.coolapk.com",
+          url.query == nil else {
+        return normalized
+    }
+    let pathLower = url.path.lowercased()
+    guard !pathLower.contains(coolapkThumbnailSuffix),
+          !pathLower.hasSuffix(".gif") else {
+        return normalized
+    }
+    return normalized + coolapkThumbnailSuffix
 }
 
 public enum MediaContentType: String, Sendable, Codable {
@@ -49,7 +77,9 @@ public struct FeedMedia: Hashable, Identifiable, Sendable, Codable {
         contentType: MediaContentType = .feed,
         preserveHTTP: Bool = false
     ) {
-        let normalizedSource = coolapkNormalizedMediaURL(sourceUrl, preserveHTTP: preserveHTTP)
+        let normalizedSource = preserveHTTP
+            ? coolapkNormalizedMediaURL(sourceUrl, preserveHTTP: true)
+            : coolapkOriginalImageURL(sourceUrl)
         let normalizedPreview = previewUrl.map { coolapkNormalizedMediaURL($0, preserveHTTP: preserveHTTP) }
         let normalizedVideo = videoUrl.map { coolapkNormalizedMediaURL($0, preserveHTTP: preserveHTTP) }
         self.sourceUrl = normalizedSource
@@ -96,7 +126,20 @@ public struct FeedMedia: Hashable, Identifiable, Sendable, Codable {
     }
 
     public var displayUrl: String { sourceUrl }
-    public var thumbnailUrl: String { previewUrl?.isEmpty == false ? previewUrl! : sourceUrl }
+    public var thumbnailUrl: String {
+        resolvedThumbnailURL(alwaysLoadOriginal: UserDefaults.standard.bool(forKey: "settings.alwaysLoadOriginalImages"))
+    }
+
+    public func resolvedThumbnailURL(alwaysLoadOriginal: Bool) -> String {
+        if let previewUrl, !previewUrl.isEmpty {
+            return previewUrl
+        }
+        if alwaysLoadOriginal || preserveHTTP {
+            return sourceUrl
+        }
+        return coolapkThumbnailURL(for: sourceUrl)
+    }
+
     public var isGif: Bool { sourceUrl.lowercased().hasSuffix(".gif") }
 
     public static func from(json: JSON, contentId: String?, contentType: MediaContentType) -> [FeedMedia] {

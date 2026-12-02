@@ -525,11 +525,16 @@ private struct SwipeFeedCardItemView: View {
         let targetH = min(maxH, max(120, naturalH))
         let targetW = min(maxW, max(140, targetH * clampedRatio))
         let isLong = rawRatio < 0.44
-        let showLive = item.isLivePhoto || ImagePipeline.cachedLiveFlagSync(urlString: item.sourceUrl)
-        let showHDR = item.isHdr || ImagePipeline.cachedHDRFlagSync(urlString: item.sourceUrl)
+        let showLive = item.isLivePhoto
+            || ImagePipeline.cachedLiveFlagSync(urlString: item.sourceUrl)
+            || ImagePipeline.cachedLiveFlagSync(urlString: item.thumbnailUrl)
+        let showHDR = item.isHdr
+            || ImagePipeline.cachedHDRFlagSync(urlString: item.sourceUrl)
+            || ImagePipeline.cachedHDRFlagSync(urlString: item.thumbnailUrl)
+        let displayURL = item.resolvedThumbnailURL(alwaysLoadOriginal: appState.settings.alwaysLoadOriginalImages)
 
         ZStack(alignment: .topTrailing) {
-            RemoteImageView(url: item.sourceUrl, maxPixelSize: 960, contentMode: .fill) { size in
+            RemoteImageView(url: displayURL, maxPixelSize: 960, contentMode: .fill) { size in
                 guard size.width > 0, size.height > 0 else { return }
                 let ratio = size.width / size.height
                 if let existing = singleDetectedRatio, abs(existing - ratio) < 0.01 { return }
