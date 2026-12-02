@@ -3,8 +3,6 @@ import SwiftUI
 
 public struct HomeView: View {
     @Environment(AppState.self) private var appState
-    @Environment(\.zoomNamespace) private var zoomNamespace
-    @Namespace private var fallbackNamespace
     @State private var viewModel = HomeFeedViewModel()
     @State private var followViewModel = FollowViewModel()
     @State private var selectedDisplayTab: HomeDisplayTab?
@@ -13,7 +11,6 @@ public struct HomeView: View {
     @State private var didAttemptInitialTabResync = false
     @State private var showTabEditor = false
     @State private var fabState = HomeFabState()
-    @State private var navAvatarSeed = UUID().uuidString
     @State private var currentSafeAreaBottom: CGFloat = 0
     @State private var lastRootBottomInset: CGFloat = 0
     @State private var isHoldingTabInsetForReturn = false
@@ -144,18 +141,16 @@ public struct HomeView: View {
             .toolbar {
                 if let active = appState.accounts.activeAccount {
                     let avatarURL = appState.currentUserProfile?.avatar ?? active.avatar
-                    let avatarID = "home-nav-avatar-\(navAvatarSeed)"
                     ToolbarItem(placement: .topBarLeading) {
                         Button {
                             appState.push(.user(
                                 uid: active.uid,
                                 initialUsername: appState.currentUserProfile?.username ?? active.displayName,
                                 initialAvatar: avatarURL,
-                                transitionID: avatarID
+                                transitionID: nil
                             ))
                         } label: {
                             AvatarView(url: avatarURL, size: 28)
-                                .applyZoomSource(id: avatarID, in: zoomNamespace ?? fallbackNamespace, cornerRadius: 14)
                         }
                         .accessibilityLabel("个人主页")
                     }

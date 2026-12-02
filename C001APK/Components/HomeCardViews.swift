@@ -1261,8 +1261,10 @@ public struct BrowseRowView: View {
             }
             .padding(14)
             .c001CardStyle(cornerRadius: 20)
-            .padding(.horizontal, 12)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .applyZoomSource(id: "browse-\(transitionSeed)", in: zoomNamespace, cornerRadius: 20)
+            .padding(.horizontal, 12)
         }
         .buttonStyle(.plain)
     }
