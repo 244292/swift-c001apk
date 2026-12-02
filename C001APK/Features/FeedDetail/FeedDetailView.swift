@@ -1425,19 +1425,11 @@ private struct FeedDetailLifecycleObserver: UIViewControllerRepresentable {
     }
 
     final class ObserverViewController: UIViewController {
-        private struct WeakPan {
-            weak var gesture: UIPanGestureRecognizer?
-        }
-
         var onWillAppear: (@MainActor () -> Void)?
         var onAppearCancelled: (@MainActor () -> Void)?
         var onWillDisappear: (@MainActor () -> Void)?
         var onDisappearCancelled: (@MainActor () -> Void)?
         var onRemovedFromStack: (@MainActor () -> Void)?
-
-        private var attachedGestureIDs: Set<ObjectIdentifier> = []
-        private var attachedGestures: [WeakPan] = []
-        private var activeExitGestureID: ObjectIdentifier?
 
         override func viewDidLoad() {
             super.viewDidLoad()
@@ -1445,18 +1437,8 @@ private struct FeedDetailLifecycleObserver: UIViewControllerRepresentable {
             view.isUserInteractionEnabled = false
         }
 
-        override func didMove(toParent parent: UIViewController?) {
-            super.didMove(toParent: parent)
-            if parent != nil {
-                attachNavigationGesturesIfNeeded()
-            } else {
-                detachNavigationGestures()
-            }
-        }
-
         override func viewWillAppear(_ animated: Bool) {
             super.viewWillAppear(animated)
-            attachNavigationGesturesIfNeeded()
             if let coordinator = transitionCoordinator, coordinator.isInteractive {
                 // Interactive return back to FeedDetailView: do NOT toggle bottom accessory mid-drag
                 // (avoids multi-gesture true->false->true flicker and grey backdrop in expanded TabBar);
@@ -1474,20 +1456,22 @@ private struct FeedDetailLifecycleObserver: UIViewControllerRepresentable {
 
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
-            attachNavigationGesturesIfNeeded()
             onWillAppear?()
         }
 
         override func viewWillDisappear(_ animated: Bool) {
             super.viewWillDisappear(animated)
-            onWillDisappear?()
             if let coordinator = transitionCoordinator, coordinator.isInteractive {
+                // Interactive swipe-back: do NOT toggle bottom accessory mid-drag (avoids expanded TabBar
+                // container height collapse and color-block flicker mid-zoom); deactivate cleanly on release commit.
                 coordinator.notifyWhenInteractionChanges { [weak self] context in
-                    guard context.isCancelled else { return }
+                    guard !context.isCancelled else { return }
                     Task { @MainActor [weak self] in
-                        self?.onDisappearCancelled?()
+                        self?.onWillDisappear?()
                     }
                 }
+            } else {
+                onWillDisappear?()
             }
         }
 
@@ -1503,82 +1487,7 @@ private struct FeedDetailLifecycleObserver: UIViewControllerRepresentable {
                 removed = (host.parent == nil && view.window == nil)
             }
             if removed {
-                detachNavigationGestures()
                 onRemovedFromStack?()
-            }
-        }
-
-        private func attachNavigationGesturesIfNeeded() {
-            guard let host = parent, let nav = host.navigationController else { return }
-            var candidates: [UIPanGestureRecognizer] = []
-            if let pop = nav.interactivePopGestureRecognizer as? UIPanGestureRecognizer {
-                candidates.append(pop)
-            }
-            if let navGestures = nav.view.gestureRecognizers {
-                for gr in navGestures {
-                    if let pan = gr as? UIPanGestureRecognizer {
-                        candidates.append(pan)
-                    }
-                }
-            }
-            for pan in candidates {
-                let id = ObjectIdentifier(pan)
-                guard attachedGestureIDs.insert(id).inserted else { continue }
-                pan.addTarget(self, action: #selector(handleNavigationPan(_:)))
-                attachedGestures.append(WeakPan(gesture: pan))
-            }
-        }
-
-        private func detachNavigationGestures() {
-            for item in attachedGestures {
-                item.gesture?.removeTarget(self, action: #selector(handleNavigationPan(_:)))
-            }
-            attachedGestures.removeAll()
-            attachedGestureIDs.removeAll()
-            activeExitGestureID = nil
-        }
-
-        @objc private func handleNavigationPan(_ gesture: UIPanGestureRecognizer) {
-            guard let host = parent, let nav = host.navigationController else { return }
-            let stack = nav.viewControllers
-            let gestureID = ObjectIdentifier(gesture)
-            let translation = gesture.translation(in: nav.view)
-            let isClearRightwardReturn = translation.x > 12 && abs(translation.x) > abs(translation.y)
-
-            guard stack.last === host else {
-                if activeExitGestureID == gestureID {
-                    activeExitGestureID = nil
-                }
-                return
-            }
-
-            switch gesture.state {
-            case .began:
-                if activeExitGestureID == gestureID {
-                    activeExitGestureID = nil
-                }
-            case .changed:
-                if activeExitGestureID == nil && isClearRightwardReturn {
-                    activeExitGestureID = gestureID
-                    onWillDisappear?()
-                }
-            case .ended, .cancelled, .failed:
-                guard activeExitGestureID == gestureID else { return }
-                activeExitGestureID = nil
-                if let coordinator = nav.transitionCoordinator {
-                    coordinator.animate(alongsideTransition: nil) { [weak self] _ in
-                        Task { @MainActor [weak self] in
-                            guard let self, let host = self.parent, let nav = host.navigationController else { return }
-                            if nav.viewControllers.last === host && !host.isMovingFromParent {
-                                self.onDisappearCancelled?()
-                            }
-                        }
-                    }
-                } else if nav.viewControllers.last === host && !host.isMovingFromParent {
-                    onDisappearCancelled?()
-                }
-            default:
-                break
             }
         }
     }
