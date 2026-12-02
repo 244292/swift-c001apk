@@ -94,6 +94,11 @@ public struct LoginSubmissionResult: Sendable {
     public let messageStatus: String
 }
 
+public enum MessageImageResolution: Sendable {
+    case remoteURL(URL)
+    case directData(Data, sourceURL: URL)
+}
+
 private struct PersistedAPISession: Codable, Sendable {
     var identity: String
     var value: String
@@ -118,6 +123,7 @@ public actor CoolapkClient {
     public static let accountBase = "https://account.coolapk.com"
 
     private let session: URLSession
+    private let noRedirectSession: URLSession
     private var params: ProtocolParameters
     private var inFlightGETs: [String: Task<JSON, Error>] = [:]
     private var hasBootstrappedSession = false
@@ -155,6 +161,12 @@ public actor CoolapkClient {
         configuration.httpAdditionalHeaders = ["Accept-Encoding": "gzip, deflate"]
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         session = URLSession(configuration: configuration)
+        let noRedirectConfig = URLSessionConfiguration.ephemeral
+        noRedirectConfig.timeoutIntervalForRequest = 15
+        noRedirectConfig.timeoutIntervalForResource = 30
+        noRedirectConfig.httpAdditionalHeaders = ["Accept-Encoding": "gzip, deflate"]
+        noRedirectConfig.requestCachePolicy = .reloadIgnoringLocalCacheData
+        noRedirectSession = URLSession(configuration: noRedirectConfig, delegate: NoRedirectDelegate(), delegateQueue: nil)
         self.params = parameters.normalized()
 
         let defaults = UserDefaults.standard
@@ -798,15 +810,301 @@ public actor CoolapkClient {
     // MARK: - Message Image Redirect
 
     public func resolveMessageImageURL(id: String) async throws -> URL? {
-        for imageType in ["s", "n"] {
-            if let resolved = await resolveRedirectLocation(
-                path: "/v6/message/showImage",
-                query: ["id": id, "type": imageType]
-            ), let url = URL(string: resolved) {
-                return url
+        guard let resolved = try await resolveMessageImage(id: id) else { return nil }
+        switch resolved {
+        case let .remoteURL(url):
+            return url
+        case let .directData(_, sourceURL):
+            return sourceURL
+        }
+    }
+
+    public func resolveMessageImage(
+        id: String,
+        requestURLString: String? = nil,
+        clearProofOnCaptcha: Bool = true
+    ) async throws -> MessageImageResolution? {
+        let trimmedID = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        var candidates: [URL] = []
+
+        if let requestURLString {
+            let trimmedRaw = coolapkNormalizedURL(requestURLString.trimmingCharacters(in: .whitespacesAndNewlines))
+            if let explicit = URL(string: trimmedRaw),
+               let scheme = explicit.scheme?.lowercased(),
+               scheme == "http" || scheme == "https",
+               let host = explicit.host?.lowercased(),
+               host == "api.coolapk.com" || host == "api2.coolapk.com" {
+                candidates.append(explicit)
             }
         }
+
+        if !trimmedID.isEmpty {
+            for imageType in ["s", "n"] {
+                var components = URLComponents(string: Self.apiBase + "/v6/message/showImage")
+                components?.queryItems = [
+                    URLQueryItem(name: "id", value: trimmedID),
+                    URLQueryItem(name: "type", value: imageType)
+                ]
+                if let url = components?.url, !candidates.contains(url) {
+                    candidates.append(url)
+                }
+            }
+        }
+
+        guard !candidates.isEmpty else { return nil }
+
+        var lastNonFatalError: Error?
+        for candidateURL in candidates {
+            if let resolved = try await requestMessageImageCandidate(
+                url: candidateURL,
+                clearProofOnCaptcha: clearProofOnCaptcha,
+                lastError: &lastNonFatalError
+            ) {
+                return resolved
+            }
+        }
+
+        if let lastNonFatalError {
+            throw lastNonFatalError
+        }
         return nil
+    }
+
+    public func fetchProtectedImageData(from url: URL, clearProofOnCaptcha: Bool = true) async throws -> Data? {
+        let initialGeneration = sessionGeneration
+        let initialIdentity = currentIdentityHash()
+        var currentURL = url
+
+        for _ in 0..<4 {
+            try Task.checkCancellation()
+            guard initialGeneration == sessionGeneration, initialIdentity == currentIdentityHash() else {
+                throw APIError.sessionChanged
+            }
+
+            let normalizedString = coolapkNormalizedURL(currentURL.absoluteString)
+            guard let targetURL = URL(string: normalizedString) else { return nil }
+            let host = targetURL.host?.lowercased() ?? ""
+            let isCoolapkAPIHost = (host == "api.coolapk.com" || host == "api2.coolapk.com")
+            let isCoolapkDomain = isCoolapkAPIHost || host == "coolapk.com" || host.hasSuffix(".coolapk.com")
+
+            var request = URLRequest(url: targetURL)
+            request.httpMethod = "GET"
+            var usedProof: String?
+
+            if isCoolapkAPIHost {
+                let appToken = await currentAppToken()
+                applySignedClientHeaders(to: &request, appToken: appToken, includeAccept: false)
+                request.setValue("image/avif,image/webp,image/apng,image/*,application/json,*/*;q=0.8", forHTTPHeaderField: "Accept")
+                request.setValue("zh-CN,zh;q=0.9", forHTTPHeaderField: "Accept-Language")
+                usedProof = targetURL.scheme == "https" ? activeCaptchaProof(for: targetURL) : nil
+                let cookieHeader = buildCookieHeader(for: targetURL)
+                if !cookieHeader.isEmpty {
+                    request.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
+                }
+            } else {
+                request.setValue(
+                    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+                    forHTTPHeaderField: "User-Agent"
+                )
+                request.setValue("https://www.coolapk.com/", forHTTPHeaderField: "Referer")
+                request.setValue("image/avif,image/webp,image/apng,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
+                if isCoolapkDomain {
+                    let cookieHeader = buildCookieHeader(for: targetURL)
+                    if !cookieHeader.isEmpty {
+                        request.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
+                    }
+                }
+            }
+
+            let (data, response): (Data, URLResponse)
+            do {
+                (data, response) = try await noRedirectSession.data(for: request)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let error as URLError where error.code == .cancelled {
+                throw CancellationError()
+            } catch {
+                throw APIError.network(error.localizedDescription)
+            }
+
+            guard initialGeneration == sessionGeneration, initialIdentity == currentIdentityHash() else {
+                throw APIError.sessionChanged
+            }
+
+            guard let http = response as? HTTPURLResponse else { return nil }
+            if isCoolapkAPIHost {
+                captureCookies(
+                    from: http,
+                    target: &apiSessionCookies,
+                    persistAPISession: true,
+                    requestGeneration: initialGeneration,
+                    requestIdentity: initialIdentity
+                )
+            }
+
+            if http.statusCode == 567 {
+                throw APIError.blocked
+            }
+
+            if (300...399).contains(http.statusCode),
+               let location = http.value(forHTTPHeaderField: "Location"),
+               let nextURL = Self.resolvedRedirectURL(location: location, relativeTo: targetURL) {
+                if isCoolapkAPIHost {
+                    promoteAcceptedCaptchaProofIfNeeded(usedProof: usedProof, identityAtStart: initialIdentity)
+                }
+                currentURL = nextURL
+                continue
+            }
+
+            let contentType = http.value(forHTTPHeaderField: "Content-Type") ?? ""
+            if (200...299).contains(http.statusCode), Self.looksLikeImageData(data, contentType: contentType) {
+                if isCoolapkAPIHost {
+                    promoteAcceptedCaptchaProofIfNeeded(usedProof: usedProof, identityAtStart: initialIdentity)
+                }
+                return data
+            }
+
+            if isCoolapkAPIHost, let json = try? JSON(data: data) {
+                if let challenge = CaptchaChallenge.from(json: json) {
+                    if clearProofOnCaptcha, let usedProof, usedProof == memoryCaptchaProof {
+                        clearCaptchaState()
+                    }
+                    throw APIError.captchaRequired(challenge, message: json.message.string)
+                }
+                let text = json.message.string
+                if text.contains("登录") {
+                    throw APIError.unauthorized
+                }
+            }
+            return nil
+        }
+        return nil
+    }
+
+    private func requestMessageImageCandidate(
+        url: URL,
+        clearProofOnCaptcha: Bool,
+        lastError: inout Error?
+    ) async throws -> MessageImageResolution? {
+        let initialGeneration = sessionGeneration
+        let initialIdentity = currentIdentityHash()
+        var effectiveURL = url
+        if let fieldProof = consumePendingFieldProofIfValid(),
+           var comp = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            var items = comp.queryItems ?? []
+            items.removeAll { $0.name == fieldProof.field }
+            items.append(URLQueryItem(name: fieldProof.field, value: fieldProof.proof))
+            comp.queryItems = items
+            if let updatedURL = comp.url {
+                effectiveURL = updatedURL
+            }
+        }
+
+        var attempt = 0
+        while true {
+            try Task.checkCancellation()
+            guard initialGeneration == sessionGeneration, initialIdentity == currentIdentityHash() else {
+                throw APIError.sessionChanged
+            }
+
+            let appToken = await currentAppToken()
+            let usedProof = effectiveURL.scheme == "https" ? activeCaptchaProof(for: effectiveURL) : nil
+            var request = URLRequest(url: effectiveURL)
+            request.httpMethod = "GET"
+            applySignedClientHeaders(to: &request, appToken: appToken, includeAccept: false)
+            request.setValue("image/avif,image/webp,image/apng,image/*,application/json,*/*;q=0.8", forHTTPHeaderField: "Accept")
+            request.setValue("zh-CN,zh;q=0.9", forHTTPHeaderField: "Accept-Language")
+            let cookieHeader = buildCookieHeader(for: effectiveURL)
+            if !cookieHeader.isEmpty {
+                request.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
+            }
+
+            let (data, response): (Data, URLResponse)
+            do {
+                (data, response) = try await noRedirectSession.data(for: request)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let error as URLError where error.code == .cancelled {
+                throw CancellationError()
+            } catch {
+                lastError = APIError.network(error.localizedDescription)
+                return nil
+            }
+
+            guard initialGeneration == sessionGeneration, initialIdentity == currentIdentityHash() else {
+                throw APIError.sessionChanged
+            }
+
+            guard let http = response as? HTTPURLResponse else {
+                return nil
+            }
+
+            captureCookies(
+                from: http,
+                target: &apiSessionCookies,
+                persistAPISession: true,
+                requestGeneration: initialGeneration,
+                requestIdentity: initialIdentity
+            )
+
+            if http.statusCode == 567 {
+                throw APIError.blocked
+            }
+
+            if (300...399).contains(http.statusCode),
+               let location = http.value(forHTTPHeaderField: "Location"),
+               let resolvedURL = Self.resolvedRedirectURL(location: location, relativeTo: effectiveURL),
+               let normalized = URL(string: coolapkNormalizedURL(resolvedURL.absoluteString)) {
+                promoteAcceptedCaptchaProofIfNeeded(usedProof: usedProof, identityAtStart: initialIdentity)
+                return .remoteURL(normalized)
+            }
+
+            let contentType = http.value(forHTTPHeaderField: "Content-Type") ?? ""
+            if (200...299).contains(http.statusCode), Self.looksLikeImageData(data, contentType: contentType) {
+                promoteAcceptedCaptchaProofIfNeeded(usedProof: usedProof, identityAtStart: initialIdentity)
+                return .directData(data, sourceURL: effectiveURL)
+            }
+
+            if let json = try? JSON(data: data) {
+                if let challenge = CaptchaChallenge.from(json: json) {
+                    if clearProofOnCaptcha, let usedProof, usedProof == memoryCaptchaProof {
+                        clearCaptchaState()
+                    }
+                    throw APIError.captchaRequired(challenge, message: json.message.string)
+                }
+
+                let status = json.status.int
+                let text = json.message.string
+                if status == 1005 || text.contains("过期") {
+                    if attempt == 0 {
+                        attempt += 1
+                        continue
+                    }
+                    throw APIError.expired
+                }
+                if http.statusCode == 401 || text.contains("登录") {
+                    throw APIError.unauthorized
+                }
+
+                let direct = json.data.string.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let resolvedURL = Self.resolvedRedirectURL(location: direct, relativeTo: effectiveURL),
+                   let normalized = URL(string: coolapkNormalizedURL(resolvedURL.absoluteString)) {
+                    promoteAcceptedCaptchaProofIfNeeded(usedProof: usedProof, identityAtStart: initialIdentity)
+                    return .remoteURL(normalized)
+                }
+
+                if !text.isEmpty && status != 0 && status != 1 && status != 1000 {
+                    lastError = APIError.message(text)
+                    return nil
+                }
+            } else if http.statusCode == 401 {
+                throw APIError.unauthorized
+            } else if !(200...399).contains(http.statusCode) {
+                lastError = APIError.network("服务端返回异常（HTTP \(http.statusCode)）")
+            }
+
+            return nil
+        }
     }
 
     // MARK: - Aliyun OSS Direct Upload (Chat Images)
@@ -1039,6 +1337,8 @@ public actor CoolapkClient {
         query: [String: String],
         base: String = CoolapkClient.apiBase
     ) async -> String? {
+        let initialGeneration = sessionGeneration
+        let initialIdentity = currentIdentityHash()
         let fullString = path.hasPrefix("http") ? path : base + path
         var components = URLComponents(string: fullString)
         if !query.isEmpty {
@@ -1049,6 +1349,9 @@ public actor CoolapkClient {
             components?.queryItems = items
         }
         guard let url = components?.url else { return nil }
+        guard initialGeneration == sessionGeneration, initialIdentity == currentIdentityHash() else {
+            return nil
+        }
 
         let appToken = await currentAppToken()
         var request = URLRequest(url: url)
@@ -1059,27 +1362,83 @@ public actor CoolapkClient {
             request.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
         }
 
-        let noRedirectConfig = URLSessionConfiguration.ephemeral
-        noRedirectConfig.timeoutIntervalForRequest = 12
-        let noRedirectSession = URLSession(configuration: noRedirectConfig, delegate: NoRedirectDelegate(), delegateQueue: nil)
-        defer { noRedirectSession.invalidateAndCancel() }
-
         guard let (data, response) = try? await noRedirectSession.data(for: request),
+              initialGeneration == sessionGeneration,
+              initialIdentity == currentIdentityHash(),
               let http = response as? HTTPURLResponse else {
             return nil
         }
+        captureCookies(
+            from: http,
+            target: &apiSessionCookies,
+            persistAPISession: true,
+            requestGeneration: initialGeneration,
+            requestIdentity: initialIdentity
+        )
         if (300...399).contains(http.statusCode),
            let location = http.value(forHTTPHeaderField: "Location"),
-           location.hasPrefix("http://") || location.hasPrefix("https://") || location.hasPrefix("//") {
-            return coolapkNormalizedURL(location)
+           let resolvedURL = Self.resolvedRedirectURL(location: location, relativeTo: url) {
+            return coolapkNormalizedURL(resolvedURL.absoluteString)
         }
         if let json = try? JSON(data: data) {
-            let direct = json.data.string
-            if direct.hasPrefix("http://") || direct.hasPrefix("https://") || direct.hasPrefix("//") {
-                return coolapkNormalizedURL(direct)
+            let direct = json.data.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let resolvedURL = Self.resolvedRedirectURL(location: direct, relativeTo: url) {
+                return coolapkNormalizedURL(resolvedURL.absoluteString)
             }
         }
         return nil
+    }
+
+    private static func resolvedRedirectURL(location: String, relativeTo baseURL: URL) -> URL? {
+        let trimmed = location.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let candidateString: String
+        if trimmed.hasPrefix("//") {
+            candidateString = "\(baseURL.scheme ?? "https"):\(trimmed)"
+        } else {
+            candidateString = trimmed
+        }
+        let parsed = URL(string: candidateString, relativeTo: baseURL)?.absoluteURL
+            ?? candidateString
+                .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)
+                .flatMap { URL(string: $0, relativeTo: baseURL)?.absoluteURL }
+        guard let parsed,
+              let scheme = parsed.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = parsed.host,
+              !host.isEmpty else {
+            return nil
+        }
+        return parsed
+    }
+
+    private static func looksLikeImageData(_ data: Data, contentType: String) -> Bool {
+        guard !data.isEmpty else { return false }
+        let trimmedCT = contentType.lowercased()
+        if trimmedCT.contains("json") || trimmedCT.contains("html") || trimmedCT.contains("text/plain") {
+            return false
+        }
+        if trimmedCT.hasPrefix("image/") {
+            return true
+        }
+        let bytes = [UInt8](data.prefix(16))
+        if bytes.count >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF {
+            return true // JPEG
+        }
+        if bytes.count >= 4 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47 {
+            return true // PNG
+        }
+        if bytes.count >= 4 && bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x38 {
+            return true // GIF8
+        }
+        if bytes.count >= 12 && Array(bytes[0..<4]) == [0x52, 0x49, 0x46, 0x46]
+            && Array(bytes[8..<12]) == [0x57, 0x45, 0x42, 0x50] {
+            return true // RIFF....WEBP
+        }
+        if bytes.count >= 8 && Array(bytes[4..<8]) == [0x66, 0x74, 0x79, 0x70] {
+            return true // ISO BMFF (HEIF/AVIF)
+        }
+        return false
     }
 }
 

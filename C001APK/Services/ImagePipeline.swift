@@ -543,6 +543,28 @@ public actor ImagePipeline {
         }.value
     }
 
+    public func cacheDownloadedImageData(_ data: Data, for urlString: String, maxPixelSize: CGFloat? = nil) async {
+        guard !data.isEmpty, let normalized = normalizedURL(urlString) else { return }
+        let normalizedString = normalized.absoluteString
+        let diskFile = diskFileURL(for: normalizedString)
+        let dir = diskDirectory
+        let limit = maxDiskBytes
+        await Task.detached(priority: .utility) {
+            try? data.write(to: diskFile, options: .atomic)
+            Self.pruneDiskCache(in: dir, maxDiskBytes: limit)
+        }.value
+        let cacheKey = makeKey(url: normalizedString, maxPixelSize: maxPixelSize, preferHDR: false)
+        await Task.detached(priority: .utility) {
+            _ = Self.decodeOffActor(
+                data: data,
+                urlString: normalizedString,
+                cacheKey: cacheKey,
+                maxPixelSize: maxPixelSize,
+                preferHDR: false
+            )
+        }.value
+    }
+
     private nonisolated static func decodeOffActor(
         data: Data,
         urlString: String,

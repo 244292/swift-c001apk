@@ -7,6 +7,7 @@ public struct RemoteImageView: View {
     public var contentMode: ContentMode = .fill
     public var honorHDR: Bool = false
     public var onImageLoaded: ((CGSize) -> Void)? = nil
+    public var onImageFailed: (() -> Void)? = nil
 
     @State private var loaded: LoadedImageResult?
     @State private var loadedKey: String = ""
@@ -17,13 +18,15 @@ public struct RemoteImageView: View {
         maxPixelSize: CGFloat? = nil,
         contentMode: ContentMode = .fill,
         honorHDR: Bool = false,
-        onImageLoaded: ((CGSize) -> Void)? = nil
+        onImageLoaded: ((CGSize) -> Void)? = nil,
+        onImageFailed: (() -> Void)? = nil
     ) {
         self.url = coolapkNormalizedURL(url.trimmingCharacters(in: .whitespacesAndNewlines))
         self.maxPixelSize = maxPixelSize
         self.contentMode = contentMode
         self.honorHDR = honorHDR
         self.onImageLoaded = onImageLoaded
+        self.onImageFailed = onImageFailed
     }
 
     private func resolveActiveLoaded(taskKey: String, shouldHDR: Bool) -> LoadedImageResult? {
@@ -100,6 +103,7 @@ public struct RemoteImageView: View {
             } else if loaded == nil {
                 loadedKey = taskKey
                 didFail = true
+                onImageFailed?()
             }
         }
     }
