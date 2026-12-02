@@ -41,12 +41,56 @@ public final class MessagesViewModel {
     private var firstItemBySegment: [MessagesSegment: String] = [:]
     private var lastItemBySegment: [MessagesSegment: String] = [:]
     private var sessionMarker = -1
+    private var recentSegmentOrder: [MessagesSegment] = []
+    private let maxCachedSegments = 4
+    private let maxCachedItemsPerSegment = 240
+    private var activeTasks: [MessagesSegment: Task<Void, Never>] = [:]
+    private var fetchTokensBySegment: [MessagesSegment: UUID] = [:]
+    private var didRefreshBadgeThisVisit = false
 
     public init() {}
+
+    private func touchSegment(_ targetSegment: MessagesSegment) {
+        recentSegmentOrder.removeAll { $0 == targetSegment }
+        recentSegmentOrder.append(targetSegment)
+        while recentSegmentOrder.count > maxCachedSegments {
+            let evicted = recentSegmentOrder.removeFirst()
+            guard evicted != targetSegment else { continue }
+            evictSegment(evicted)
+        }
+    }
+
+    private func evictSegment(_ seg: MessagesSegment) {
+        activeTasks[seg]?.cancel()
+        activeTasks.removeValue(forKey: seg)
+        loadingSegments.remove(seg)
+        loadingMoreSegments.remove(seg)
+        loadedSegments.remove(seg)
+        if seg == .chat {
+            threads.removeAll(keepingCapacity: false)
+        } else {
+            notificationsBySegment.removeValue(forKey: seg)
+        }
+        pageBySegment.removeValue(forKey: seg)
+        firstItemBySegment.removeValue(forKey: seg)
+        lastItemBySegment.removeValue(forKey: seg)
+        hasMoreBySegment.removeValue(forKey: seg)
+        errorBySegment.removeValue(forKey: seg)
+    }
+
+    public func handleMemoryWarning() {
+        for seg in MessagesSegment.allCases where seg != segment {
+            evictSegment(seg)
+        }
+        recentSegmentOrder = [segment]
+    }
 
     public func syncSessionIfNeeded(appState: AppState) {
         if sessionMarker != appState.sessionVersion {
             sessionMarker = appState.sessionVersion
+            activeTasks.values.forEach { $0.cancel() }
+            activeTasks.removeAll()
+            fetchTokensBySegment.removeAll()
             threads = []
             notificationsBySegment.removeAll()
             loadingSegments.removeAll()
@@ -57,15 +101,15 @@ public final class MessagesViewModel {
             pageBySegment.removeAll()
             firstItemBySegment.removeAll()
             lastItemBySegment.removeAll()
+            recentSegmentOrder.removeAll()
+            didRefreshBadgeThisVisit = false
         }
     }
 
     public func unreadCount(for targetSegment: MessagesSegment, appState: AppState) -> Int {
+        _ = appState.readStateRevision
         switch targetSegment {
         case .all:
-            if loadedSegments.contains(.all), let items = notificationsBySegment[.all] {
-                return items.filter { !appState.isNotificationRead($0) }.count
-            }
             return appState.badge.notification + appState.badge.commentMe
         case .chat:
             if loadedSegments.contains(.chat) {
@@ -73,24 +117,12 @@ public final class MessagesViewModel {
             }
             return appState.badge.message
         case .atComment:
-            if loadedSegments.contains(.atComment), let items = notificationsBySegment[.atComment] {
-                return items.filter { !appState.isNotificationRead($0) }.count
-            }
             return appState.badge.atCommentMe
         case .atMe:
-            if loadedSegments.contains(.atMe), let items = notificationsBySegment[.atMe] {
-                return items.filter { !appState.isNotificationRead($0) }.count
-            }
             return appState.badge.atMe
         case .likes:
-            if loadedSegments.contains(.likes), let items = notificationsBySegment[.likes] {
-                return items.filter { !appState.isNotificationRead($0) }.count
-            }
             return appState.badge.feedLike
         case .follow:
-            if loadedSegments.contains(.follow), let items = notificationsBySegment[.follow] {
-                return items.filter { !appState.isNotificationRead($0) }.count
-            }
             return appState.badge.contactsFollow
         }
     }
@@ -123,27 +155,56 @@ public final class MessagesViewModel {
 
     public func loadInitial(segment targetSegment: MessagesSegment, appState: AppState, force: Bool = false) async {
         syncSessionIfNeeded(appState: appState)
+        touchSegment(targetSegment)
         guard appState.accounts.isLoggedIn else {
             threads = []
             notificationsBySegment.removeAll()
             return
         }
         if !force {
-            if targetSegment == .chat, !threads.isEmpty { return }
-            if targetSegment != .chat, let existing = notificationsBySegment[targetSegment], !existing.isEmpty { return }
+            if targetSegment == .chat, loadedSegments.contains(.chat) { return }
+            if targetSegment != .chat, loadedSegments.contains(targetSegment), notificationsBySegment[targetSegment] != nil { return }
         }
+        activeTasks[targetSegment]?.cancel()
+        let token = UUID()
+        fetchTokensBySegment[targetSegment] = token
         pageBySegment[targetSegment] = 1
         firstItemBySegment[targetSegment] = nil
         lastItemBySegment[targetSegment] = nil
         hasMoreBySegment[targetSegment] = true
         errorBySegment[targetSegment] = nil
         loadingSegments.insert(targetSegment)
-        defer {
-            loadingSegments.remove(targetSegment)
+
+        let shouldSyncBadge = force || !didRefreshBadgeThisVisit
+        let task = Task { @MainActor in
+            await fetch(
+                segment: targetSegment,
+                page: 1,
+                append: false,
+                appState: appState,
+                syncBadgeConcurrently: shouldSyncBadge
+            )
+        }
+        activeTasks[targetSegment] = task
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            Task { @MainActor in
+                task.cancel()
+            }
+        }
+        guard fetchTokensBySegment[targetSegment] == token else { return }
+        activeTasks.removeValue(forKey: targetSegment)
+        loadingSegments.remove(targetSegment)
+        guard !Task.isCancelled, !task.isCancelled else { return }
+        if errorBySegment[targetSegment] == nil {
+            if shouldSyncBadge {
+                didRefreshBadgeThisVisit = true
+            }
+            loadedSegments.insert(targetSegment)
+        } else if notificationsBySegment[targetSegment] != nil || (targetSegment == .chat && !threads.isEmpty) {
             loadedSegments.insert(targetSegment)
         }
-        await fetch(segment: targetSegment, page: 1, append: false, appState: appState)
-        await appState.refreshBadgeOnly()
     }
 
     public func loadMore(segment targetSegment: MessagesSegment, appState: AppState) async {
@@ -169,8 +230,19 @@ public final class MessagesViewModel {
         }
     }
 
-    private func fetch(segment targetSegment: MessagesSegment, page: Int, append: Bool, appState: AppState) async {
+    private func fetch(
+        segment targetSegment: MessagesSegment,
+        page: Int,
+        append: Bool,
+        appState: AppState,
+        syncBadgeConcurrently: Bool = false
+    ) async {
         let expectedSession = appState.sessionVersion
+        async let badgeSync: Void = {
+            if syncBadgeConcurrently {
+                await appState.refreshBadgeOnly()
+            }
+        }()
         do {
             if targetSegment == .chat {
                 let items = try await API.messageThreads(
@@ -178,7 +250,8 @@ public final class MessagesViewModel {
                     firstItem: append ? firstItemBySegment[targetSegment] : nil,
                     lastItem: append ? lastItemBySegment[targetSegment] : nil
                 )
-                guard expectedSession == appState.sessionVersion else { return }
+                _ = await badgeSync
+                guard expectedSession == appState.sessionVersion, !Task.isCancelled else { return }
                 if !append, let firstID = items.first?.id, !firstID.isEmpty {
                     firstItemBySegment[targetSegment] = firstID
                 }
@@ -189,14 +262,18 @@ public final class MessagesViewModel {
                     var seen = Set(threads.map(\.id))
                     let unique = items.filter { seen.insert($0.id).inserted }
                     withAnimation(.smooth(duration: 0.24)) {
-                        threads.append(contentsOf: unique)
+                        let combined = threads + unique
+                        threads = combined.count > maxCachedItemsPerSegment
+                            ? Array(combined.prefix(maxCachedItemsPerSegment))
+                            : combined
                     }
-                    hasMoreBySegment[targetSegment] = !unique.isEmpty
+                    hasMoreBySegment[targetSegment] = !unique.isEmpty && threads.count < maxCachedItemsPerSegment
                 } else {
                     withAnimation(.smooth(duration: 0.24)) {
                         threads = items
                     }
                     hasMoreBySegment[targetSegment] = !items.isEmpty
+                    preheatThreadMedia(items, from: -1)
                 }
                 pageBySegment[targetSegment] = page
             } else {
@@ -205,7 +282,8 @@ public final class MessagesViewModel {
                     page: page,
                     lastItem: append ? lastItemBySegment[targetSegment] : nil
                 )
-                guard expectedSession == appState.sessionVersion else { return }
+                _ = await badgeSync
+                guard expectedSession == appState.sessionVersion, !Task.isCancelled else { return }
                 if !append, let firstID = items.first?.rawEntityID, !firstID.isEmpty {
                     firstItemBySegment[targetSegment] = firstID
                 }
@@ -217,30 +295,67 @@ public final class MessagesViewModel {
                         appState.cacheFeedDetail(initialFeed, verified: false)
                     }
                 }
+                appState.reconcileFetchedNotifications(
+                    items,
+                    endpointType: targetSegment.notificationEndpointType,
+                    append: append
+                )
                 if append {
                     let current = notificationsBySegment[targetSegment] ?? []
                     var seen = Set(current.map(\.id))
                     let unique = items.filter { seen.insert($0.id).inserted }
+                    let combined = current + unique
+                    let capped = combined.count > maxCachedItemsPerSegment
+                        ? Array(combined.prefix(maxCachedItemsPerSegment))
+                        : combined
                     withAnimation(.smooth(duration: 0.24)) {
-                        notificationsBySegment[targetSegment] = current + unique
+                        notificationsBySegment[targetSegment] = capped
                     }
-                    hasMoreBySegment[targetSegment] = !unique.isEmpty
+                    hasMoreBySegment[targetSegment] = !unique.isEmpty && capped.count < maxCachedItemsPerSegment
                 } else {
                     withAnimation(.smooth(duration: 0.24)) {
                         notificationsBySegment[targetSegment] = items
                     }
                     hasMoreBySegment[targetSegment] = !items.isEmpty
+                    preheatNotificationMedia(items, from: -1)
                 }
                 pageBySegment[targetSegment] = page
             }
         } catch {
-            guard expectedSession == appState.sessionVersion else { return }
+            _ = await badgeSync
+            guard expectedSession == appState.sessionVersion, !Task.isCancelled else { return }
             let retried = await appState.handleAPIError(error)
             if retried && !append {
-                await fetch(segment: targetSegment, page: page, append: false, appState: appState)
+                await fetch(segment: targetSegment, page: page, append: false, appState: appState, syncBadgeConcurrently: false)
                 return
             }
             if !append { errorBySegment[targetSegment] = error.localizedDescription }
+        }
+    }
+
+    public func preheatNotificationMedia(_ items: [NotificationItem], from index: Int) {
+        let start = max(0, index + 1)
+        let upper = min(items.count, start + 8)
+        guard start < upper else { return }
+        var urls: [String] = []
+        for item in items[start..<upper] {
+            if !item.avatar.isEmpty { urls.append(item.avatar) }
+            if !item.extraPic.isEmpty { urls.append(item.extraPic) }
+        }
+        guard !urls.isEmpty else { return }
+        Task(priority: .background) {
+            await ImagePipeline.shared.preheat(urls: urls, maxPixelSize: 240)
+        }
+    }
+
+    public func preheatThreadMedia(_ threads: [MessageThread], from index: Int) {
+        let start = max(0, index + 1)
+        let upper = min(threads.count, start + 8)
+        guard start < upper else { return }
+        let urls = threads[start..<upper].map(\.avatar).filter { !$0.isEmpty }
+        guard !urls.isEmpty else { return }
+        Task(priority: .background) {
+            await ImagePipeline.shared.preheat(urls: urls, maxPixelSize: 240)
         }
     }
 }

@@ -68,10 +68,14 @@ public final class AppState {
     /// Persistent & session read/unread state tracking for notifications and private message threads.
     public private(set) var readStateRevision: Int = 0
     @ObservationIgnored private var readNotificationIDs: Set<String> = []
+    @ObservationIgnored private var readNotificationOrder: [String] = []
     @ObservationIgnored private var unreadOverrideNotificationIDs: Set<String> = []
+    @ObservationIgnored private var unreadOverrideBucketByID: [String: String] = [:]
+    @ObservationIgnored private var inferredUnreadByBucket: [String: [String]] = [:]
     @ObservationIgnored private var readThreadTimestamps: [String: TimeInterval] = [:]
     @ObservationIgnored private var unreadOverrideThreadIDs: Set<String> = []
-    @ObservationIgnored private var clearedEndpointBadges: Set<String> = []
+    @ObservationIgnored private var lastServerBadge = NotificationBadge()
+    @ObservationIgnored private var locallyReadByBucket: [String: Int] = [:]
 
     public var toastMessage: String?
     private var toastTask: Task<Void, Never>?
@@ -133,11 +137,24 @@ public final class AppState {
     @ObservationIgnored private var lastCheckedPasteboardChangeCount: Int = -1
     @ObservationIgnored private var lastHandledClipboardLinkKey: String = UserDefaults.standard.string(forKey: "c001apk.lastHandledClipboardLinkKey.v1") ?? ""
 
-    private static let readNotificationsDefaultsKey = "c001apk.readNotifications.v1"
-    private static let unreadNotificationsDefaultsKey = "c001apk.unreadNotifications.v1"
-    private static let readThreadsDefaultsKey = "c001apk.readThreads.v1"
-    private static let unreadThreadsDefaultsKey = "c001apk.unreadThreads.v1"
+    private static let readNotificationsDefaultsPrefix = "c001apk.readNotifications.v2"
+    private static let unreadNotificationsDefaultsPrefix = "c001apk.unreadNotifications.v2"
+    private static let unreadBucketsDefaultsPrefix = "c001apk.unreadBuckets.v2"
+    private static let inferredUnreadDefaultsPrefix = "c001apk.inferredUnread.v2"
+    private static let readThreadsDefaultsPrefix = "c001apk.readThreads.v2"
+    private static let unreadThreadsDefaultsPrefix = "c001apk.unreadThreads.v2"
+    private static let lastServerBadgeDefaultsPrefix = "c001apk.lastServerBadge.v2"
+    private static let locallyReadDefaultsPrefix = "c001apk.locallyRead.v2"
     private static let lastClipboardKeyDefaultsKey = "c001apk.lastHandledClipboardLinkKey.v1"
+
+    private static let maxPersistedReadIDs = 500
+    private static let maxPersistedUnreadOverrideIDs = 200
+    private static let allNotificationBucketKeys = [
+        "notification", "commentMe", "atCommentMe", "atMe", "feedLike", "contactsFollow"
+    ]
+    private static let allBadgeBucketKeys = [
+        "notification", "commentMe", "atCommentMe", "atMe", "feedLike", "contactsFollow", "message"
+    ]
 
     public init() {
         self.showOnboarding = !settings.onboardingCompleted
@@ -391,28 +408,252 @@ public final class AppState {
 
     // MARK: - Message & Notification Read / Unread State
 
+    private func currentReadStorageUID() -> String {
+        let uid = accounts.activeAccount?.uid.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return uid.isEmpty ? "guest" : uid
+    }
+
+    private func scopedKey(_ prefix: String, uid: String) -> String {
+        "\(prefix).\(uid)"
+    }
+
+    private func resetInMemoryReadState() {
+        readNotificationIDs.removeAll()
+        readNotificationOrder.removeAll()
+        unreadOverrideNotificationIDs.removeAll()
+        unreadOverrideBucketByID.removeAll()
+        inferredUnreadByBucket.removeAll()
+        readThreadTimestamps.removeAll()
+        unreadOverrideThreadIDs.removeAll()
+        lastServerBadge = NotificationBadge()
+        locallyReadByBucket.removeAll()
+    }
+
     private func loadPersistedReadState() {
+        resetInMemoryReadState()
         let defaults = UserDefaults.standard
-        if let arr = defaults.stringArray(forKey: Self.readNotificationsDefaultsKey) {
-            readNotificationIDs = Set(arr)
+        let uid = currentReadStorageUID()
+
+        if let arr = defaults.stringArray(forKey: scopedKey(Self.readNotificationsDefaultsPrefix, uid: uid)) {
+            let trimmed = Array(arr.suffix(Self.maxPersistedReadIDs))
+            readNotificationOrder = trimmed
+            readNotificationIDs = Set(trimmed)
         }
-        if let arr = defaults.stringArray(forKey: Self.unreadNotificationsDefaultsKey) {
-            unreadOverrideNotificationIDs = Set(arr)
+        if let arr = defaults.stringArray(forKey: scopedKey(Self.unreadNotificationsDefaultsPrefix, uid: uid)) {
+            unreadOverrideNotificationIDs = Set(arr.suffix(Self.maxPersistedUnreadOverrideIDs))
         }
-        if let dict = defaults.dictionary(forKey: Self.readThreadsDefaultsKey) as? [String: TimeInterval] {
+        if let dict = defaults.dictionary(forKey: scopedKey(Self.unreadBucketsDefaultsPrefix, uid: uid)) as? [String: String] {
+            unreadOverrideBucketByID = dict.filter { unreadOverrideNotificationIDs.contains($0.key) }
+        }
+        if let dict = defaults.dictionary(forKey: scopedKey(Self.inferredUnreadDefaultsPrefix, uid: uid)) as? [String: [String]] {
+            var filtered: [String: [String]] = [:]
+            for (bucket, ids) in dict {
+                let clean = ids.filter { !readNotificationIDs.contains($0) }
+                if !clean.isEmpty {
+                    filtered[bucket] = Array(clean.prefix(200))
+                }
+            }
+            inferredUnreadByBucket = filtered
+        }
+        if let dict = defaults.dictionary(forKey: scopedKey(Self.readThreadsDefaultsPrefix, uid: uid)) as? [String: TimeInterval] {
             readThreadTimestamps = dict
         }
-        if let arr = defaults.stringArray(forKey: Self.unreadThreadsDefaultsKey) {
-            unreadOverrideThreadIDs = Set(arr)
+        if let arr = defaults.stringArray(forKey: scopedKey(Self.unreadThreadsDefaultsPrefix, uid: uid)) {
+            unreadOverrideThreadIDs = Set(arr.suffix(Self.maxPersistedUnreadOverrideIDs))
         }
+        if let serverDict = defaults.dictionary(forKey: scopedKey(Self.lastServerBadgeDefaultsPrefix, uid: uid)) as? [String: Int] {
+            var restored = NotificationBadge()
+            for bucket in Self.allBadgeBucketKeys {
+                if let count = serverDict[bucket], count > 0 {
+                    setCount(count, in: &restored, bucket: bucket)
+                }
+            }
+            lastServerBadge = restored
+        }
+        if let localDict = defaults.dictionary(forKey: scopedKey(Self.locallyReadDefaultsPrefix, uid: uid)) as? [String: Int] {
+            locallyReadByBucket = localDict.filter { $0.value > 0 }
+        }
+        recomputeEffectiveBadge()
     }
 
     private func persistReadState() {
         let defaults = UserDefaults.standard
-        defaults.set(Array(readNotificationIDs.suffix(800)), forKey: Self.readNotificationsDefaultsKey)
-        defaults.set(Array(unreadOverrideNotificationIDs.suffix(400)), forKey: Self.unreadNotificationsDefaultsKey)
-        defaults.set(readThreadTimestamps, forKey: Self.readThreadsDefaultsKey)
-        defaults.set(Array(unreadOverrideThreadIDs.suffix(400)), forKey: Self.unreadThreadsDefaultsKey)
+        let uid = currentReadStorageUID()
+
+        if readNotificationOrder.count > Self.maxPersistedReadIDs {
+            readNotificationOrder = Array(readNotificationOrder.suffix(Self.maxPersistedReadIDs))
+            readNotificationIDs = Set(readNotificationOrder)
+        }
+        defaults.set(readNotificationOrder, forKey: scopedKey(Self.readNotificationsDefaultsPrefix, uid: uid))
+
+        let trimmedOverrides = Array(unreadOverrideNotificationIDs.prefix(Self.maxPersistedUnreadOverrideIDs))
+        if trimmedOverrides.count != unreadOverrideNotificationIDs.count {
+            unreadOverrideNotificationIDs = Set(trimmedOverrides)
+            unreadOverrideBucketByID = unreadOverrideBucketByID.filter { unreadOverrideNotificationIDs.contains($0.key) }
+        }
+        defaults.set(trimmedOverrides, forKey: scopedKey(Self.unreadNotificationsDefaultsPrefix, uid: uid))
+        defaults.set(unreadOverrideBucketByID, forKey: scopedKey(Self.unreadBucketsDefaultsPrefix, uid: uid))
+        defaults.set(inferredUnreadByBucket, forKey: scopedKey(Self.inferredUnreadDefaultsPrefix, uid: uid))
+        defaults.set(readThreadTimestamps, forKey: scopedKey(Self.readThreadsDefaultsPrefix, uid: uid))
+        defaults.set(Array(unreadOverrideThreadIDs.prefix(Self.maxPersistedUnreadOverrideIDs)), forKey: scopedKey(Self.unreadThreadsDefaultsPrefix, uid: uid))
+
+        var serverDict: [String: Int] = [:]
+        for bucket in Self.allBadgeBucketKeys {
+            let val = rawCount(in: lastServerBadge, bucket: bucket)
+            if val > 0 { serverDict[bucket] = val }
+        }
+        defaults.set(serverDict, forKey: scopedKey(Self.lastServerBadgeDefaultsPrefix, uid: uid))
+        defaults.set(locallyReadByBucket.filter { $0.value > 0 }, forKey: scopedKey(Self.locallyReadDefaultsPrefix, uid: uid))
+    }
+
+    private func recordReadNotificationID(_ id: String) {
+        guard !id.isEmpty else { return }
+        if readNotificationIDs.insert(id).inserted {
+            readNotificationOrder.append(id)
+            if readNotificationOrder.count > Self.maxPersistedReadIDs {
+                let overflow = readNotificationOrder.count - Self.maxPersistedReadIDs
+                for removed in readNotificationOrder.prefix(overflow) {
+                    readNotificationIDs.remove(removed)
+                }
+                readNotificationOrder.removeFirst(overflow)
+            }
+        }
+    }
+
+    private func rawCount(in target: NotificationBadge, bucket: String) -> Int {
+        switch bucket {
+        case "notification": return max(0, target.notification)
+        case "commentMe": return max(0, target.commentMe)
+        case "atCommentMe": return max(0, target.atCommentMe)
+        case "atMe": return max(0, target.atMe)
+        case "feedLike": return max(0, target.feedLike)
+        case "contactsFollow": return max(0, target.contactsFollow)
+        case "message": return max(0, target.message)
+        default: return 0
+        }
+    }
+
+    private func setCount(_ value: Int, in target: inout NotificationBadge, bucket: String) {
+        let clamped = max(0, value)
+        switch bucket {
+        case "notification": target.notification = clamped
+        case "commentMe": target.commentMe = clamped
+        case "atCommentMe": target.atCommentMe = clamped
+        case "atMe": target.atMe = clamped
+        case "feedLike": target.feedLike = clamped
+        case "contactsFollow": target.contactsFollow = clamped
+        case "message": target.message = clamped
+        default: break
+        }
+    }
+
+    private func effectiveServerUnreadCount(for bucket: String) -> Int {
+        let server = rawCount(in: lastServerBadge, bucket: bucket)
+        let local = min(server, max(0, locallyReadByBucket[bucket] ?? 0))
+        return max(0, server - local)
+    }
+
+    private func manualExtraUnreadCount(for bucket: String) -> Int {
+        unreadOverrideBucketByID.reduce(0) { count, entry in
+            (entry.value == bucket && unreadOverrideNotificationIDs.contains(entry.key)) ? count + 1 : count
+        }
+    }
+
+    private func recomputeEffectiveBadge() {
+        var next = NotificationBadge()
+        for bucket in Self.allNotificationBucketKeys {
+            let count = effectiveServerUnreadCount(for: bucket) + manualExtraUnreadCount(for: bucket)
+            setCount(count, in: &next, bucket: bucket)
+        }
+        var msgCount = effectiveServerUnreadCount(for: "message")
+        if !unreadOverrideThreadIDs.isEmpty {
+            msgCount = max(msgCount, unreadOverrideThreadIDs.count)
+        }
+        next.message = msgCount
+        badge = next
+    }
+
+    private func applyServerBadge(_ incoming: NotificationBadge) {
+        for bucket in Self.allBadgeBucketKeys {
+            let previousServer = rawCount(in: lastServerBadge, bucket: bucket)
+            let currentServer = rawCount(in: incoming, bucket: bucket)
+            let prevLocal = max(0, locallyReadByBucket[bucket] ?? 0)
+            let serverDecrease = max(0, previousServer - currentServer)
+            let nextLocal = min(currentServer, max(0, prevLocal - serverDecrease))
+            if nextLocal > 0 {
+                locallyReadByBucket[bucket] = nextLocal
+            } else {
+                locallyReadByBucket.removeValue(forKey: bucket)
+            }
+            if currentServer == 0 {
+                inferredUnreadByBucket.removeValue(forKey: bucket)
+            }
+        }
+        lastServerBadge = incoming
+        recomputeEffectiveBadge()
+        readStateRevision &+= 1
+        persistReadState()
+    }
+
+    private func removeFromAllInferred(_ itemID: String) {
+        for bucket in Array(inferredUnreadByBucket.keys) {
+            if var list = inferredUnreadByBucket[bucket], let idx = list.firstIndex(of: itemID) {
+                list.remove(at: idx)
+                if list.isEmpty {
+                    inferredUnreadByBucket.removeValue(forKey: bucket)
+                } else {
+                    inferredUnreadByBucket[bucket] = list
+                }
+            }
+        }
+    }
+
+    private func bucketKey(forEndpointType endpointType: String) -> String? {
+        switch endpointType {
+        case "": return "message"
+        case "atCommentMeList", "atCommentMe": return "atCommentMe"
+        case "atMeList", "atMe": return "atMe"
+        case "feedLikeList", "feedLike": return "feedLike"
+        case "contactsFollowList", "contactsFollow": return "contactsFollow"
+        case "notification": return "notification"
+        case "commentMeList", "commentMe": return "commentMe"
+        default: return nil
+        }
+    }
+
+    private func resolvedTargetBucket(for item: NotificationItem, segmentEndpoint: String, preferPositive: Bool = true) -> String {
+        if let direct = bucketKey(forEndpointType: segmentEndpoint), !direct.isEmpty, segmentEndpoint != "list" {
+            return direct
+        }
+        let itemBucket = item.badgeCategoryKey
+        if ["atCommentMe", "atMe", "feedLike", "contactsFollow"].contains(itemBucket) {
+            if !preferPositive
+                || effectiveServerUnreadCount(for: itemBucket) > 0
+                || (inferredUnreadByBucket[itemBucket]?.contains(item.id) == true) {
+                return itemBucket
+            }
+        }
+        if itemBucket == "notification" {
+            if !preferPositive
+                || effectiveServerUnreadCount(for: "notification") > 0
+                || (inferredUnreadByBucket["notification"]?.contains(item.id) == true) {
+                return "notification"
+            }
+            if effectiveServerUnreadCount(for: "commentMe") > 0 {
+                return "commentMe"
+            }
+            return "notification"
+        }
+        if !preferPositive
+            || effectiveServerUnreadCount(for: "commentMe") > 0
+            || (inferredUnreadByBucket["commentMe"]?.contains(item.id) == true) {
+            return "commentMe"
+        }
+        if effectiveServerUnreadCount(for: "notification") > 0
+            || (inferredUnreadByBucket["notification"]?.contains(item.id) == true) {
+            return "notification"
+        }
+        return itemBucket.isEmpty ? "commentMe" : itemBucket
     }
 
     public func isNotificationRead(_ item: NotificationItem) -> Bool {
@@ -423,25 +664,191 @@ public final class AppState {
         if readNotificationIDs.contains(item.id) {
             return true
         }
-        return item.isRead
+        if inferredUnreadByBucket.values.contains(where: { $0.contains(item.id) }) {
+            return false
+        }
+        return true
+    }
+
+    public func reconcileFetchedNotifications(_ items: [NotificationItem], endpointType: String, append: Bool = false) {
+        guard !endpointType.isEmpty else { return }
+
+        if endpointType == "list" {
+            let generalTarget = effectiveServerUnreadCount(for: "notification") + effectiveServerUnreadCount(for: "commentMe")
+            if !append {
+                if generalTarget == 0 {
+                    inferredUnreadByBucket.removeValue(forKey: "notification")
+                    inferredUnreadByBucket.removeValue(forKey: "commentMe")
+                } else {
+                    let generalItems = items.filter { $0.badgeCategoryKey == "notification" || $0.badgeCategoryKey == "commentMe" }
+                    let existingIDs = Set((inferredUnreadByBucket["notification"] ?? []) + (inferredUnreadByBucket["commentMe"] ?? []))
+                    let selected = selectUnreadIDs(
+                        from: generalItems,
+                        targetCount: generalTarget,
+                        existingIDs: existingIDs,
+                        appendTo: []
+                    )
+                    var nIDs: [String] = []
+                    var cIDs: [String] = []
+                    let itemMap = Dictionary(uniqueKeysWithValues: generalItems.map { ($0.id, $0) })
+                    for id in selected {
+                        if itemMap[id]?.badgeCategoryKey == "notification" {
+                            nIDs.append(id)
+                        } else {
+                            cIDs.append(id)
+                        }
+                    }
+                    inferredUnreadByBucket["notification"] = nIDs.isEmpty ? nil : nIDs
+                    inferredUnreadByBucket["commentMe"] = cIDs.isEmpty ? nil : cIDs
+                }
+            } else if generalTarget > 0 {
+                let generalItems = items.filter { $0.badgeCategoryKey == "notification" || $0.badgeCategoryKey == "commentMe" }
+                let existingOrdered = (inferredUnreadByBucket["notification"] ?? []) + (inferredUnreadByBucket["commentMe"] ?? [])
+                if existingOrdered.count < generalTarget {
+                    let nextIDs = selectUnreadIDs(
+                        from: generalItems,
+                        targetCount: generalTarget,
+                        existingIDs: Set(existingOrdered),
+                        appendTo: existingOrdered
+                    )
+                    let itemMap = Dictionary(uniqueKeysWithValues: generalItems.map { ($0.id, $0) })
+                    var nIDs = inferredUnreadByBucket["notification"] ?? []
+                    var cIDs = inferredUnreadByBucket["commentMe"] ?? []
+                    for id in nextIDs where !existingOrdered.contains(id) {
+                        if itemMap[id]?.badgeCategoryKey == "notification" {
+                            nIDs.append(id)
+                        } else {
+                            cIDs.append(id)
+                        }
+                    }
+                    inferredUnreadByBucket["notification"] = nIDs.isEmpty ? nil : nIDs
+                    inferredUnreadByBucket["commentMe"] = cIDs.isEmpty ? nil : cIDs
+                }
+            }
+
+            for subBucket in ["atCommentMe", "atMe", "feedLike", "contactsFollow"] {
+                let subTarget = effectiveServerUnreadCount(for: subBucket)
+                if subTarget == 0 {
+                    inferredUnreadByBucket.removeValue(forKey: subBucket)
+                } else if !append && (inferredUnreadByBucket[subBucket]?.isEmpty ?? true) {
+                    let subItems = items.filter { $0.badgeCategoryKey == subBucket }
+                    if !subItems.isEmpty {
+                        let selected = selectUnreadIDs(
+                            from: subItems,
+                            targetCount: subTarget,
+                            existingIDs: [],
+                            appendTo: []
+                        )
+                        if !selected.isEmpty {
+                            inferredUnreadByBucket[subBucket] = selected
+                        }
+                    }
+                }
+            }
+        } else if let bucket = bucketKey(forEndpointType: endpointType) {
+            let target = effectiveServerUnreadCount(for: bucket)
+            if !append {
+                if target == 0 {
+                    inferredUnreadByBucket.removeValue(forKey: bucket)
+                } else {
+                    let existingIDs = Set(inferredUnreadByBucket[bucket] ?? [])
+                    let selected = selectUnreadIDs(
+                        from: items,
+                        targetCount: target,
+                        existingIDs: existingIDs,
+                        appendTo: []
+                    )
+                    inferredUnreadByBucket[bucket] = selected.isEmpty ? nil : selected
+                }
+            } else if target > 0 {
+                let existingOrdered = inferredUnreadByBucket[bucket] ?? []
+                if existingOrdered.count < target {
+                    let selected = selectUnreadIDs(
+                        from: items,
+                        targetCount: target,
+                        existingIDs: Set(existingOrdered),
+                        appendTo: existingOrdered
+                    )
+                    inferredUnreadByBucket[bucket] = selected.isEmpty ? nil : selected
+                }
+            }
+        }
+
+        recomputeEffectiveBadge()
+        readStateRevision &+= 1
+        persistReadState()
+    }
+
+    private func selectUnreadIDs(
+        from items: [NotificationItem],
+        targetCount: Int,
+        existingIDs: Set<String>,
+        appendTo baseIDs: [String]
+    ) -> [String] {
+        guard targetCount > 0 else { return [] }
+        var result = baseIDs
+        var chosen = Set(baseIDs)
+        let eligible = items.filter { !readNotificationIDs.contains($0.id) && !unreadOverrideNotificationIDs.contains($0.id) }
+
+        for item in eligible where chosen.count < targetCount && existingIDs.contains(item.id) {
+            if chosen.insert(item.id).inserted {
+                result.append(item.id)
+            }
+        }
+        for item in eligible where chosen.count < targetCount && item.hasExplicitUnreadFlag {
+            if chosen.insert(item.id).inserted {
+                result.append(item.id)
+            }
+        }
+        for item in eligible where chosen.count < targetCount {
+            if chosen.insert(item.id).inserted {
+                result.append(item.id)
+            }
+        }
+        return result
     }
 
     public func setNotificationRead(_ item: NotificationItem, isRead: Bool, endpointType: String = "") {
         if isRead {
             let wasUnread = !isNotificationRead(item)
-            unreadOverrideNotificationIDs.remove(item.id)
-            readNotificationIDs.insert(item.id)
-            if wasUnread {
-                decrementBadge(forEndpointType: endpointType, by: 1)
+            let wasManualOverride = unreadOverrideNotificationIDs.remove(item.id) != nil
+            unreadOverrideBucketByID.removeValue(forKey: item.id)
+            removeFromAllInferred(item.id)
+            recordReadNotificationID(item.id)
+            if wasUnread && !wasManualOverride {
+                let bucket = resolvedTargetBucket(for: item, segmentEndpoint: endpointType, preferPositive: true)
+                let serverCount = rawCount(in: lastServerBadge, bucket: bucket)
+                let currentLocal = max(0, locallyReadByBucket[bucket] ?? 0)
+                if currentLocal < serverCount {
+                    locallyReadByBucket[bucket] = currentLocal + 1
+                }
             }
         } else {
             let wasRead = isNotificationRead(item)
             readNotificationIDs.remove(item.id)
-            unreadOverrideNotificationIDs.insert(item.id)
+            readNotificationOrder.removeAll { $0 == item.id }
             if wasRead {
-                incrementBadge(forEndpointType: endpointType, by: 1)
+                let bucket = resolvedTargetBucket(for: item, segmentEndpoint: endpointType, preferPositive: false)
+                let currentLocal = max(0, locallyReadByBucket[bucket] ?? 0)
+                if currentLocal > 0 {
+                    // Reclaim one locally-read credit so server - local restores +1 cleanly.
+                    if currentLocal == 1 {
+                        locallyReadByBucket.removeValue(forKey: bucket)
+                    } else {
+                        locallyReadByBucket[bucket] = currentLocal - 1
+                    }
+                    var list = inferredUnreadByBucket[bucket] ?? []
+                    if !list.contains(item.id) {
+                        list.insert(item.id, at: 0)
+                        inferredUnreadByBucket[bucket] = list
+                    }
+                } else {
+                    unreadOverrideNotificationIDs.insert(item.id)
+                    unreadOverrideBucketByID[item.id] = bucket
+                }
             }
         }
+        recomputeEffectiveBadge()
         readStateRevision &+= 1
         persistReadState()
     }
@@ -470,12 +877,15 @@ public final class AppState {
         let keys = [thread.id, thread.ukey, thread.uid].filter { !$0.isEmpty }
         if isRead {
             let stamp = max(Date().timeIntervalSince1970, (thread.dateline?.timeIntervalSince1970 ?? 0) + 1)
+            let hadManualOverride = keys.contains(where: { unreadOverrideThreadIDs.contains($0) })
             for key in keys {
                 unreadOverrideThreadIDs.remove(key)
                 readThreadTimestamps[key] = stamp
             }
-            if prevUnread > 0 {
-                badge.message = max(0, badge.message - prevUnread)
+            if prevUnread > 0 && !hadManualOverride {
+                let serverMsg = lastServerBadge.message
+                let currentLocal = max(0, locallyReadByBucket["message"] ?? 0)
+                locallyReadByBucket["message"] = min(serverMsg, currentLocal + prevUnread)
             }
             Task { await API.markMessageThreadRead(ukey: thread.ukey) }
         } else {
@@ -483,10 +893,8 @@ public final class AppState {
                 readThreadTimestamps.removeValue(forKey: key)
                 unreadOverrideThreadIDs.insert(key)
             }
-            if prevUnread == 0 {
-                badge.message += 1
-            }
         }
+        recomputeEffectiveBadge()
         readStateRevision &+= 1
         persistReadState()
     }
@@ -495,10 +903,19 @@ public final class AppState {
         let keys = [ukey, uid].filter { !$0.isEmpty }
         guard !keys.isEmpty else { return }
         let stamp = Date().timeIntervalSince1970 + 1
+        let hadOverride = keys.contains(where: { unreadOverrideThreadIDs.contains($0) })
         for key in keys {
             unreadOverrideThreadIDs.remove(key)
             readThreadTimestamps[key] = stamp
         }
+        if !hadOverride && (badge.message > 0) {
+            let serverMsg = lastServerBadge.message
+            let currentLocal = max(0, locallyReadByBucket["message"] ?? 0)
+            if currentLocal < serverMsg {
+                locallyReadByBucket["message"] = currentLocal + 1
+            }
+        }
+        recomputeEffectiveBadge()
         readStateRevision &+= 1
         persistReadState()
         Task { await API.markMessageThreadRead(ukey: ukey) }
@@ -520,17 +937,30 @@ public final class AppState {
                     Task { await API.markMessageThreadRead(ukey: thread.ukey) }
                 }
             }
-            badge.message = 0
-            clearedEndpointBadges.insert("chat")
+            unreadOverrideThreadIDs.removeAll()
+            locallyReadByBucket["message"] = lastServerBadge.message
         } else {
+            let targetBuckets: [String] = endpointType == "list"
+                ? ["notification", "commentMe"]
+                : (bucketKey(forEndpointType: endpointType).map { [$0] } ?? [])
             for item in notifications {
                 unreadOverrideNotificationIDs.remove(item.id)
-                readNotificationIDs.insert(item.id)
+                unreadOverrideBucketByID.removeValue(forKey: item.id)
+                removeFromAllInferred(item.id)
+                recordReadNotificationID(item.id)
             }
-            badge.clear(forEndpointType: endpointType)
-            clearedEndpointBadges.insert(endpointType)
+            for bucket in targetBuckets {
+                inferredUnreadByBucket.removeValue(forKey: bucket)
+                locallyReadByBucket[bucket] = rawCount(in: lastServerBadge, bucket: bucket)
+                let matchingOverrides = unreadOverrideBucketByID.filter { $0.value == bucket }.map(\.key)
+                for oid in matchingOverrides {
+                    unreadOverrideNotificationIDs.remove(oid)
+                    unreadOverrideBucketByID.removeValue(forKey: oid)
+                }
+            }
             Task { await API.clearNotificationCount(type: endpointType) }
         }
+        recomputeEffectiveBadge()
         readStateRevision &+= 1
         persistReadState()
     }
@@ -553,12 +983,17 @@ public final class AppState {
         for (_, items) in notificationsBySegment {
             for item in items {
                 unreadOverrideNotificationIDs.remove(item.id)
-                readNotificationIDs.insert(item.id)
+                unreadOverrideBucketByID.removeValue(forKey: item.id)
+                recordReadNotificationID(item.id)
             }
         }
         unreadOverrideNotificationIDs.removeAll()
-        badge.clearAll()
-        clearedEndpointBadges = ["chat", "atCommentMeList", "atMeList", "feedLikeList", "contactsFollowList", "list"]
+        unreadOverrideBucketByID.removeAll()
+        inferredUnreadByBucket.removeAll()
+        for bucket in Self.allBadgeBucketKeys {
+            locallyReadByBucket[bucket] = rawCount(in: lastServerBadge, bucket: bucket)
+        }
+        recomputeEffectiveBadge()
         readStateRevision &+= 1
         persistReadState()
         Task {
@@ -572,55 +1007,6 @@ public final class AppState {
             return true
         }
         return badge.total > 0
-    }
-
-    private func decrementBadge(forEndpointType endpointType: String, by amount: Int) {
-        switch endpointType {
-        case "": badge.message = max(0, badge.message - amount)
-        case "atCommentMeList", "atCommentMe": badge.atCommentMe = max(0, badge.atCommentMe - amount)
-        case "atMeList", "atMe": badge.atMe = max(0, badge.atMe - amount)
-        case "feedLikeList", "feedLike": badge.feedLike = max(0, badge.feedLike - amount)
-        case "contactsFollowList", "contactsFollow": badge.contactsFollow = max(0, badge.contactsFollow - amount)
-        case "list", "notification":
-            if badge.notification > 0 {
-                badge.notification = max(0, badge.notification - amount)
-            } else {
-                badge.commentMe = max(0, badge.commentMe - amount)
-            }
-        case "commentMeList", "commentMe": badge.commentMe = max(0, badge.commentMe - amount)
-        default: break
-        }
-    }
-
-    private func incrementBadge(forEndpointType endpointType: String, by amount: Int) {
-        switch endpointType {
-        case "": badge.message += amount
-        case "atCommentMeList", "atCommentMe": badge.atCommentMe += amount
-        case "atMeList", "atMe": badge.atMe += amount
-        case "feedLikeList", "feedLike": badge.feedLike += amount
-        case "contactsFollowList", "contactsFollow": badge.contactsFollow += amount
-        case "list", "notification": badge.notification += amount
-        case "commentMeList", "commentMe": badge.commentMe += amount
-        default: badge.notification += amount
-        }
-    }
-
-    private func applyLocalBadgeOverrides(to incoming: NotificationBadge) -> NotificationBadge {
-        var adjusted = incoming
-        for cleared in clearedEndpointBadges {
-            if cleared == "chat" {
-                adjusted.message = 0
-            } else {
-                adjusted.clear(forEndpointType: cleared)
-            }
-        }
-        if !unreadOverrideThreadIDs.isEmpty {
-            adjusted.message = max(adjusted.message, unreadOverrideThreadIDs.count)
-        }
-        if !unreadOverrideNotificationIDs.isEmpty && adjusted.total == 0 {
-            adjusted.notification = unreadOverrideNotificationIDs.count
-        }
-        return adjusted
     }
 
     public func registerModalPush(id: UUID, handler: @escaping (AppRoute) -> Void) {
@@ -674,7 +1060,7 @@ public final class AppState {
                 accounts.updateProfile(profile)
             }
             if let newBadge = try? await badgeTask {
-                badge = applyLocalBadgeOverrides(to: newBadge)
+                applyServerBadge(newBadge)
             }
         } catch APIError.expired, APIError.unauthorized {
             await accounts.expireCurrent()
@@ -693,7 +1079,7 @@ public final class AppState {
             return
         }
         if let updated = try? await API.badge() {
-            badge = applyLocalBadgeOverrides(to: updated)
+            applyServerBadge(updated)
         }
     }
 
@@ -708,7 +1094,7 @@ public final class AppState {
         cachedApps.removeAll()
         cachedCollections.removeAll()
         cachedDyhs.removeAll()
-        clearedEndpointBadges.removeAll()
+        loadPersistedReadState()
         homeNavigationPath.removeAll()
         partitionNavigationPath.removeAll()
         followNavigationPath.removeAll()

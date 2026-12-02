@@ -18,6 +18,8 @@ public struct NotificationItem: Identifiable, Hashable, Sendable {
     public var dateline: Date?
     public var datelineText: String
     public var isRead: Bool
+    public var hasExplicitUnreadFlag: Bool
+    public var badgeCategoryKey: String
     public var extraTitle: String
     public var extraPic: String
     public var action: String
@@ -107,7 +109,25 @@ public struct NotificationItem: Identifiable, Hashable, Sendable {
 
         dateline = json.dateline.date ?? json.likeTime.date ?? json.lastupdate.date
         datelineText = json.dateline_text.string
-        isRead = json.is_read.exists ? json.is_read.int > 0 : (json.isnew.exists ? json.isnew.int == 0 : false)
+        let explicitUnreadCount: Int? = {
+            if json.unread_count.exists { return max(0, json.unread_count.int) }
+            if json.unreadCount.exists { return max(0, json.unreadCount.int) }
+            return nil
+        }()
+        let explicitIsNew: Int? = {
+            if json.isnew.exists { return json.isnew.int }
+            if json.isNew.exists { return json.isNew.int }
+            return nil
+        }()
+        let explicitlyUnread: Bool = {
+            if json.is_read.exists && json.is_read.int > 0 { return false }
+            if let count = explicitUnreadCount, count > 0 { return true }
+            if let isNew = explicitIsNew { return isNew > 0 }
+            return false
+        }()
+        hasExplicitUnreadFlag = explicitlyUnread
+        isRead = !explicitlyUnread
+        badgeCategoryKey = Self.badgeCategoryKey(json: json, type: type, kind: kind, sourceEndpoint: sourceEndpoint)
         extraTitle = Self.firstNonEmpty([
             json.extra_title.string,
             json.feedInfo.message_title.string,
@@ -252,6 +272,43 @@ public struct NotificationItem: Identifiable, Hashable, Sendable {
         if json.messageUserInfo.exists || json.ukey.exists { return .message }
         if json.fromUserAvatar.exists || json.note.exists { return .system }
         return .comment
+    }
+
+    private static func badgeCategoryKey(json: JSON, type: String, kind: Kind, sourceEndpoint: String = "") -> String {
+        switch sourceEndpoint.lowercased() {
+        case "feedlikelist", "feedlike", "likelist":
+            return "feedLike"
+        case "contactsfollowlist", "contactsfollow", "followlist":
+            return "contactsFollow"
+        case "atmelist", "atme", "atlist":
+            return "atMe"
+        case "atcommentmelist", "atcommentme":
+            return "atCommentMe"
+        default:
+            break
+        }
+        switch type.lowercased() {
+        case "atcommentme", "at_comment_me":
+            return "atCommentMe"
+        case "atme", "at_me":
+            return "atMe"
+        case "feedlike", "like", "feed_like":
+            return "feedLike"
+        case "contacts_follow", "follow", "user_follow", "contacts":
+            return "contactsFollow"
+        case "notify_xms", "notification":
+            return "notification"
+        case "feed_reply", "reply", "commentme", "feed_comment":
+            return "commentMe"
+        default:
+            break
+        }
+        switch kind {
+        case .like: return "feedLike"
+        case .follow: return "contactsFollow"
+        case .system: return "notification"
+        case .comment, .message: return "commentMe"
+        }
     }
 
     private static func action(json: JSON, type: String, kind: Kind, sourceEndpoint: String = "", extraTitle: String) -> String {

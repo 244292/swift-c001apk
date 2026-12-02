@@ -1,5 +1,6 @@
 import CoolapkKit
 import SwiftUI
+import UIKit
 
 public struct MessagesView: View {
     @Environment(AppState.self) private var appState
@@ -84,6 +85,9 @@ public struct MessagesView: View {
         }
         .task(id: "\(appState.sessionVersion)|\(viewModel.segment.rawValue)") {
             await viewModel.loadInitial(segment: viewModel.segment, appState: appState)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            viewModel.handleMemoryWarning()
         }
     }
 
@@ -252,7 +256,8 @@ public struct MessagesView: View {
                                 }
                                 .transition(.opacity)
                                 .onAppear {
-                                    if index >= viewModel.threads.count - 4 {
+                                    viewModel.preheatThreadMedia(viewModel.threads, from: index)
+                                    if index >= max(0, viewModel.threads.count - 6) {
                                         Task { await viewModel.loadMore(segment: .chat, appState: appState) }
                                     }
                                 }
@@ -299,7 +304,6 @@ public struct MessagesView: View {
                                 } label: {
                                     HStack(alignment: .top, spacing: 12) {
                                         Button {
-                                            appState.setNotificationRead(item, isRead: true, endpointType: seg.notificationEndpointType)
                                             if !item.uid.isEmpty {
                                                 appState.push(.user(
                                                     uid: item.uid,
@@ -387,7 +391,6 @@ public struct MessagesView: View {
 
                                     if !item.uid.isEmpty {
                                         Button {
-                                            appState.setNotificationRead(item, isRead: true, endpointType: seg.notificationEndpointType)
                                             appState.push(.user(
                                                 uid: item.uid,
                                                 initialUsername: item.username,
@@ -412,7 +415,8 @@ public struct MessagesView: View {
                                 }
                                 .transition(.opacity)
                                 .onAppear {
-                                    if index >= notifications.count - 4 {
+                                    viewModel.preheatNotificationMedia(notifications, from: index)
+                                    if index >= max(0, notifications.count - 6) {
                                         Task { await viewModel.loadMore(segment: seg, appState: appState) }
                                     }
                                 }
