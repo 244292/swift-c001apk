@@ -798,32 +798,15 @@ public actor CoolapkClient {
     // MARK: - Message Image Redirect
 
     public func resolveMessageImageURL(id: String) async throws -> URL? {
-        let appToken = await currentAppToken()
-        var components = URLComponents(string: Self.apiBase + "/v6/message/showImage")
-        components?.queryItems = [
-            URLQueryItem(name: "id", value: id),
-            URLQueryItem(name: "type", value: "s")
-        ]
-        guard let url = components?.url else { return nil }
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        applySignedClientHeaders(to: &request, appToken: appToken, includeAccept: false)
-        let cookie = buildCookieHeader(for: url)
-        if !cookie.isEmpty { request.setValue(cookie, forHTTPHeaderField: "Cookie") }
-
-        let delegate = NoRedirectDelegate()
-        let noRedirectSession = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
-        defer { noRedirectSession.invalidateAndCancel() }
-        let (_, response) = try await noRedirectSession.data(for: request)
-        guard let http = response as? HTTPURLResponse,
-              http.statusCode == 302,
-              let location = http.value(forHTTPHeaderField: "Location"),
-              let resolved = URL(string: location),
-              let scheme = resolved.scheme?.lowercased(),
-              scheme == "https" || scheme == "http" else {
-            return nil
+        for imageType in ["s", "n"] {
+            if let resolved = await resolveRedirectLocation(
+                path: "/v6/message/showImage",
+                query: ["id": id, "type": imageType]
+            ), let url = URL(string: resolved) {
+                return url
+            }
         }
-        return resolved
+        return nil
     }
 
     // MARK: - Aliyun OSS Direct Upload (Chat Images)
@@ -1087,12 +1070,12 @@ public actor CoolapkClient {
         }
         if (300...399).contains(http.statusCode),
            let location = http.value(forHTTPHeaderField: "Location"),
-           location.hasPrefix("http://") || location.hasPrefix("https://") {
+           location.hasPrefix("http://") || location.hasPrefix("https://") || location.hasPrefix("//") {
             return coolapkNormalizedURL(location)
         }
         if let json = try? JSON(data: data) {
             let direct = json.data.string
-            if direct.hasPrefix("http://") || direct.hasPrefix("https://") {
+            if direct.hasPrefix("http://") || direct.hasPrefix("https://") || direct.hasPrefix("//") {
                 return coolapkNormalizedURL(direct)
             }
         }

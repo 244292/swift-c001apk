@@ -11,6 +11,8 @@ public final class ChatThreadViewModel {
 
     public private(set) var messages: [ChatMessage] = []
     public private(set) var resolvedImages: [String: URL] = [:]
+    public private(set) var failedImageIDs: Set<String> = []
+    public private(set) var localPreviewImages: [String: Data] = [:]
     public private(set) var isLoading = false
     public private(set) var isLoadingMore = false
     public private(set) var hasMore = false
@@ -21,6 +23,31 @@ public final class ChatThreadViewModel {
     public init(ukey: String, peerUID: String) {
         self.ukey = ukey
         self.peerUID = peerUID
+    }
+
+    public func isHTTPURLString(_ raw: String) -> Bool {
+        let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return lower.hasPrefix("http://") || lower.hasPrefix("https://")
+    }
+
+    public func resolvedImageURL(for message: ChatMessage) -> String {
+        if isHTTPURLString(message.messagePic) {
+            return message.messagePic
+        }
+        if let resolved = resolvedImages[message.id]?.absoluteString,
+           isHTTPURLString(resolved) {
+            return resolved
+        }
+        return ""
+    }
+
+    public func needsRemoteImageResolution(for message: ChatMessage) -> Bool {
+        guard !message.id.hasPrefix("local-"),
+              resolvedImageURL(for: message).isEmpty else {
+            return false
+        }
+        return !message.messagePic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || message.message.contains("[图片]")
     }
 
     public func loadInitial(appState: AppState) async {
@@ -41,21 +68,18 @@ public final class ChatThreadViewModel {
     private func fetch(page: Int, append: Bool, appState: AppState) async {
         do {
             let fetched = try await API.chatMessages(ukey: ukey, peerUID: peerUID, page: page)
-            let chronological = fetched
-                .reversed()
-                .filter { !$0.isLongTimeFlag && $0.hasVisibleMessageContent }
+            let filtered = fetched.filter { !$0.isLongTimeFlag && $0.hasVisibleMessageContent }
             if append {
                 var seen = Set(messages.map(\.id))
-                let unique = chronological.filter { seen.insert($0.id).inserted }
-                withAnimation(.smooth(duration: 0.22)) {
-                    messages.insert(contentsOf: unique, at: 0)
-                }
-                hasMore = !unique.isEmpty && chronological.count >= 15
+                let unique = filtered.filter { seen.insert($0.id).inserted }
+                messages = Self.sortedChronological(unique + messages)
+                hasMore = !unique.isEmpty && filtered.count >= 15
             } else {
-                withAnimation(.smooth(duration: 0.22)) {
-                    messages = Array(chronological)
-                }
-                hasMore = chronological.count >= 15
+                let localPending = messages.filter { $0.id.hasPrefix("local-") }
+                let existingIDs = Set(filtered.map(\.id))
+                let trailingLocal = localPending.filter { !existingIDs.contains($0.id) }
+                messages = Self.sortedChronological(filtered + trailingLocal)
+                hasMore = filtered.count >= 15
             }
             currentPage = page
         } catch {
@@ -66,15 +90,40 @@ public final class ChatThreadViewModel {
         }
     }
 
-    public func resolveImageIfNeeded(for message: ChatMessage) async {
-        guard message.messagePic.isEmpty,
-              resolvedImages[message.id] == nil,
+    private static func sortedChronological(_ items: [ChatMessage]) -> [ChatMessage] {
+        var remote: [ChatMessage] = []
+        var local: [ChatMessage] = []
+        for item in items {
+            if item.id.hasPrefix("local-") {
+                local.append(item)
+            } else {
+                remote.append(item)
+            }
+        }
+        remote.sort { lhs, rhs in
+            let lTime = lhs.dateline?.timeIntervalSince1970 ?? 0
+            let rTime = rhs.dateline?.timeIntervalSince1970 ?? 0
+            if lTime != rTime {
+                return lTime < rTime
+            }
+            if let lNum = Int64(lhs.id), let rNum = Int64(rhs.id), lNum != rNum {
+                return lNum < rNum
+            }
+            return lhs.id < rhs.id
+        }
+        return remote + local
+    }
+
+    public func resolveImageIfNeeded(for message: ChatMessage, force: Bool = false) async {
+        guard needsRemoteImageResolution(for: message),
+              force || !failedImageIDs.contains(message.id),
               resolvingIDs.insert(message.id).inserted else { return }
         defer { resolvingIDs.remove(message.id) }
+        failedImageIDs.remove(message.id)
         if let resolved = try? await CoolapkClient.shared.resolveMessageImageURL(id: message.id) {
-            withAnimation(.smooth(duration: 0.2)) {
-                resolvedImages[message.id] = resolved
-            }
+            resolvedImages[message.id] = resolved
+        } else {
+            failedImageIDs.insert(message.id)
         }
     }
 
@@ -117,6 +166,7 @@ public final class ChatThreadViewModel {
             message: "[图片]",
             deliveryState: .sending
         )
+        localPreviewImages[localID] = data
         withAnimation(.snappy(duration: 0.22)) {
             messages.append(local)
         }
@@ -139,6 +189,7 @@ public final class ChatThreadViewModel {
 
     public func deleteMessage(_ message: ChatMessage, appState: AppState) async {
         if message.id.hasPrefix("local-") {
+            localPreviewImages.removeValue(forKey: message.id)
             withAnimation(.snappy(duration: 0.2)) {
                 messages.removeAll { $0.id == message.id }
             }
@@ -146,6 +197,9 @@ public final class ChatThreadViewModel {
         }
         do {
             try await API.deleteChatMessage(ukey: ukey, id: message.id)
+            localPreviewImages.removeValue(forKey: message.id)
+            resolvedImages.removeValue(forKey: message.id)
+            failedImageIDs.remove(message.id)
             withAnimation(.snappy(duration: 0.2)) {
                 messages.removeAll { $0.id == message.id }
             }
@@ -156,10 +210,20 @@ public final class ChatThreadViewModel {
     }
 
     private func replaceLocal(localID: String, with remote: ChatMessage?) {
+        let previewData = localPreviewImages.removeValue(forKey: localID)
         guard let idx = messages.firstIndex(where: { $0.id == localID }) else { return }
         if let remote {
+            if let previewData {
+                localPreviewImages[remote.id] = previewData
+            }
             messages[idx] = remote
+            if needsRemoteImageResolution(for: remote) {
+                Task { await resolveImageIfNeeded(for: remote) }
+            }
         } else {
+            if let previewData {
+                localPreviewImages[localID] = previewData
+            }
             messages[idx].deliveryState = .sent
         }
     }
@@ -184,10 +248,14 @@ public struct ChatThreadView: View {
     @State private var draftText = ""
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var lastObservedTailID: String?
+    @State private var isNearBottom = true
+    @State private var isLoadingOlderKeepAnchor = false
+    @State private var loadedImageSizes: [String: CGSize] = [:]
     @State private var showEmojiPanel = false
     @State private var isEmojiMounted = false
     @State private var isKeyboardVisible = false
     @State private var emojiUnmountTask: Task<Void, Never>?
+    @State private var scrollSettleTask: Task<Void, Never>?
     @FocusState private var isComposerFocused: Bool
 
     private let bottomAnchorID = "chat-bottom-anchor"
@@ -219,13 +287,34 @@ public struct ChatThreadView: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     if !items.isEmpty && viewModel.hasMore {
-                        Button("加载更早消息") {
-                            Task { await viewModel.loadOlder(appState: appState) }
+                        Button {
+                            let anchorID = items.first?.id
+                            isLoadingOlderKeepAnchor = true
+                            Task {
+                                await viewModel.loadOlder(appState: appState)
+                                if let anchorID {
+                                    await Task.yield()
+                                    var tx = Transaction(animation: nil)
+                                    tx.disablesAnimations = true
+                                    withTransaction(tx) {
+                                        proxy.scrollTo(anchorID, anchor: .top)
+                                    }
+                                }
+                                isLoadingOlderKeepAnchor = false
+                            }
+                        } label: {
+                            if viewModel.isLoadingMore {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Text("加载更早消息")
+                            }
                         }
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(.top, 8)
                         .padding(.bottom, 6)
+                        .disabled(viewModel.isLoadingMore)
                     }
 
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, msg in
@@ -247,15 +336,23 @@ public struct ChatThreadView: View {
                     }
 
                     Color.clear
-                        .frame(height: 1)
+                        .frame(height: 8)
                         .id(bottomAnchorID)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, minHeight: 200, alignment: .bottom)
+                .frame(maxWidth: .infinity, alignment: .top)
             }
-            .defaultScrollAnchor(.bottom)
+            .defaultScrollAnchor(.top, for: .alignment)
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .scrollDismissesKeyboard(.interactively)
+            .onScrollGeometryChange(for: Bool.self) { geo in
+                let maxOffsetY = max(-geo.contentInsets.top, geo.contentSize.height + geo.contentInsets.bottom - geo.containerSize.height)
+                return (maxOffsetY - geo.contentOffset.y) <= 120
+            } action: { _, nearBottom in
+                isNearBottom = nearBottom
+            }
             .contentShape(Rectangle())
             .onTapGesture {
                 if isComposerFocused || showEmojiPanel || isKeyboardVisible {
@@ -263,20 +360,40 @@ public struct ChatThreadView: View {
                 }
             }
             .onChange(of: items.last?.id) { _, lastID in
-                guard let lastID, lastID != lastObservedTailID else { return }
-                let shouldAnimate = (lastObservedTailID != nil)
+                guard let lastID, !isLoadingOlderKeepAnchor else { return }
+                let isInitialArrival = (lastObservedTailID == nil)
+                guard lastID != lastObservedTailID else { return }
                 lastObservedTailID = lastID
-                if shouldAnimate {
-                    withAnimation(.snappy(duration: 0.24)) {
-                        proxy.scrollTo(bottomAnchorID, anchor: .bottom)
-                    }
+                if isInitialArrival {
+                    scheduleInitialBottomAlignment(proxy: proxy)
                 } else {
-                    proxy.scrollTo(bottomAnchorID, anchor: .bottom)
+                    let activeUID = appState.accounts.activeUID ?? ""
+                    let isTailMine = items.last.map { !$0.fromUID.isEmpty && $0.fromUID == activeUID } ?? false
+                    if isTailMine || isNearBottom {
+                        withAnimation(.snappy(duration: 0.24)) {
+                            proxy.scrollTo(bottomAnchorID, anchor: .bottom)
+                        }
+                    }
                 }
             }
             .onChange(of: isComposerFocused) { _, focused in
-                if focused, showEmojiPanel {
-                    collapseEmojiPanel(duration: 0.24)
+                if focused {
+                    if showEmojiPanel {
+                        collapseEmojiPanel(duration: 0.24)
+                    }
+                    if isNearBottom {
+                        scheduleAnimatedBottomScroll(proxy: proxy)
+                    }
+                }
+            }
+            .onChange(of: showEmojiPanel) { _, visible in
+                if visible && isNearBottom {
+                    scheduleAnimatedBottomScroll(proxy: proxy)
+                }
+            }
+            .onChange(of: isKeyboardVisible) { _, visible in
+                if visible && isNearBottom {
+                    scheduleAnimatedBottomScroll(proxy: proxy)
                 }
             }
             .safeAreaBar(edge: .bottom, spacing: 0) {
@@ -292,6 +409,8 @@ public struct ChatThreadView: View {
         .onDisappear {
             emojiUnmountTask?.cancel()
             emojiUnmountTask = nil
+            scrollSettleTask?.cancel()
+            scrollSettleTask = nil
         }
         .c001PageBackground()
         .navigationTitle(peerName.isEmpty ? "私信" : peerName)
@@ -371,7 +490,8 @@ public struct ChatThreadView: View {
             : (appState.currentUserProfile?.avatar ?? appState.accounts.activeAccount?.avatar ?? "")
         let myName = appState.currentUserProfile?.username ?? appState.accounts.activeAccount?.displayName ?? ""
         let effectivePeerAvatar = !msg.fromAvatar.isEmpty ? msg.fromAvatar : resolvedPeerAvatar
-        let picURL = msg.messagePic.isEmpty ? (viewModel.resolvedImages[msg.id]?.absoluteString ?? "") : msg.messagePic
+        let picURL = viewModel.resolvedImageURL(for: msg)
+        let showsImageSlot = !picURL.isEmpty || viewModel.localPreviewImages[msg.id] != nil || viewModel.needsRemoteImageResolution(for: msg)
         let hasText = !msg.message.isEmpty && msg.message != "[图片]"
         let bubbleShape = IMessageBubbleShape(isMine: isMine, showTail: isLastInCluster)
         let incomingFill: Color = colorScheme == .dark
@@ -402,27 +522,8 @@ public struct ChatThreadView: View {
             }
 
             VStack(alignment: isMine ? .trailing : .leading, spacing: 5) {
-                if !picURL.isEmpty {
-                    let chatPicPrefix = "chat-pic-\(chatSeed)-\(msg.id)"
-                    Button {
-                        appState.openMedia([FeedMedia(sourceUrl: picURL)], at: 0, sourcePrefix: chatPicPrefix)
-                    } label: {
-                        RemoteImageView(url: picURL, maxPixelSize: 720)
-                            .frame(maxWidth: 256, maxHeight: 256)
-                            .clipped()
-                            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                    .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.06), lineWidth: 0.5)
-                            }
-                            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                            .applyZoomSource(id: "\(chatPicPrefix)-0", in: zoomNamespace, cornerRadius: 20)
-                    }
-                    .buttonStyle(.plain)
-                } else if msg.message.contains("[图片]") {
-                    Color.clear
-                        .frame(width: 1, height: 1)
-                        .task { await viewModel.resolveImageIfNeeded(for: msg) }
+                if showsImageSlot {
+                    chatImageBubble(for: msg, resolvedURL: picURL)
                 }
 
                 if hasText {
@@ -514,6 +615,178 @@ public struct ChatThreadView: View {
                 }
             } else {
                 Spacer(minLength: 44)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func chatImageBubble(for msg: ChatMessage, resolvedURL: String) -> some View {
+        let localUIImage = viewModel.localPreviewImages[msg.id].flatMap { UIImage(data: $0) }
+        let size = chatImageDisplaySize(for: msg, fallbackImageSize: localUIImage?.size)
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let chatPicPrefix = "chat-pic-\(chatSeed)-\(msg.id)"
+        let hasCachedRemote = !resolvedURL.isEmpty && ImagePipeline.cachedAnyImageSync(urlString: resolvedURL) != nil
+
+        Group {
+            if let uiImage = localUIImage, !hasCachedRemote {
+                Group {
+                    if !resolvedURL.isEmpty {
+                        Button {
+                            appState.openMedia([FeedMedia(sourceUrl: resolvedURL)], at: 0, sourcePrefix: chatPicPrefix)
+                        } label: {
+                            Image(uiImage: uiImage)
+                                .resizable()
+                                .aspectRatio(contentMode: .fill)
+                                .frame(width: size.width, height: size.height)
+                                .clipped()
+                                .clipShape(shape)
+                                .applyZoomSource(id: "\(chatPicPrefix)-0", in: zoomNamespace, cornerRadius: 18)
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Image(uiImage: uiImage)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .frame(width: size.width, height: size.height)
+                            .clipped()
+                            .clipShape(shape)
+                    }
+                }
+                .overlay {
+                    if !resolvedURL.isEmpty {
+                        RemoteImageView(url: resolvedURL, maxPixelSize: 720, contentMode: .fill) { loadedSize in
+                            recordLoadedImageSize(loadedSize, for: msg.id)
+                        }
+                        .opacity(0.01)
+                        .allowsHitTesting(false)
+                    }
+                }
+            } else if !resolvedURL.isEmpty {
+                Button {
+                    appState.openMedia([FeedMedia(sourceUrl: resolvedURL)], at: 0, sourcePrefix: chatPicPrefix)
+                } label: {
+                    RemoteImageView(url: resolvedURL, maxPixelSize: 720, contentMode: .fill) { loadedSize in
+                        recordLoadedImageSize(loadedSize, for: msg.id)
+                    }
+                    .frame(width: size.width, height: size.height)
+                    .clipped()
+                    .clipShape(shape)
+                    .contentShape(shape)
+                    .applyZoomSource(id: "\(chatPicPrefix)-0", in: zoomNamespace, cornerRadius: 18)
+                }
+                .buttonStyle(.plain)
+            } else if viewModel.failedImageIDs.contains(msg.id) {
+                Button {
+                    Task { await viewModel.resolveImageIfNeeded(for: msg, force: true) }
+                } label: {
+                    VStack(spacing: 6) {
+                        Image(systemName: "photo.badge.exclamationmark")
+                            .font(.title3)
+                        Text("点击重试加载图片")
+                            .font(.caption)
+                    }
+                    .foregroundStyle(.secondary)
+                    .frame(width: size.width, height: size.height)
+                    .background(Color(.secondarySystemFill), in: shape)
+                }
+                .buttonStyle(.plain)
+            } else {
+                ProgressView()
+                    .frame(width: size.width, height: size.height)
+                    .background(Color(.secondarySystemFill), in: shape)
+                    .task(id: msg.id) {
+                        await viewModel.resolveImageIfNeeded(for: msg)
+                    }
+            }
+        }
+        .overlay {
+            shape.strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.06), lineWidth: 0.5)
+        }
+    }
+
+    private func recordLoadedImageSize(_ size: CGSize, for msgID: String) {
+        guard size.width > 0, size.height > 0 else { return }
+        if loadedImageSizes[msgID] != size {
+            loadedImageSizes[msgID] = size
+        }
+    }
+
+    private func chatImageDisplaySize(for msg: ChatMessage, fallbackImageSize: CGSize? = nil) -> CGSize {
+        let ratio: CGFloat = {
+            if let loaded = loadedImageSizes[msg.id], loaded.width > 0, loaded.height > 0 {
+                return loaded.width / loaded.height
+            }
+            if let fallbackImageSize, fallbackImageSize.width > 0, fallbackImageSize.height > 0 {
+                return fallbackImageSize.width / fallbackImageSize.height
+            }
+            if let inferred = Self.inferredChatImageRatio(from: msg.messagePic) {
+                return inferred
+            }
+            return 1.0
+        }()
+        let clampedRatio = max(0.45, min(ratio, 2.1))
+        let maxW: CGFloat = 232
+        let maxH: CGFloat = 270
+        var width: CGFloat = clampedRatio >= 1.0 ? maxW : max(124, maxH * clampedRatio)
+        var height = width / clampedRatio
+        if height > maxH {
+            height = maxH
+            width = max(120, height * clampedRatio)
+        }
+        if width > maxW {
+            width = maxW
+            height = max(110, width / clampedRatio)
+        }
+        return CGSize(width: round(width), height: round(height))
+    }
+
+    private static func inferredChatImageRatio(from rawURL: String) -> CGFloat? {
+        guard !rawURL.isEmpty,
+              let regex = try? NSRegularExpression(pattern: #"[._@](\d{2,5})x(\d{2,5})(?:\D|$)"#),
+              let match = regex.firstMatch(in: rawURL, range: NSRange(rawURL.startIndex..<rawURL.endIndex, in: rawURL)),
+              let wRange = Range(match.range(at: 1), in: rawURL),
+              let hRange = Range(match.range(at: 2), in: rawURL),
+              let width = Double(rawURL[wRange]),
+              let height = Double(rawURL[hRange]),
+              width > 0,
+              height > 0 else {
+            return nil
+        }
+        return CGFloat(width / height)
+    }
+
+    private func scheduleInitialBottomAlignment(proxy: ScrollViewProxy) {
+        scrollSettleTask?.cancel()
+        var tx = Transaction(animation: nil)
+        tx.disablesAnimations = true
+        withTransaction(tx) {
+            proxy.scrollTo(bottomAnchorID, anchor: .bottom)
+        }
+        scrollSettleTask = Task { @MainActor in
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            var yieldTx = Transaction(animation: nil)
+            yieldTx.disablesAnimations = true
+            withTransaction(yieldTx) {
+                proxy.scrollTo(bottomAnchorID, anchor: .bottom)
+            }
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled, isNearBottom else { return }
+            var settleTx = Transaction(animation: nil)
+            settleTx.disablesAnimations = true
+            withTransaction(settleTx) {
+                proxy.scrollTo(bottomAnchorID, anchor: .bottom)
+            }
+        }
+    }
+
+    private func scheduleAnimatedBottomScroll(proxy: ScrollViewProxy) {
+        scrollSettleTask?.cancel()
+        scrollSettleTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(60))
+            guard !Task.isCancelled, isNearBottom else { return }
+            withAnimation(.snappy(duration: 0.24)) {
+                proxy.scrollTo(bottomAnchorID, anchor: .bottom)
             }
         }
     }
