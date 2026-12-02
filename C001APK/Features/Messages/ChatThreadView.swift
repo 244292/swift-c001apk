@@ -13,6 +13,7 @@ public final class ChatThreadViewModel {
     public private(set) var resolvedImages: [String: URL] = [:]
     public private(set) var failedImageIDs: Set<String> = []
     public private(set) var failedRemoteDownloadIDs: Set<String> = []
+    public private(set) var imageErrorReasons: [String: String] = [:]
     public private(set) var localPreviewImages: [String: Data] = [:]
     public private(set) var isLoading = false
     public private(set) var isLoadingMore = false
@@ -37,6 +38,7 @@ public final class ChatThreadViewModel {
         resolvedImages = [:]
         failedImageIDs = []
         failedRemoteDownloadIDs = []
+        imageErrorReasons = [:]
         localPreviewImages = [:]
         resolvingIDs = []
         protectedFallbackIDs = []
@@ -174,6 +176,7 @@ public final class ChatThreadViewModel {
             failedImageIDs.remove(message.id)
             failedRemoteDownloadIDs.remove(message.id)
             protectedFallbackIDs.remove(message.id)
+            imageErrorReasons.removeValue(forKey: message.id)
         }
         guard needsRemoteImageResolution(for: message),
               force || !failedImageIDs.contains(message.id),
@@ -182,6 +185,7 @@ public final class ChatThreadViewModel {
         let requestGeneration = generation
         defer { resolvingIDs.remove(message.id) }
         failedImageIDs.remove(message.id)
+        imageErrorReasons.removeValue(forKey: message.id)
 
         do {
             let explicitURL = isShowImageEndpointURL(message.messagePic) ? message.messagePic : nil
@@ -200,9 +204,12 @@ public final class ChatThreadViewModel {
                 await ImagePipeline.shared.cacheDownloadedImageData(
                     data,
                     for: sourceURL.absoluteString,
-                    maxPixelSize: 720
+                    maxPixelSize: 720,
+                    preserveHTTP: true
                 )
             case nil:
+                imageErrorReasons[message.id] = "未返回图片地址"
+                CoolapkLog.log("Chat image resolve empty [\(message.id)]")
                 failedImageIDs.insert(message.id)
             }
         } catch {
@@ -227,6 +234,9 @@ public final class ChatThreadViewModel {
             } else if case APIError.unauthorized = error {
                 _ = await appState.handleAPIError(error, allowCaptchaPrompt: false)
             }
+            let reason = error.localizedDescription
+            imageErrorReasons[message.id] = reason
+            CoolapkLog.log("Chat image resolve failed [\(message.id)]: \(reason)")
             failedImageIDs.insert(message.id)
         }
     }
@@ -243,49 +253,125 @@ public final class ChatThreadViewModel {
               protectedFallbackIDs.insert(message.id).inserted else { return }
 
         let requestGeneration = generation
-        guard let url = URL(string: urlString) else {
-            failedRemoteDownloadIDs.insert(message.id)
-            return
-        }
+        var lastErrorDescription = "图片下载失败"
 
-        do {
-            if let data = try await CoolapkClient.shared.fetchProtectedImageData(from: url) {
-                guard !Task.isCancelled, requestGeneration == generation else { return }
-                localPreviewImages[message.id] = data
-                await ImagePipeline.shared.cacheDownloadedImageData(data, for: urlString, maxPixelSize: 720)
-                return
-            }
-            guard !Task.isCancelled, requestGeneration == generation else { return }
-            failedRemoteDownloadIDs.insert(message.id)
-        } catch {
-            guard requestGeneration == generation else { return }
-            if Self.isCancellationError(error) || Self.isSessionChangedError(error) {
-                protectedFallbackIDs.remove(message.id)
-                return
-            }
-            if case APIError.captchaRequired = error {
-                let verified = await appState.handleAPIError(error)
-                if verified && !didRetryCaptcha && !Task.isCancelled && requestGeneration == generation {
-                    protectedFallbackIDs.remove(message.id)
-                    await handleRemoteDownloadFailure(
-                        for: message,
-                        urlString: urlString,
-                        appState: appState,
-                        didRetryCaptcha: true
+        if let url = URL(string: urlString) {
+            do {
+                if let data = try await CoolapkClient.shared.fetchProtectedImageData(from: url) {
+                    guard !Task.isCancelled, requestGeneration == generation else { return }
+                    localPreviewImages[message.id] = data
+                    imageErrorReasons.removeValue(forKey: message.id)
+                    await ImagePipeline.shared.cacheDownloadedImageData(
+                        data,
+                        for: urlString,
+                        maxPixelSize: 720,
+                        preserveHTTP: true
                     )
                     return
                 }
+            } catch {
+                guard requestGeneration == generation else { return }
+                if Self.isCancellationError(error) || Self.isSessionChangedError(error) {
+                    protectedFallbackIDs.remove(message.id)
+                    return
+                }
+                if case APIError.captchaRequired = error {
+                    let verified = await appState.handleAPIError(error)
+                    if verified && !didRetryCaptcha && !Task.isCancelled && requestGeneration == generation {
+                        protectedFallbackIDs.remove(message.id)
+                        await handleRemoteDownloadFailure(
+                            for: message,
+                            urlString: urlString,
+                            appState: appState,
+                            didRetryCaptcha: true
+                        )
+                        return
+                    }
+                }
+                lastErrorDescription = error.localizedDescription
             }
-            failedRemoteDownloadIDs.insert(message.id)
         }
+
+        // If `type=s` gave an expired/broken URL, try `type=n` before declaring failure.
+        if !urlString.lowercased().contains("type=n") {
+            do {
+                if let fallbackRes = try await CoolapkClient.shared.resolveMessageImage(
+                    id: message.id,
+                    requestURLString: nil,
+                    preferredTypes: ["n"]
+                ) {
+                    guard !Task.isCancelled, requestGeneration == generation else { return }
+                    switch fallbackRes {
+                    case let .directData(data, sourceURL):
+                        localPreviewImages[message.id] = data
+                        resolvedImages[message.id] = sourceURL
+                        imageErrorReasons.removeValue(forKey: message.id)
+                        await ImagePipeline.shared.cacheDownloadedImageData(
+                            data,
+                            for: sourceURL.absoluteString,
+                            maxPixelSize: 720,
+                            preserveHTTP: true
+                        )
+                        return
+                    case let .remoteURL(nURL):
+                        if let data = try await CoolapkClient.shared.fetchProtectedImageData(from: nURL) {
+                            guard !Task.isCancelled, requestGeneration == generation else { return }
+                            localPreviewImages[message.id] = data
+                            resolvedImages[message.id] = nURL
+                            imageErrorReasons.removeValue(forKey: message.id)
+                            await ImagePipeline.shared.cacheDownloadedImageData(
+                                data,
+                                for: nURL.absoluteString,
+                                maxPixelSize: 720,
+                                preserveHTTP: true
+                            )
+                            return
+                        }
+                    }
+                }
+            } catch {
+                guard requestGeneration == generation else { return }
+                if Self.isCancellationError(error) || Self.isSessionChangedError(error) {
+                    protectedFallbackIDs.remove(message.id)
+                    return
+                }
+                if case APIError.captchaRequired = error {
+                    let verified = await appState.handleAPIError(error)
+                    if verified && !didRetryCaptcha && !Task.isCancelled && requestGeneration == generation {
+                        protectedFallbackIDs.remove(message.id)
+                        await handleRemoteDownloadFailure(
+                            for: message,
+                            urlString: urlString,
+                            appState: appState,
+                            didRetryCaptcha: true
+                        )
+                        return
+                    }
+                }
+                lastErrorDescription = error.localizedDescription
+            }
+        }
+
+        guard requestGeneration == generation else { return }
+        imageErrorReasons[message.id] = lastErrorDescription
+        CoolapkLog.log("Chat image download failed [\(message.id)]: \(lastErrorDescription)")
+        failedRemoteDownloadIDs.insert(message.id)
     }
 
     public func retryFailedImage(for message: ChatMessage, appState: AppState) async {
         failedImageIDs.remove(message.id)
         failedRemoteDownloadIDs.remove(message.id)
         protectedFallbackIDs.remove(message.id)
+        imageErrorReasons.removeValue(forKey: message.id)
         resolvedImages.removeValue(forKey: message.id)
-        await resolveImageIfNeeded(for: message, appState: appState, force: true)
+        if needsRemoteImageResolution(for: message) {
+            await resolveImageIfNeeded(for: message, appState: appState, force: true)
+        } else {
+            let directURL = resolvedImageURL(for: message)
+            if !directURL.isEmpty {
+                await handleRemoteDownloadFailure(for: message, urlString: directURL, appState: appState)
+            }
+        }
     }
 
     public func sendText(_ text: String, appState: AppState) async {
@@ -822,10 +908,10 @@ public struct ChatThreadView: View {
         let size = chatImageDisplaySize(for: msg, fallbackImageSize: localUIImage?.size)
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         let chatPicPrefix = "chat-pic-\(chatSeed)-\(msg.id)"
-        let hasCachedRemote = !resolvedURL.isEmpty && ImagePipeline.cachedAnyImageSync(urlString: resolvedURL) != nil
+        let hasCachedRemote = !resolvedURL.isEmpty && ImagePipeline.cachedAnyImageSync(urlString: resolvedURL, preserveHTTP: true) != nil
 
         Group {
-            if let uiImage = localUIImage, !hasCachedRemote {
+            if let uiImage = localUIImage {
                 Group {
                     if !resolvedURL.isEmpty {
                         Button {
@@ -850,8 +936,8 @@ public struct ChatThreadView: View {
                     }
                 }
                 .overlay {
-                    if !resolvedURL.isEmpty {
-                        RemoteImageView(url: resolvedURL, maxPixelSize: 720, contentMode: .fill) { loadedSize in
+                    if !resolvedURL.isEmpty && !hasCachedRemote && msg.id.hasPrefix("local-") {
+                        RemoteImageView(url: resolvedURL, maxPixelSize: 720, contentMode: .fill, preserveHTTP: true) { loadedSize in
                             recordLoadedImageSize(loadedSize, for: msg.id)
                         }
                         .opacity(0.01)
@@ -866,6 +952,7 @@ public struct ChatThreadView: View {
                         url: resolvedURL,
                         maxPixelSize: 720,
                         contentMode: .fill,
+                        preserveHTTP: true,
                         onImageLoaded: { loadedSize in
                             recordLoadedImageSize(loadedSize, for: msg.id)
                         },
@@ -895,6 +982,14 @@ public struct ChatThreadView: View {
                             .font(.title3)
                         Text("点击重试加载图片")
                             .font(.caption)
+                        if let reason = viewModel.imageErrorReasons[msg.id], !reason.isEmpty {
+                            Text(reason)
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 10)
+                        }
                     }
                     .foregroundStyle(.secondary)
                     .frame(width: size.width, height: size.height)

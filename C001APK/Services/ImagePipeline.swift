@@ -69,9 +69,10 @@ public actor ImagePipeline {
     public nonisolated static func cachedImageSync(
         urlString: String,
         maxPixelSize: CGFloat? = nil,
-        preferHDR: Bool = false
+        preferHDR: Bool = false,
+        preserveHTTP: Bool = false
     ) -> LoadedImageResult? {
-        guard let normalized = normalizedURLStatic(urlString) else { return nil }
+        guard let normalized = normalizedURLStatic(urlString, preserveHTTP: preserveHTTP) else { return nil }
         let cacheKey = makeKeyStatic(url: normalized.absoluteString, maxPixelSize: maxPixelSize, preferHDR: preferHDR) as NSString
         guard let cached = memoryStore.images.object(forKey: cacheKey) else { return nil }
         let isHDR = memoryStore.hdrFlags.object(forKey: normalized.absoluteString as NSString)?.boolValue ?? cached.isHighDynamicRange
@@ -80,8 +81,8 @@ public actor ImagePipeline {
 
     /// Synchronously returns any already-decoded image for the same normalized URL regardless of requested target size.
     /// Used so avatar/cover/stack transitions across screens render on frame 0 without flashing a placeholder.
-    public nonisolated static func cachedAnyImageSync(urlString: String) -> LoadedImageResult? {
-        guard let normalized = normalizedURLStatic(urlString) else { return nil }
+    public nonisolated static func cachedAnyImageSync(urlString: String, preserveHTTP: Bool = false) -> LoadedImageResult? {
+        guard let normalized = normalizedURLStatic(urlString, preserveHTTP: preserveHTTP) else { return nil }
         let urlKey = normalized.absoluteString as NSString
         if let direct = memoryStore.latestByURL.object(forKey: urlKey) {
             let isHDR = memoryStore.hdrFlags.object(forKey: urlKey)?.boolValue ?? direct.isHighDynamicRange
@@ -121,9 +122,10 @@ public actor ImagePipeline {
     public func loadImage(
         urlString: String,
         maxPixelSize: CGFloat? = nil,
-        preferHDR: Bool = false
+        preferHDR: Bool = false,
+        preserveHTTP: Bool = false
     ) async -> LoadedImageResult? {
-        guard let normalized = normalizedURL(urlString) else { return nil }
+        guard let normalized = normalizedURL(urlString, preserveHTTP: preserveHTTP) else { return nil }
         let cacheKey = makeKey(url: normalized.absoluteString, maxPixelSize: maxPixelSize, preferHDR: preferHDR) as NSString
 
         if let cached = memoryCache.object(forKey: cacheKey) {
@@ -137,7 +139,7 @@ public actor ImagePipeline {
         }
 
         let task = Task<LoadedImageResult?, Never> {
-            await fetchAndDecode(url: normalized, cacheKey: keyStr, maxPixelSize: maxPixelSize, preferHDR: preferHDR)
+            await fetchAndDecode(url: normalized, cacheKey: keyStr, maxPixelSize: maxPixelSize, preferHDR: preferHDR, preserveHTTP: preserveHTTP)
         }
         inFlightTasks[keyStr] = task
         let result = await task.value
@@ -222,25 +224,31 @@ public actor ImagePipeline {
         }
     }
 
-    public func fetchRawData(urlString: String, maxBytes: Int = 32 * 1024 * 1024) async -> Data? {
-        guard let url = normalizedURL(urlString) else { return nil }
+    public func fetchRawData(urlString: String, maxBytes: Int = 32 * 1024 * 1024, preserveHTTP: Bool = false) async -> Data? {
+        guard let url = normalizedURL(urlString, preserveHTTP: preserveHTTP) else { return nil }
         let diskFile = diskFileURL(for: url.absoluteString)
+        let alternateHTTPDiskFile = (!preserveHTTP && urlString.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("http://"))
+            ? normalizedURL(urlString, preserveHTTP: true).map { diskFileURL(for: $0.absoluteString) }
+            : nil
         let ua = userAgent
         let netSession = session
 
         // Perform disk read off the actor executor so concurrent image loads never serialize on file I/O.
         let diskHit: Data? = await Task.detached(priority: .utility) {
-            guard let existing = try? Data(contentsOf: diskFile),
-                  !existing.isEmpty,
-                  existing.count <= maxBytes else {
-                return nil
+            for candidateFile in [diskFile, alternateHTTPDiskFile].compactMap({ $0 }) {
+                guard let existing = try? Data(contentsOf: candidateFile),
+                      !existing.isEmpty,
+                      existing.count <= maxBytes else {
+                    continue
+                }
+                if let attrs = try? FileManager.default.attributesOfItem(atPath: candidateFile.path),
+                   let mtime = attrs[.modificationDate] as? Date,
+                   Date().timeIntervalSince(mtime) > 3600 {
+                    try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: candidateFile.path)
+                }
+                return existing
             }
-            if let attrs = try? FileManager.default.attributesOfItem(atPath: diskFile.path),
-               let mtime = attrs[.modificationDate] as? Date,
-               Date().timeIntervalSince(mtime) > 3600 {
-                try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: diskFile.path)
-            }
-            return existing
+            return nil
         }.value
 
         if let diskHit {
@@ -528,8 +536,8 @@ public actor ImagePipeline {
 
     // MARK: - Decoding
 
-    private func fetchAndDecode(url: URL, cacheKey: String, maxPixelSize: CGFloat?, preferHDR: Bool) async -> LoadedImageResult? {
-        guard let data = await fetchRawData(urlString: url.absoluteString) else { return nil }
+    private func fetchAndDecode(url: URL, cacheKey: String, maxPixelSize: CGFloat?, preferHDR: Bool, preserveHTTP: Bool = false) async -> LoadedImageResult? {
+        guard let data = await fetchRawData(urlString: url.absoluteString, preserveHTTP: preserveHTTP) else { return nil }
         let urlString = url.absoluteString
         // Decode off the actor executor at utility priority so scrolling stays smooth under burst image loads.
         return await Task.detached(priority: .utility) {
@@ -543,14 +551,26 @@ public actor ImagePipeline {
         }.value
     }
 
-    public func cacheDownloadedImageData(_ data: Data, for urlString: String, maxPixelSize: CGFloat? = nil) async {
-        guard !data.isEmpty, let normalized = normalizedURL(urlString) else { return }
+    public func cacheDownloadedImageData(
+        _ data: Data,
+        for urlString: String,
+        maxPixelSize: CGFloat? = nil,
+        preserveHTTP: Bool = false
+    ) async {
+        guard !data.isEmpty, let normalized = normalizedURL(urlString, preserveHTTP: preserveHTTP) else { return }
         let normalizedString = normalized.absoluteString
         let diskFile = diskFileURL(for: normalizedString)
+        let upgradedString = normalizedURL(urlString, preserveHTTP: false)?.absoluteString
+        let upgradedDiskFile = (upgradedString != nil && upgradedString != normalizedString)
+            ? upgradedString.map { diskFileURL(for: $0) }
+            : nil
         let dir = diskDirectory
         let limit = maxDiskBytes
         await Task.detached(priority: .utility) {
             try? data.write(to: diskFile, options: .atomic)
+            if let upgradedDiskFile {
+                try? data.write(to: upgradedDiskFile, options: .atomic)
+            }
             Self.pruneDiskCache(in: dir, maxDiskBytes: limit)
         }.value
         let cacheKey = makeKey(url: normalizedString, maxPixelSize: maxPixelSize, preferHDR: false)
@@ -704,11 +724,13 @@ public actor ImagePipeline {
         return nil
     }
 
-    private nonisolated static func normalizedURLStatic(_ raw: String) -> URL? {
+    private nonisolated static func normalizedURLStatic(_ raw: String, preserveHTTP: Bool = false) -> URL? {
         var str = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !str.isEmpty else { return nil }
-        if str.hasPrefix("http://") { str = "https://" + str.dropFirst("http://".count) }
         if str.hasPrefix("//") { str = "https:" + str }
+        if !preserveHTTP && str.hasPrefix("http://") {
+            str = "https://" + str.dropFirst("http://".count)
+        }
         return URL(string: str)
     }
 
@@ -723,8 +745,8 @@ public actor ImagePipeline {
         return key
     }
 
-    private func normalizedURL(_ raw: String) -> URL? {
-        Self.normalizedURLStatic(raw)
+    private func normalizedURL(_ raw: String, preserveHTTP: Bool = false) -> URL? {
+        Self.normalizedURLStatic(raw, preserveHTTP: preserveHTTP)
     }
 
     private func makeKey(url: String, maxPixelSize: CGFloat?, preferHDR: Bool = false) -> String {

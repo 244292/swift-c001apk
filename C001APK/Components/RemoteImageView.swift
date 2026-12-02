@@ -6,6 +6,7 @@ public struct RemoteImageView: View {
     public var maxPixelSize: CGFloat?
     public var contentMode: ContentMode = .fill
     public var honorHDR: Bool = false
+    public var preserveHTTP: Bool = false
     public var onImageLoaded: ((CGSize) -> Void)? = nil
     public var onImageFailed: (() -> Void)? = nil
 
@@ -18,13 +19,20 @@ public struct RemoteImageView: View {
         maxPixelSize: CGFloat? = nil,
         contentMode: ContentMode = .fill,
         honorHDR: Bool = false,
+        preserveHTTP: Bool = false,
         onImageLoaded: ((CGSize) -> Void)? = nil,
         onImageFailed: (() -> Void)? = nil
     ) {
-        self.url = coolapkNormalizedURL(url.trimmingCharacters(in: .whitespacesAndNewlines))
+        let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        if preserveHTTP {
+            self.url = trimmed.hasPrefix("//") ? "https:" + trimmed : trimmed
+        } else {
+            self.url = coolapkNormalizedURL(trimmed)
+        }
         self.maxPixelSize = maxPixelSize
         self.contentMode = contentMode
         self.honorHDR = honorHDR
+        self.preserveHTTP = preserveHTTP
         self.onImageLoaded = onImageLoaded
         self.onImageFailed = onImageFailed
     }
@@ -33,10 +41,10 @@ public struct RemoteImageView: View {
         if loadedKey == taskKey, let loaded {
             return loaded
         }
-        if let exact = ImagePipeline.cachedImageSync(urlString: url, maxPixelSize: maxPixelSize, preferHDR: shouldHDR) {
+        if let exact = ImagePipeline.cachedImageSync(urlString: url, maxPixelSize: maxPixelSize, preferHDR: shouldHDR, preserveHTTP: preserveHTTP) {
             return exact
         }
-        if let anyCached = ImagePipeline.cachedAnyImageSync(urlString: url) {
+        if let anyCached = ImagePipeline.cachedAnyImageSync(urlString: url, preserveHTTP: preserveHTTP) {
             return anyCached
         }
         return loaded
@@ -78,19 +86,19 @@ public struct RemoteImageView: View {
             if loadedKey == taskKey, loaded != nil {
                 return
             }
-            if let sync = ImagePipeline.cachedImageSync(urlString: url, maxPixelSize: maxPixelSize, preferHDR: shouldHDR) {
+            if let sync = ImagePipeline.cachedImageSync(urlString: url, maxPixelSize: maxPixelSize, preferHDR: shouldHDR, preserveHTTP: preserveHTTP) {
                 loadedKey = taskKey
                 loaded = sync
                 didFail = false
                 onImageLoaded?(sync.image.size)
                 return
             }
-            if let anyCached = ImagePipeline.cachedAnyImageSync(urlString: url), loaded == nil {
+            if let anyCached = ImagePipeline.cachedAnyImageSync(urlString: url, preserveHTTP: preserveHTTP), loaded == nil {
                 loaded = anyCached
                 onImageLoaded?(anyCached.image.size)
             }
             didFail = false
-            let fetched = await ImagePipeline.shared.loadImage(urlString: url, maxPixelSize: maxPixelSize, preferHDR: shouldHDR)
+            let fetched = await ImagePipeline.shared.loadImage(urlString: url, maxPixelSize: maxPixelSize, preferHDR: shouldHDR, preserveHTTP: preserveHTTP)
             guard !Task.isCancelled else { return }
             if let fetched {
                 var tx = Transaction(animation: nil)

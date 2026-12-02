@@ -484,7 +484,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
         self.fromUsername = fromUsername
         self.fromAvatar = coolapkNormalizedURL(fromAvatar)
         self.message = message
-        self.messagePic = coolapkNormalizedURL(messagePic)
+        self.messagePic = Self.normalizedMessagePicInput(messagePic)
         self.messageCard = messageCard
         self.dateline = dateline
         self.isLongTimeFlag = isLongTimeFlag
@@ -492,17 +492,31 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     }
 
     public init(json: JSON) {
-        id = json.id.exists ? json.id.identifier : json.entityId.identifier
+        let primaryID = json.id.identifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fallbackID = json.entityId.identifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        id = (!primaryID.isEmpty && primaryID != "0") ? primaryID : fallbackID
         fromUID = json.fromuid.identifier
         fromUsername = json.fromusername.string
         let rawAvatar = json.fromUserAvatar.string.isEmpty ? json.userAvatar.string : json.fromUserAvatar.string
         fromAvatar = coolapkNormalizedURL(rawAvatar)
         message = json.message.string
-        messagePic = coolapkNormalizedURL(json.message_pic.string)
+        let rawPic = [json.message_pic.string, json.pic.string, json.image.string]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty } ?? ""
+        messagePic = Self.normalizedMessagePicInput(rawPic)
         messageCard = json.message_card.string
         dateline = json.dateline.date
         isLongTimeFlag = json.entityTemplate.string == "time" || json.entityType.string == "time"
         deliveryState = .sent
+    }
+
+    private static func normalizedMessagePicInput(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        if trimmed.hasPrefix("//") {
+            return "https:" + trimmed
+        }
+        return trimmed
     }
 
     public var hasVisibleMessageContent: Bool {
