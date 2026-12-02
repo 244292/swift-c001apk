@@ -558,7 +558,7 @@ public final class AppState {
         }
         unreadOverrideNotificationIDs.removeAll()
         badge.clearAll()
-        clearedEndpointBadges = ["chat", "commentMeList", "atMeList", "feedLikeList", "contactsFollowList", "list"]
+        clearedEndpointBadges = ["chat", "atCommentMeList", "atMeList", "feedLikeList", "contactsFollowList", "list"]
         readStateRevision &+= 1
         persistReadState()
         Task {
@@ -577,16 +577,17 @@ public final class AppState {
     private func decrementBadge(forEndpointType endpointType: String, by amount: Int) {
         switch endpointType {
         case "": badge.message = max(0, badge.message - amount)
-        case "commentMeList", "commentMe": badge.commentMe = max(0, badge.commentMe - amount)
-        case "atMeList", "atMe":
-            if badge.atMe > 0 {
-                badge.atMe = max(0, badge.atMe - amount)
-            } else {
-                badge.atCommentMe = max(0, badge.atCommentMe - amount)
-            }
+        case "atCommentMeList", "atCommentMe": badge.atCommentMe = max(0, badge.atCommentMe - amount)
+        case "atMeList", "atMe": badge.atMe = max(0, badge.atMe - amount)
         case "feedLikeList", "feedLike": badge.feedLike = max(0, badge.feedLike - amount)
         case "contactsFollowList", "contactsFollow": badge.contactsFollow = max(0, badge.contactsFollow - amount)
-        case "list", "notification": badge.notification = max(0, badge.notification - amount)
+        case "list", "notification":
+            if badge.notification > 0 {
+                badge.notification = max(0, badge.notification - amount)
+            } else {
+                badge.commentMe = max(0, badge.commentMe - amount)
+            }
+        case "commentMeList", "commentMe": badge.commentMe = max(0, badge.commentMe - amount)
         default: break
         }
     }
@@ -594,11 +595,12 @@ public final class AppState {
     private func incrementBadge(forEndpointType endpointType: String, by amount: Int) {
         switch endpointType {
         case "": badge.message += amount
-        case "commentMeList", "commentMe": badge.commentMe += amount
+        case "atCommentMeList", "atCommentMe": badge.atCommentMe += amount
         case "atMeList", "atMe": badge.atMe += amount
         case "feedLikeList", "feedLike": badge.feedLike += amount
         case "contactsFollowList", "contactsFollow": badge.contactsFollow += amount
         case "list", "notification": badge.notification += amount
+        case "commentMeList", "commentMe": badge.commentMe += amount
         default: badge.notification += amount
         }
     }

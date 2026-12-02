@@ -24,24 +24,16 @@ public struct SearchView: View {
         let activeSuggestionQuery = showSuggestions ? trimmedQuery : frozenSuggestionQuery
         let activeSuggestions = showSuggestions ? viewModel.suggestions : frozenSuggestions
 
-        ZStack {
+        SearchStageContainer(
+            showLanding: showLanding,
+            showSuggestions: showSuggestions
+        ) {
             discoveryLanding
-                .opacity(showLanding ? 1 : 0)
-                .allowsHitTesting(showLanding)
-                .accessibilityHidden(!showLanding)
-
-            if showSuggestions {
-                suggestionsList(query: activeSuggestionQuery, suggestions: activeSuggestions)
-                    .c001PageBackground()
-                    .transition(.opacity)
-            } else if !showLanding {
-                resultsView
-                    .c001PageBackground()
-                    .transition(.opacity)
-            }
+        } suggestions: {
+            suggestionsList(query: activeSuggestionQuery, suggestions: activeSuggestions)
+        } results: {
+            resultsView
         }
-        .animation(.easeOut(duration: 0.16), value: showLanding)
-        .animation(.easeOut(duration: 0.16), value: showSuggestions)
         .c001PageBackground()
         .safeAreaBar(edge: .top, spacing: 0) {
             if isShowingResults {
@@ -596,24 +588,16 @@ public struct ScopedSearchView: View {
         let activeSuggestionQuery = showSuggestions ? trimmed : frozenSuggestionQuery
         let activeSuggestions = showSuggestions ? viewModel.suggestions : frozenSuggestions
 
-        ZStack {
+        SearchStageContainer(
+            showLanding: showLanding,
+            showSuggestions: showSuggestions
+        ) {
             landingView
-                .opacity(showLanding ? 1 : 0)
-                .allowsHitTesting(showLanding)
-                .accessibilityHidden(!showLanding)
-
-            if showSuggestions {
-                suggestionsView(query: activeSuggestionQuery, suggestions: activeSuggestions)
-                    .c001PageBackground()
-                    .transition(.opacity)
-            } else if !showLanding {
-                resultsView
-                    .c001PageBackground()
-                    .transition(.opacity)
-            }
+        } suggestions: {
+            suggestionsView(query: activeSuggestionQuery, suggestions: activeSuggestions)
+        } results: {
+            resultsView
         }
-        .animation(.easeOut(duration: 0.16), value: showLanding)
-        .animation(.easeOut(duration: 0.16), value: showSuggestions)
         .c001PageBackground()
         .safeAreaBar(edge: .top, spacing: 0) {
             if isShowingResults {
@@ -870,6 +854,53 @@ public struct ScopedSearchView: View {
                 await viewModel.submitSearch(viewModel.submittedKeyword, filter: filter, appState: appState, force: true)
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
+        }
+    }
+}
+
+private struct SearchStageContainer<Landing: View, Suggestions: View, Results: View>: View {
+    @Environment(\.isSearching) private var isSearching
+
+    let showLanding: Bool
+    let showSuggestions: Bool
+    @ViewBuilder let landing: () -> Landing
+    @ViewBuilder let suggestions: () -> Suggestions
+    @ViewBuilder let results: () -> Results
+
+    @State private var wasSearching = false
+
+    var body: some View {
+        let isEndingSearchSession = wasSearching && !isSearching
+
+        ZStack {
+            landing()
+                .allowsHitTesting(showLanding)
+                .accessibilityHidden(!showLanding)
+
+            Group {
+                if showSuggestions {
+                    suggestions()
+                        .c001PageBackground()
+                        .transition(isEndingSearchSession ? .identity : .opacity)
+                } else if !showLanding {
+                    results()
+                        .c001PageBackground()
+                        .transition(isEndingSearchSession ? .identity : .opacity)
+                }
+            }
+            .transaction { transaction in
+                if isEndingSearchSession {
+                    transaction.animation = nil
+                }
+            }
+            .animation(isEndingSearchSession ? nil : .easeOut(duration: 0.16), value: showSuggestions)
+            .animation(isEndingSearchSession ? nil : .easeOut(duration: 0.16), value: showLanding)
+        }
+        .onAppear {
+            wasSearching = isSearching
+        }
+        .onChange(of: isSearching) { _, newValue in
+            wasSearching = newValue
         }
     }
 }

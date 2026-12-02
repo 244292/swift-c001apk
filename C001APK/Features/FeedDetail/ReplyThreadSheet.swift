@@ -6,6 +6,7 @@ public struct ReplyThreadSheet: View {
     public let rootReply: ReplyItem
     public let feedAuthorUID: String
     public var onRootReplyUpdated: ((ReplyItem) -> Void)?
+    public var onRequestDismissAndRun: ((@escaping @MainActor () -> Void) -> Void)?
 
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
@@ -24,15 +25,18 @@ public struct ReplyThreadSheet: View {
     @FocusState private var isInlineReplyFocused: Bool
     @State private var sheetDetent: PresentationDetent = .medium
     @State private var composerTask: Task<Void, Never>?
+    @State private var isDismissingForNavigation = false
 
     public init(
         rootReply: ReplyItem,
         feedAuthorUID: String,
-        onRootReplyUpdated: ((ReplyItem) -> Void)? = nil
+        onRootReplyUpdated: ((ReplyItem) -> Void)? = nil,
+        onRequestDismissAndRun: ((@escaping @MainActor () -> Void) -> Void)? = nil
     ) {
         self.rootReply = rootReply
         self.feedAuthorUID = feedAuthorUID
         self.onRootReplyUpdated = onRootReplyUpdated
+        self.onRequestDismissAndRun = onRequestDismissAndRun
         self._rootItem = State(initialValue: rootReply)
     }
 
@@ -312,12 +316,28 @@ public struct ReplyThreadSheet: View {
         }
     }
 
+    private func dismissAndNavigate(_ action: @escaping @MainActor () -> Void) {
+        guard !isDismissingForNavigation else { return }
+        isDismissingForNavigation = true
+        closeReplyComposer()
+        if let onRequestDismissAndRun {
+            onRequestDismissAndRun(action)
+        } else {
+            dismiss()
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(380))
+                action()
+            }
+        }
+    }
+
     private func replyCard(_ reply: ReplyItem, isRoot: Bool) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Button {
                 if !reply.uid.isEmpty {
-                    dismiss()
-                    appState.push(.user(uid: reply.uid, initialUsername: reply.username, initialAvatar: reply.avatar))
+                    dismissAndNavigate {
+                        appState.push(.user(uid: reply.uid, initialUsername: reply.username, initialAvatar: reply.avatar))
+                    }
                 }
             } label: {
                 AvatarView(url: reply.avatar, size: isRoot ? 38 : 34)
@@ -348,8 +368,9 @@ public struct ReplyThreadSheet: View {
                     fontSize: 15 * appState.settings.fontScale,
                     showEmoji: appState.settings.showEmoji
                 ) { link in
-                    dismiss()
-                    appState.openRawLink(link)
+                    dismissAndNavigate {
+                        appState.openRawLink(link)
+                    }
                 }
 
                 if !reply.mediaItems.isEmpty {

@@ -22,7 +22,7 @@ public struct NotificationItem: Identifiable, Hashable, Sendable {
     public var extraPic: String
     public var action: String
 
-    public init(json: JSON) {
+    public init(json: JSON, sourceEndpoint: String = "") {
         let baseID = json.id.exists ? json.id.identifier : json.entityId.identifier
         rawEntityID = baseID
         let actor = Self.firstNonEmpty([
@@ -36,22 +36,23 @@ public struct NotificationItem: Identifiable, Hashable, Sendable {
         id = actor.isEmpty ? baseID : "\(baseID)-\(actor)-\(stamp)"
         type = json.type.string.isEmpty ? json.entityType.string : json.type.string
 
-        let kind = Self.kind(json: json, type: type)
+        let kind = Self.kind(json: json, type: type, sourceEndpoint: sourceEndpoint)
         switch kind {
         case .like:
             avatar = coolapkNormalizedURL(Self.firstNonEmpty([
                 json.likeAvatar.string, json.likeUserInfo.userAvatar.string,
-                json.userAvatar.string, json.fromUserAvatar.string,
-                json.userInfo.userAvatar.string
+                json.fromUserAvatar.string, json.fromUserInfo.userAvatar.string,
+                json.userAvatar.string, json.userInfo.userAvatar.string
             ]))
             username = Self.firstNonEmpty([
                 json.likeUsername.string, json.likeUserInfo.username.string,
-                json.username.string, json.fromusername.string,
-                json.userInfo.username.string
+                json.fromusername.string, json.fromUserInfo.username.string,
+                json.username.string, json.userInfo.username.string
             ])
             uid = Self.firstNonEmpty([
                 json.likeUid.identifier, json.likeUserInfo.uid.identifier,
-                json.fromuid.identifier, json.uid.identifier
+                json.fromuid.identifier, json.fromUserInfo.uid.identifier,
+                json.uid.identifier
             ])
         case .follow:
             avatar = coolapkNormalizedURL(Self.firstNonEmpty([
@@ -116,7 +117,13 @@ public struct NotificationItem: Identifiable, Hashable, Sendable {
             json.feedTypeName.string
         ])
         extraPic = coolapkNormalizedURL(json.extra_pic.string)
-        action = Self.action(json: json, type: type, kind: kind, extraTitle: json.feedTypeName.string.isEmpty ? extraTitle : json.feedTypeName.string)
+        action = Self.action(
+            json: json,
+            type: type,
+            kind: kind,
+            sourceEndpoint: sourceEndpoint,
+            extraTitle: json.feedTypeName.string.isEmpty ? extraTitle : json.feedTypeName.string
+        )
 
         let lowerType = type.lowercased()
         let lowerEntityType = json.entityType.string.lowercased()
@@ -215,7 +222,17 @@ public struct NotificationItem: Identifiable, Hashable, Sendable {
 
     private enum Kind { case like, follow, system, message, comment }
 
-    private static func kind(json: JSON, type: String) -> Kind {
+    private static func kind(json: JSON, type: String, sourceEndpoint: String = "") -> Kind {
+        switch sourceEndpoint.lowercased() {
+        case "feedlikelist", "feedlike", "likelist":
+            return .like
+        case "contactsfollowlist", "contactsfollow", "followlist":
+            return .follow
+        case "atmelist", "atme", "atlist", "atcommentmelist", "atcommentme":
+            return .comment
+        default:
+            break
+        }
         let lower = type.lowercased()
         switch lower {
         case "notify_xms", "notification": return .system
@@ -229,14 +246,20 @@ public struct NotificationItem: Identifiable, Hashable, Sendable {
         if json.fuid.exists || json.fUserInfo.exists || json.url.string.lowercased().contains("followlist") {
             return .follow
         }
-        if json.likeAvatar.exists || json.likeUsername.exists || json.feedTypeName.exists { return .like }
+        if json.likeAvatar.exists || json.likeUsername.exists || json.likeUserInfo.exists || json.likeUid.exists || json.feedTypeName.exists {
+            return .like
+        }
         if json.messageUserInfo.exists || json.ukey.exists { return .message }
         if json.fromUserAvatar.exists || json.note.exists { return .system }
         return .comment
     }
 
-    private static func action(json: JSON, type: String, kind: Kind, extraTitle: String) -> String {
+    private static func action(json: JSON, type: String, kind: Kind, sourceEndpoint: String = "", extraTitle: String) -> String {
         if kind == .follow { return "关注了你" }
+        if kind == .like {
+            let kindName = json.feedTypeName.string.isEmpty ? "动态" : json.feedTypeName.string
+            return "赞了你的\(kindName)"
+        }
         switch type.lowercased() {
         case "notify_xms", "notification": return "系统通知"
         case "feed_reply", "reply", "commentme", "feed_comment": return "评论了你"
@@ -249,7 +272,15 @@ public struct NotificationItem: Identifiable, Hashable, Sendable {
         case "message", "chat": return "给你发了私信"
         default: break
         }
-        if json.likeAvatar.exists || json.likeUsername.exists || json.feedTypeName.exists {
+        switch sourceEndpoint.lowercased() {
+        case "atcommentmelist", "atcommentme":
+            return (json.ruid.exists || json.rusername.exists) ? "回复了你" : "在评论里提到了你"
+        case "atmelist", "atme", "atlist":
+            return "提到了你"
+        default:
+            break
+        }
+        if json.likeAvatar.exists || json.likeUsername.exists || json.likeUserInfo.exists || json.likeUid.exists || json.feedTypeName.exists {
             let kindName = json.feedTypeName.string.isEmpty ? "动态" : json.feedTypeName.string
             return "赞了你的\(kindName)"
         }
@@ -459,17 +490,17 @@ public struct NotificationBadge: Equatable, Hashable, Sendable {
         switch endpointType {
         case "":
             message = 0
-        case "commentMeList", "commentMe":
-            commentMe = 0
+        case "atCommentMeList", "atCommentMe":
+            atCommentMe = 0
         case "atMeList", "atMe":
             atMe = 0
-            atCommentMe = 0
         case "feedLikeList", "feedLike":
             feedLike = 0
         case "contactsFollowList", "contactsFollow":
             contactsFollow = 0
         case "list", "notification":
             notification = 0
+            commentMe = 0
         default:
             break
         }

@@ -2592,40 +2592,42 @@ public enum API: Sendable {
         return NotificationBadge(json: json.data)
     }
 
-    public static func notifications(type: String, page: Int) async throws -> [NotificationItem] {
-        let candidates: [String]
+    public static func notifications(type: String, page: Int, lastItem: String? = nil) async throws -> [NotificationItem] {
+        let endpoint: String
         switch type {
-        case "commentMeList", "commentMe":
-            candidates = ["commentMeList", "commentList"]
+        case "atCommentMeList", "atCommentMe":
+            endpoint = "atCommentMeList"
         case "atMeList", "atMe":
-            candidates = ["atMeList", "atList", "atCommentMeList"]
+            endpoint = "atMeList"
         case "feedLikeList", "feedLike":
-            candidates = ["feedLikeList", "likeList"]
+            endpoint = "feedLikeList"
         case "contactsFollowList", "contactsFollow":
-            candidates = ["contactsFollowList", "followList"]
+            endpoint = "contactsFollowList"
+        case "list", "notification", "commentMeList", "commentMe":
+            endpoint = "list"
         default:
-            candidates = [type]
+            endpoint = type
         }
 
-        var lastError: Error?
-        for endpoint in candidates {
-            do {
-                let json = try await client.get("/v6/notification/\(endpoint)", ["page": String(page)])
-                return json.data.array.map { NotificationItem(json: $0) }
-            } catch let error as APIError {
-                lastError = error
-                if case let .message(msg) = error,
-                   msg.lowercased().contains("does not exist") || msg.contains("不存在") {
-                    continue
-                }
-                throw error
-            }
+        var params = ["page": String(page)]
+        if page > 1, let lastItem, !lastItem.isEmpty {
+            params["lastItem"] = lastItem
         }
-        throw lastError ?? APIError.message("暂无通知")
+        let json = try await client.get("/v6/notification/\(endpoint)", params)
+        return json.data.array.map { NotificationItem(json: $0, sourceEndpoint: endpoint) }
     }
 
-    public static func messageThreads(page: Int) async throws -> [MessageThread] {
-        let json = try await client.get("/v6/message/list", ["page": String(page)])
+    public static func messageThreads(page: Int, firstItem: String? = nil, lastItem: String? = nil) async throws -> [MessageThread] {
+        var params = ["page": String(page)]
+        if page > 1 {
+            if let firstItem, !firstItem.isEmpty {
+                params["firstItem"] = firstItem
+            }
+            if let lastItem, !lastItem.isEmpty {
+                params["lastItem"] = lastItem
+            }
+        }
+        let json = try await client.get("/v6/message/list", params)
         return json.data.array.map { MessageThread(json: $0) }
     }
 

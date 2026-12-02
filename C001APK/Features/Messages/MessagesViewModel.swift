@@ -4,23 +4,23 @@ import Observation
 import SwiftUI
 
 public enum MessagesSegment: String, CaseIterable, Identifiable, Sendable {
+    case all = "全部通知"
     case chat = "私信"
-    case reply = "回复"
-    case atMe = "@我"
+    case atComment = "@评论"
+    case atMe = "@动态"
     case likes = "赞"
     case follow = "粉丝"
-    case system = "通知"
 
     public var id: String { rawValue }
 
     var notificationEndpointType: String {
         switch self {
+        case .all: return "list"
         case .chat: return ""
-        case .reply: return "commentMeList"
+        case .atComment: return "atCommentMeList"
         case .atMe: return "atMeList"
         case .likes: return "feedLikeList"
         case .follow: return "contactsFollowList"
-        case .system: return "list"
         }
     }
 }
@@ -28,7 +28,7 @@ public enum MessagesSegment: String, CaseIterable, Identifiable, Sendable {
 @MainActor
 @Observable
 public final class MessagesViewModel {
-    public var segment: MessagesSegment = .chat
+    public var segment: MessagesSegment = .all
     public private(set) var threads: [MessageThread] = []
     public private(set) var notificationsBySegment: [MessagesSegment: [NotificationItem]] = [:]
     public private(set) var loadingSegments: Set<MessagesSegment> = []
@@ -38,6 +38,8 @@ public final class MessagesViewModel {
     public private(set) var errorBySegment: [MessagesSegment: String] = [:]
 
     private var pageBySegment: [MessagesSegment: Int] = [:]
+    private var firstItemBySegment: [MessagesSegment: String] = [:]
+    private var lastItemBySegment: [MessagesSegment: String] = [:]
     private var sessionMarker = -1
 
     public init() {}
@@ -53,26 +55,33 @@ public final class MessagesViewModel {
             hasMoreBySegment.removeAll()
             errorBySegment.removeAll()
             pageBySegment.removeAll()
+            firstItemBySegment.removeAll()
+            lastItemBySegment.removeAll()
         }
     }
 
     public func unreadCount(for targetSegment: MessagesSegment, appState: AppState) -> Int {
         switch targetSegment {
+        case .all:
+            if loadedSegments.contains(.all), let items = notificationsBySegment[.all] {
+                return items.filter { !appState.isNotificationRead($0) }.count
+            }
+            return appState.badge.notification + appState.badge.commentMe
         case .chat:
             if loadedSegments.contains(.chat) {
                 return threads.reduce(0) { $0 + appState.effectiveThreadUnreadCount($1) }
             }
             return appState.badge.message
-        case .reply:
-            if loadedSegments.contains(.reply), let items = notificationsBySegment[.reply] {
+        case .atComment:
+            if loadedSegments.contains(.atComment), let items = notificationsBySegment[.atComment] {
                 return items.filter { !appState.isNotificationRead($0) }.count
             }
-            return appState.badge.commentMe
+            return appState.badge.atCommentMe
         case .atMe:
             if loadedSegments.contains(.atMe), let items = notificationsBySegment[.atMe] {
                 return items.filter { !appState.isNotificationRead($0) }.count
             }
-            return appState.badge.atMe + appState.badge.atCommentMe
+            return appState.badge.atMe
         case .likes:
             if loadedSegments.contains(.likes), let items = notificationsBySegment[.likes] {
                 return items.filter { !appState.isNotificationRead($0) }.count
@@ -83,11 +92,6 @@ public final class MessagesViewModel {
                 return items.filter { !appState.isNotificationRead($0) }.count
             }
             return appState.badge.contactsFollow
-        case .system:
-            if loadedSegments.contains(.system), let items = notificationsBySegment[.system] {
-                return items.filter { !appState.isNotificationRead($0) }.count
-            }
-            return appState.badge.notification
         }
     }
 
@@ -129,6 +133,8 @@ public final class MessagesViewModel {
             if targetSegment != .chat, let existing = notificationsBySegment[targetSegment], !existing.isEmpty { return }
         }
         pageBySegment[targetSegment] = 1
+        firstItemBySegment[targetSegment] = nil
+        lastItemBySegment[targetSegment] = nil
         hasMoreBySegment[targetSegment] = true
         errorBySegment[targetSegment] = nil
         loadingSegments.insert(targetSegment)
@@ -167,8 +173,18 @@ public final class MessagesViewModel {
         let expectedSession = appState.sessionVersion
         do {
             if targetSegment == .chat {
-                let items = try await API.messageThreads(page: page)
+                let items = try await API.messageThreads(
+                    page: page,
+                    firstItem: append ? firstItemBySegment[targetSegment] : nil,
+                    lastItem: append ? lastItemBySegment[targetSegment] : nil
+                )
                 guard expectedSession == appState.sessionVersion else { return }
+                if !append, let firstID = items.first?.id, !firstID.isEmpty {
+                    firstItemBySegment[targetSegment] = firstID
+                }
+                if let lastID = items.last?.id, !lastID.isEmpty {
+                    lastItemBySegment[targetSegment] = lastID
+                }
                 if append {
                     var seen = Set(threads.map(\.id))
                     let unique = items.filter { seen.insert($0.id).inserted }
@@ -184,8 +200,18 @@ public final class MessagesViewModel {
                 }
                 pageBySegment[targetSegment] = page
             } else {
-                let items = try await API.notifications(type: targetSegment.notificationEndpointType, page: page)
+                let items = try await API.notifications(
+                    type: targetSegment.notificationEndpointType,
+                    page: page,
+                    lastItem: append ? lastItemBySegment[targetSegment] : nil
+                )
                 guard expectedSession == appState.sessionVersion else { return }
+                if !append, let firstID = items.first?.rawEntityID, !firstID.isEmpty {
+                    firstItemBySegment[targetSegment] = firstID
+                }
+                if let lastID = items.last?.rawEntityID, !lastID.isEmpty {
+                    lastItemBySegment[targetSegment] = lastID
+                }
                 for item in items {
                     if let initialFeed = item.initialFeed {
                         appState.cacheFeedDetail(initialFeed, verified: false)

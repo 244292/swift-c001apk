@@ -5,7 +5,7 @@ public struct MessagesView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.zoomNamespace) private var zoomNamespace
     @State private var viewModel = MessagesViewModel()
-    @State private var scrolledSegment: MessagesSegment? = .chat
+    @State private var scrolledSegment: MessagesSegment? = .all
     @State private var transitionSeed = UUID().uuidString
 
     public init() {}

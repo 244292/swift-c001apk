@@ -13,6 +13,7 @@ public struct FeedDetailView: View {
     @State private var detailSeed = UUID().uuidString
     @State private var observedTab: RootTab?
     @State private var selectedReplyForThread: ReplyItem?
+    @State private var pendingReplySheetAction: (@MainActor () -> Void)?
     @State private var engagementMode: EngagementSelection?
     @State private var isExporting = false
     @State private var pendingExport: PreparedExportResult?
@@ -205,12 +206,25 @@ public struct FeedDetailView: View {
             appState.updateFeedAccessoryPayload(newPayload, forSeed: detailSeed)
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
-        .sheet(item: $selectedReplyForThread) { reply in
-            ReplyThreadSheet(rootReply: reply, feedAuthorUID: viewModel.feed?.uid ?? "") { updatedRoot in
-                if let idx = viewModel.replies.firstIndex(where: { $0.id == updatedRoot.id }) {
-                    viewModel.replies[idx] = updatedRoot
-                }
+        .sheet(item: $selectedReplyForThread, onDismiss: {
+            if let action = pendingReplySheetAction {
+                pendingReplySheetAction = nil
+                action()
             }
+        }) { reply in
+            ReplyThreadSheet(
+                rootReply: reply,
+                feedAuthorUID: viewModel.feed?.uid ?? "",
+                onRootReplyUpdated: { updatedRoot in
+                    if let idx = viewModel.replies.firstIndex(where: { $0.id == updatedRoot.id }) {
+                        viewModel.replies[idx] = updatedRoot
+                    }
+                },
+                onRequestDismissAndRun: { action in
+                    pendingReplySheetAction = action
+                    selectedReplyForThread = nil
+                }
+            )
         }
         .sheet(item: $engagementMode) { selection in
             EngagementListView(mode: selection.mode)
