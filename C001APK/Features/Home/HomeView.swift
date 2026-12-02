@@ -7,8 +7,10 @@ public struct HomeView: View {
     @Namespace private var fallbackNamespace
     @State private var viewModel = HomeFeedViewModel()
     @State private var followViewModel = FollowViewModel()
-    @State private var selectedDisplayTab: HomeDisplayTab = .builtin(.feed)
-    @State private var scrolledDisplayTab: HomeDisplayTab? = .builtin(.feed)
+    @State private var selectedDisplayTab: HomeDisplayTab?
+    @State private var scrolledDisplayTab: HomeDisplayTab?
+    @State private var pendingAlignmentTab: HomeDisplayTab?
+    @State private var didAttemptInitialTabResync = false
     @State private var showTabEditor = false
     @State private var fabState = HomeFabState()
     @State private var navAvatarSeed = UUID().uuidString
@@ -28,35 +30,58 @@ public struct HomeView: View {
 
     public var body: some View {
         let displayTabs: [HomeDisplayTab] = appState.settings.homeTabConfig.visibleDisplayTabs
-        let activeDisplayTab = displayTabs.contains(selectedDisplayTab) ? selectedDisplayTab : .builtin(.feed)
+        let resolvedInitialTab: HomeDisplayTab = {
+            if let savedID = appState.homeSelectedDisplayTabID,
+               let matched = displayTabs.first(where: { $0.id == savedID }) {
+                return matched
+            }
+            return displayTabs.first ?? .builtin(.feed)
+        }()
+        let activeDisplayTab: HomeDisplayTab = {
+            if let selectedDisplayTab, displayTabs.contains(selectedDisplayTab) {
+                return selectedDisplayTab
+            }
+            return resolvedInitialTab
+        }()
         let activeDisplayIndex = displayTabs.firstIndex(of: activeDisplayTab) ?? 0
 
         ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 0) {
-                    ForEach(Array(displayTabs.enumerated()), id: \.element) { tabIdx, dTab in
-                        Group {
-                            if abs(tabIdx - activeDisplayIndex) <= 1 {
-                                switch dTab {
-                                case let .builtin(tab):
-                                    tabContent(for: tab)
-                                case let .server(sTab):
-                                    serverTabContent(for: sTab)
+            ScrollViewReader { horizontalProxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 0) {
+                        ForEach(Array(displayTabs.enumerated()), id: \.element) { tabIdx, dTab in
+                            Group {
+                                if abs(tabIdx - activeDisplayIndex) <= 1 {
+                                    switch dTab {
+                                    case let .builtin(tab):
+                                        tabContent(for: tab, activeDisplayTab: activeDisplayTab)
+                                    case let .server(sTab):
+                                        serverTabContent(for: sTab, activeDisplayTab: activeDisplayTab)
+                                    }
+                                } else {
+                                    Color.clear
                                 }
-                            } else {
-                                Color.clear
                             }
+                            .containerRelativeFrame(.horizontal)
+                            .frame(maxHeight: .infinity)
+                            .id(dTab)
                         }
-                        .containerRelativeFrame(.horizontal)
-                        .frame(maxHeight: .infinity)
-                        .id(dTab)
                     }
+                    .scrollTargetLayout()
                 }
-                .scrollTargetLayout()
+                .scrollTargetBehavior(.paging)
+                .scrollPosition(id: $scrolledDisplayTab)
+                .scrollClipDisabled()
+                .onScrollGeometryChange(for: HomePagerGeometry.self) { geo in
+                    HomePagerGeometry(
+                        containerWidth: geo.containerSize.width,
+                        contentWidth: geo.contentSize.width,
+                        offsetX: geo.contentOffset.x + geo.contentInsets.leading
+                    )
+                } action: { _, pagerGeo in
+                    syncInitialHorizontalPage(pagerGeo: pagerGeo, displayTabs: displayTabs, proxy: horizontalProxy)
+                }
             }
-            .scrollTargetBehavior(.paging)
-            .scrollPosition(id: $scrolledDisplayTab)
-            .scrollClipDisabled()
             .c001PageBackground()
             .safeAreaBar(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
@@ -180,14 +205,22 @@ public struct HomeView: View {
                 HomeTabsEditorSheet()
             }
             .onChange(of: displayTabs) { _, newTabs in
-                if !newTabs.contains(selectedDisplayTab) {
+                if let current = selectedDisplayTab, !newTabs.contains(current) {
                     let fallback = newTabs.first ?? .builtin(.feed)
+                    pendingAlignmentTab = nil
                     selectedDisplayTab = fallback
                     scrolledDisplayTab = fallback
+                } else if let current = selectedDisplayTab, current != newTabs.first {
+                    pendingAlignmentTab = current
+                    didAttemptInitialTabResync = false
                 }
             }
             .onChange(of: scrolledDisplayTab) { _, newTab in
+                if let pending = pendingAlignmentTab, newTab != pending {
+                    return
+                }
                 if let newTab, newTab != selectedDisplayTab, displayTabs.contains(newTab) {
+                    pendingAlignmentTab = nil
                     selectedDisplayTab = newTab
                 }
             }
@@ -209,18 +242,18 @@ public struct HomeView: View {
                 }
             }
             .onAppear {
-                if let savedID = appState.homeSelectedDisplayTabID,
-                   let matched = displayTabs.first(where: { $0.id == savedID }) {
-                    if selectedDisplayTab != matched {
-                        selectedDisplayTab = matched
-                        scrolledDisplayTab = matched
-                    }
-                } else if appState.settings.homeTabConfig.visibleTabs.contains(appState.homeSelectedTab) {
-                    let target: HomeDisplayTab = .builtin(appState.homeSelectedTab)
-                    if selectedDisplayTab != target {
-                        selectedDisplayTab = target
-                        scrolledDisplayTab = target
-                    }
+                let target = resolvedInitialTab
+                if selectedDisplayTab != target {
+                    selectedDisplayTab = target
+                }
+                if scrolledDisplayTab != target {
+                    scrolledDisplayTab = target
+                }
+                if target != displayTabs.first {
+                    pendingAlignmentTab = target
+                    didAttemptInitialTabResync = false
+                } else {
+                    pendingAlignmentTab = nil
                 }
             }
             .task(id: "\(appState.isSessionBootstrapped)|\(appState.settings.onboardingCompleted)") {
@@ -339,6 +372,7 @@ public struct HomeView: View {
             selection: activeTab,
             titleProvider: \.title,
             onSelect: { tab in
+                pendingAlignmentTab = nil
                 selectedDisplayTab = tab
             },
             onReselect: { tab in
@@ -351,7 +385,7 @@ public struct HomeView: View {
     }
 
     @ViewBuilder
-    private func tabContent(for tab: HomeTabType) -> some View {
+    private func tabContent(for tab: HomeTabType, activeDisplayTab: HomeDisplayTab) -> some View {
         if tab == .follow {
             let activeSeg = followViewModel.segment
             FollowSegmentPageView(viewModel: followViewModel, seg: activeSeg) { oldOffset, newOffset in
@@ -359,7 +393,7 @@ public struct HomeView: View {
                     pageID: "follow-\(activeSeg.rawValue)",
                     oldOffset: oldOffset,
                     newOffset: newOffset,
-                    isActivePage: HomeDisplayTab.builtin(.follow) == selectedDisplayTab
+                    isActivePage: HomeDisplayTab.builtin(.follow) == activeDisplayTab
                 )
             }
         } else {
@@ -419,7 +453,7 @@ public struct HomeView: View {
                     pageID: HomeDisplayTab.builtin(tab).id,
                     oldOffset: oldOffset,
                     newOffset: newOffset,
-                    isActivePage: HomeDisplayTab.builtin(tab) == selectedDisplayTab
+                    isActivePage: HomeDisplayTab.builtin(tab) == activeDisplayTab
                 )
             }
             .refreshable {
@@ -429,7 +463,7 @@ public struct HomeView: View {
         }
     }
     @ViewBuilder
-    private func serverTabContent(for tab: ServerHomeTab) -> some View {
+    private func serverTabContent(for tab: ServerHomeTab, activeDisplayTab: HomeDisplayTab) -> some View {
         let rows = viewModel.serverRowsByID[tab.id] ?? []
         let isLoading = viewModel.loadingServerTabIDs.contains(tab.id)
         let errorMessage = viewModel.errorByServerTabID[tab.id]
@@ -485,13 +519,63 @@ public struct HomeView: View {
                 pageID: HomeDisplayTab.server(tab).id,
                 oldOffset: oldOffset,
                 newOffset: newOffset,
-                isActivePage: HomeDisplayTab.server(tab) == selectedDisplayTab
+                isActivePage: HomeDisplayTab.server(tab) == activeDisplayTab
             )
         }
         .refreshable {
             await viewModel.loadInitialServerTab(tab, appState: appState, force: true)
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
+    }
+
+    private struct HomePagerGeometry: Equatable {
+        let containerWidth: CGFloat
+        let contentWidth: CGFloat
+        let offsetX: CGFloat
+    }
+
+    private func syncInitialHorizontalPage(
+        pagerGeo: HomePagerGeometry,
+        displayTabs: [HomeDisplayTab],
+        proxy: ScrollViewProxy
+    ) {
+        guard let targetTab = pendingAlignmentTab,
+              pagerGeo.containerWidth > 0,
+              let targetIndex = displayTabs.firstIndex(of: targetTab) else { return }
+        let expectedX = CGFloat(targetIndex) * pagerGeo.containerWidth
+        guard pagerGeo.contentWidth >= expectedX + pagerGeo.containerWidth - 2 else { return }
+        if abs(pagerGeo.offsetX - expectedX) <= 2 {
+            pendingAlignmentTab = nil
+            return
+        }
+        var tx = Transaction(animation: nil)
+        tx.disablesAnimations = true
+        withTransaction(tx) {
+            proxy.scrollTo(targetTab, anchor: .leading)
+        }
+        guard !didAttemptInitialTabResync else { return }
+        didAttemptInitialTabResync = true
+        Task { @MainActor in
+            var resetTx = Transaction(animation: nil)
+            resetTx.disablesAnimations = true
+            withTransaction(resetTx) {
+                if pendingAlignmentTab == targetTab {
+                    scrolledDisplayTab = nil
+                }
+            }
+            await Task.yield()
+            guard pendingAlignmentTab == targetTab else { return }
+            var jumpTx = Transaction(animation: nil)
+            jumpTx.disablesAnimations = true
+            withTransaction(jumpTx) {
+                scrolledDisplayTab = targetTab
+                proxy.scrollTo(targetTab, anchor: .leading)
+            }
+            try? await Task.sleep(for: .milliseconds(350))
+            if pendingAlignmentTab == targetTab {
+                pendingAlignmentTab = nil
+            }
+        }
     }
 }
 
