@@ -43,7 +43,6 @@ public final class MessagesViewModel {
     private var sessionMarker = -1
     private var recentSegmentOrder: [MessagesSegment] = []
     private let maxCachedSegments = 4
-    private let maxCachedItemsPerSegment = 240
     private var activeTasks: [MessagesSegment: Task<Void, Never>] = [:]
     private var fetchTokensBySegment: [MessagesSegment: UUID] = [:]
     private var didRefreshBadgeThisVisit = false
@@ -261,13 +260,9 @@ public final class MessagesViewModel {
                 if append {
                     var seen = Set(threads.map(\.id))
                     let unique = items.filter { seen.insert($0.id).inserted }
-                    withAnimation(.smooth(duration: 0.24)) {
-                        let combined = threads + unique
-                        threads = combined.count > maxCachedItemsPerSegment
-                            ? Array(combined.prefix(maxCachedItemsPerSegment))
-                            : combined
-                    }
-                    hasMoreBySegment[targetSegment] = !unique.isEmpty && threads.count < maxCachedItemsPerSegment
+                    threads.append(contentsOf: unique)
+                    hasMoreBySegment[targetSegment] = !unique.isEmpty
+                    preheatThreadMedia(unique, from: -1)
                 } else {
                     withAnimation(.smooth(duration: 0.24)) {
                         threads = items
@@ -304,14 +299,9 @@ public final class MessagesViewModel {
                     let current = notificationsBySegment[targetSegment] ?? []
                     var seen = Set(current.map(\.id))
                     let unique = items.filter { seen.insert($0.id).inserted }
-                    let combined = current + unique
-                    let capped = combined.count > maxCachedItemsPerSegment
-                        ? Array(combined.prefix(maxCachedItemsPerSegment))
-                        : combined
-                    withAnimation(.smooth(duration: 0.24)) {
-                        notificationsBySegment[targetSegment] = capped
-                    }
-                    hasMoreBySegment[targetSegment] = !unique.isEmpty && capped.count < maxCachedItemsPerSegment
+                    notificationsBySegment[targetSegment] = current + unique
+                    hasMoreBySegment[targetSegment] = !unique.isEmpty
+                    preheatNotificationMedia(unique, from: -1)
                 } else {
                     withAnimation(.smooth(duration: 0.24)) {
                         notificationsBySegment[targetSegment] = items

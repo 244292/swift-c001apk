@@ -33,8 +33,8 @@ public struct HomeView: View {
 
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 0) {
-                    ForEach(Array(displayTabs.enumerated()), id: \.element.id) { tabIdx, dTab in
+                HStack(spacing: 0) {
+                    ForEach(Array(displayTabs.enumerated()), id: \.element) { tabIdx, dTab in
                         Group {
                             if abs(tabIdx - activeDisplayIndex) <= 1 {
                                 switch dTab {
@@ -198,12 +198,9 @@ public struct HomeView: View {
                 }
                 fabState.syncForActivePage(pageID: pageID(for: newTab))
                 if scrolledDisplayTab != newTab {
-                    withAnimation(.snappy(duration: 0.25)) {
+                    withAnimation(.snappy(duration: 0.24)) {
                         scrolledDisplayTab = newTab
                     }
-                }
-                withAnimation(.snappy(duration: 0.25)) {
-                    proxy.scrollTo("tab-chip-\(newTab.id)", anchor: .center)
                 }
             }
             .onChange(of: followViewModel.segment) { _, _ in
@@ -343,7 +340,6 @@ public struct HomeView: View {
             titleProvider: \.title,
             onSelect: { tab in
                 selectedDisplayTab = tab
-                scrolledDisplayTab = tab
             },
             onReselect: { tab in
                 withAnimation(.snappy) {
@@ -367,44 +363,50 @@ public struct HomeView: View {
                 )
             }
         } else {
-        let rows = viewModel.rowsByTab[tab] ?? []
-        let isLoading = viewModel.loadingTabs.contains(tab)
-        let hasLoaded = viewModel.loadedTabs.contains(tab)
+            let rows = viewModel.rowsByTab[tab] ?? []
+            let isLoading = viewModel.loadingTabs.contains(tab)
+            let hasLoaded = viewModel.loadedTabs.contains(tab)
 
-        if (!hasLoaded || isLoading) && rows.isEmpty {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if let error = viewModel.errorByTab[tab], rows.isEmpty {
-            ContentUnavailableView {
-                Label("加载失败", systemImage: "wifi.exclamationmark")
-            } description: {
-                Text(error)
-            } actions: {
-                Button("重试") {
-                    Task { await viewModel.loadInitial(tab: tab, appState: appState, force: true) }
-                }
-                .buttonStyle(.borderedProminent)
-            }
-        } else if rows.isEmpty {
-            ContentUnavailableView("暂无内容", systemImage: "tray")
-        } else {
             ScrollView {
                 VStack(spacing: 0) {
                     Color.clear.frame(height: 0).id("home-top-\(HomeDisplayTab.builtin(tab).id)")
                     LazyVStack(spacing: 10) {
-                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                            HomeRowRenderer(row: row)
-                                .onAppear {
-                                    preheatUpcomingMedia(in: rows, from: index)
-                                    if index >= rows.count - 8 {
-                                        Task { await viewModel.loadMore(tab: tab, appState: appState) }
-                                    }
-                                }
-                        }
-
-                        if viewModel.loadingMoreTabs.contains(tab) {
+                        if (!hasLoaded || isLoading) && rows.isEmpty {
                             ProgressView()
-                                .padding(.vertical, 16)
+                                .frame(maxWidth: .infinity, minHeight: 280)
+                                .padding(.vertical, 48)
+                        } else if let error = viewModel.errorByTab[tab], rows.isEmpty {
+                            ContentUnavailableView {
+                                Label("加载失败", systemImage: "wifi.exclamationmark")
+                            } description: {
+                                Text(error)
+                            } actions: {
+                                Button("重试") {
+                                    Task { await viewModel.loadInitial(tab: tab, appState: appState, force: true) }
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 280)
+                            .padding(.vertical, 32)
+                        } else if rows.isEmpty {
+                            ContentUnavailableView("暂无内容", systemImage: "tray")
+                                .frame(maxWidth: .infinity, minHeight: 280)
+                                .padding(.vertical, 32)
+                        } else {
+                            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                                HomeRowRenderer(row: row)
+                                    .onAppear {
+                                        preheatUpcomingMedia(in: rows, from: index)
+                                        if index >= rows.count - 8 {
+                                            Task { await viewModel.loadMore(tab: tab, appState: appState) }
+                                        }
+                                    }
+                            }
+
+                            if viewModel.loadingMoreTabs.contains(tab) {
+                                ProgressView()
+                                    .padding(.vertical, 16)
+                            }
                         }
                     }
                     .padding(.bottom, 16)
@@ -425,7 +427,6 @@ public struct HomeView: View {
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
         }
-        }
     }
     @ViewBuilder
     private func serverTabContent(for tab: ServerHomeTab) -> some View {
@@ -433,27 +434,32 @@ public struct HomeView: View {
         let isLoading = viewModel.loadingServerTabIDs.contains(tab.id)
         let errorMessage = viewModel.errorByServerTabID[tab.id]
 
-        if isLoading && rows.isEmpty {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if let errorMessage, rows.isEmpty {
-            ContentUnavailableView {
-                Label("加载失败", systemImage: "wifi.exclamationmark")
-            } description: {
-                Text(errorMessage)
-            } actions: {
-                Button("重试") {
-                    Task { await viewModel.loadInitialServerTab(tab, appState: appState, force: true) }
-                }
-                .buttonStyle(.borderedProminent)
-            }
-        } else if rows.isEmpty {
-            ContentUnavailableView("暂无内容", systemImage: "tray")
-        } else {
-            ScrollView {
-                VStack(spacing: 0) {
-                    Color.clear.frame(height: 0).id("home-top-\(HomeDisplayTab.server(tab).id)")
-                    LazyVStack(spacing: 10) {
+        ScrollView {
+            VStack(spacing: 0) {
+                Color.clear.frame(height: 0).id("home-top-\(HomeDisplayTab.server(tab).id)")
+                LazyVStack(spacing: 10) {
+                    if isLoading && rows.isEmpty {
+                        ProgressView()
+                            .frame(maxWidth: .infinity, minHeight: 280)
+                            .padding(.vertical, 48)
+                    } else if let errorMessage, rows.isEmpty {
+                        ContentUnavailableView {
+                            Label("加载失败", systemImage: "wifi.exclamationmark")
+                        } description: {
+                            Text(errorMessage)
+                        } actions: {
+                            Button("重试") {
+                                Task { await viewModel.loadInitialServerTab(tab, appState: appState, force: true) }
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 280)
+                        .padding(.vertical, 32)
+                    } else if rows.isEmpty {
+                        ContentUnavailableView("暂无内容", systemImage: "tray")
+                            .frame(maxWidth: .infinity, minHeight: 280)
+                            .padding(.vertical, 32)
+                    } else {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                             HomeRowRenderer(row: row)
                                 .onAppear {
@@ -468,24 +474,24 @@ public struct HomeView: View {
                                 .padding(.vertical, 16)
                         }
                     }
-                    .padding(.bottom, 16)
                 }
+                .padding(.bottom, 16)
             }
-            .onScrollGeometryChange(for: CGFloat.self) { geo in
-                geo.contentOffset.y + geo.contentInsets.top
-            } action: { oldOffset, newOffset in
-                fabState.recordScroll(
-                    pageID: HomeDisplayTab.server(tab).id,
-                    oldOffset: oldOffset,
-                    newOffset: newOffset,
-                    isActivePage: HomeDisplayTab.server(tab) == selectedDisplayTab
-                )
-            }
-            .refreshable {
-                await viewModel.loadInitialServerTab(tab, appState: appState, force: true)
-            }
-            .scrollEdgeEffectStyle(.soft, for: .top)
         }
+        .onScrollGeometryChange(for: CGFloat.self) { geo in
+            geo.contentOffset.y + geo.contentInsets.top
+        } action: { oldOffset, newOffset in
+            fabState.recordScroll(
+                pageID: HomeDisplayTab.server(tab).id,
+                oldOffset: oldOffset,
+                newOffset: newOffset,
+                isActivePage: HomeDisplayTab.server(tab) == selectedDisplayTab
+            )
+        }
+        .refreshable {
+            await viewModel.loadInitialServerTab(tab, appState: appState, force: true)
+        }
+        .scrollEdgeEffectStyle(.soft, for: .top)
     }
 }
 

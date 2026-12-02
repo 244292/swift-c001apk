@@ -71,7 +71,10 @@ public final class AppState {
     @ObservationIgnored private var readNotificationOrder: [String] = []
     @ObservationIgnored private var unreadOverrideNotificationIDs: Set<String> = []
     @ObservationIgnored private var unreadOverrideBucketByID: [String: String] = [:]
-    @ObservationIgnored private var inferredUnreadByBucket: [String: [String]] = [:]
+    @ObservationIgnored private var inferredUnreadByBucket: [String: [String]] = [:] {
+        didSet { rebuildInferredUnreadIDSet() }
+    }
+    @ObservationIgnored private var inferredUnreadIDSet: Set<String> = []
     @ObservationIgnored private var readThreadTimestamps: [String: TimeInterval] = [:]
     @ObservationIgnored private var unreadOverrideThreadIDs: Set<String> = []
     @ObservationIgnored private var lastServerBadge = NotificationBadge()
@@ -608,6 +611,14 @@ public final class AppState {
         }
     }
 
+    private func rebuildInferredUnreadIDSet() {
+        var next = Set<String>()
+        for ids in inferredUnreadByBucket.values {
+            next.formUnion(ids)
+        }
+        inferredUnreadIDSet = next
+    }
+
     private func bucketKey(forEndpointType endpointType: String) -> String? {
         switch endpointType {
         case "": return "message"
@@ -664,7 +675,7 @@ public final class AppState {
         if readNotificationIDs.contains(item.id) {
             return true
         }
-        if inferredUnreadByBucket.values.contains(where: { $0.contains(item.id) }) {
+        if inferredUnreadIDSet.contains(item.id) {
             return false
         }
         return true
