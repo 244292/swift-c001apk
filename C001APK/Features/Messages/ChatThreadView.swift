@@ -507,22 +507,10 @@ public struct ChatThreadView: View {
     @State private var draftText = ""
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var lastObservedTailID: String?
-    @State private var isNearBottom = true
     @State private var isLoadingOlderKeepAnchor = false
     @State private var loadedImageSizes: [String: CGSize] = [:]
     @State private var showEmojiPanel = false
-    @State private var isEmojiMounted = false
-    @State private var isKeyboardVisible = false
-    @State private var emojiUnmountTask: Task<Void, Never>?
-    @State private var scrollSettleTask: Task<Void, Never>?
-    @State private var bottomFollowProtectUntil: Date = .distantPast
     @FocusState private var isComposerFocused: Bool
-
-    private struct ScrollBottomSnapshot: Equatable {
-        let isNearBottom: Bool
-        let floorMetric: CGFloat
-        let contentOffsetY: CGFloat
-    }
 
     private let bottomAnchorID = "chat-bottom-anchor"
 
@@ -613,30 +601,13 @@ public struct ChatThreadView: View {
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .scrollDismissesKeyboard(.interactively)
-            .onScrollGeometryChange(for: ScrollBottomSnapshot.self) { geo in
-                let maxOffsetY = max(-geo.contentInsets.top, geo.contentSize.height + geo.contentInsets.bottom - geo.containerSize.height)
-                return ScrollBottomSnapshot(
-                    isNearBottom: (maxOffsetY - geo.contentOffset.y) <= 120,
-                    floorMetric: geo.contentInsets.bottom - geo.containerSize.height,
-                    contentOffsetY: geo.contentOffset.y
-                )
-            } action: { oldValue, newValue in
-                let viewportShrank = (newValue.floorMetric - oldValue.floorMetric) > 6
-                let userScrolledUp = (newValue.contentOffsetY - oldValue.contentOffsetY) < -4 && !viewportShrank
-                if userScrolledUp {
-                    scrollSettleTask?.cancel()
-                    bottomFollowProtectUntil = .distantPast
-                    isNearBottom = newValue.isNearBottom
-                } else if viewportShrank && isNearBottom {
-                    scheduleAnimatedBottomScroll(proxy: proxy, immediate: true, forceFollow: true)
-                } else if Date() >= bottomFollowProtectUntil {
-                    isNearBottom = newValue.isNearBottom
-                }
-            }
             .contentShape(Rectangle())
             .onTapGesture {
-                if isComposerFocused || showEmojiPanel || isKeyboardVisible {
-                    dismissKeyboardAndEmoji()
+                if isComposerFocused {
+                    isComposerFocused = false
+                }
+                if showEmojiPanel {
+                    showEmojiPanel = false
                 }
             }
             .onChange(of: items.last?.id) { _, lastID in
@@ -645,51 +616,20 @@ public struct ChatThreadView: View {
                 guard lastID != lastObservedTailID else { return }
                 lastObservedTailID = lastID
                 if isInitialArrival {
-                    scheduleInitialBottomAlignment(proxy: proxy)
+                    scrollToBottomWithoutAnimation(proxy: proxy)
                 } else {
                     let activeUID = appState.accounts.activeUID ?? ""
                     let isTailMine = items.last.map { !$0.fromUID.isEmpty && $0.fromUID == activeUID } ?? false
-                    if isTailMine || isNearBottom {
-                        scheduleAnimatedBottomScroll(proxy: proxy, immediate: true, forceFollow: isTailMine || isNearBottom)
+                    if isTailMine {
+                        withAnimation(.easeOut(duration: 0.22)) {
+                            proxy.scrollTo(bottomAnchorID, anchor: .bottom)
+                        }
                     }
-                }
-            }
-            .onChange(of: isComposerFocused) { _, focused in
-                if focused {
-                    let shouldFollow = isNearBottom
-                    if showEmojiPanel {
-                        collapseEmojiPanel(duration: 0.24)
-                    }
-                    if shouldFollow {
-                        scheduleAnimatedBottomScroll(proxy: proxy, immediate: true, forceFollow: true)
-                    }
-                }
-            }
-            .onChange(of: showEmojiPanel) { _, visible in
-                if visible && isNearBottom {
-                    scheduleAnimatedBottomScroll(proxy: proxy, immediate: true, forceFollow: true)
-                }
-            }
-            .onChange(of: isKeyboardVisible) { _, visible in
-                if visible && isNearBottom {
-                    scheduleAnimatedBottomScroll(proxy: proxy, immediate: true, forceFollow: true)
                 }
             }
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 composerBar
             }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            isKeyboardVisible = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            isKeyboardVisible = false
-        }
-        .onDisappear {
-            emojiUnmountTask?.cancel()
-            emojiUnmountTask = nil
-            scrollSettleTask?.cancel()
-            scrollSettleTask = nil
         }
         .c001PageBackground()
         .navigationTitle(peerName.isEmpty ? "私信" : peerName)
@@ -1061,173 +1001,84 @@ public struct ChatThreadView: View {
         return CGFloat(width / height)
     }
 
-    private func scheduleInitialBottomAlignment(proxy: ScrollViewProxy) {
-        isNearBottom = true
-        bottomFollowProtectUntil = Date().addingTimeInterval(0.35)
-        scrollSettleTask?.cancel()
+    private func scrollToBottomWithoutAnimation(proxy: ScrollViewProxy) {
         var tx = Transaction(animation: nil)
         tx.disablesAnimations = true
         withTransaction(tx) {
             proxy.scrollTo(bottomAnchorID, anchor: .bottom)
         }
-        scrollSettleTask = Task { @MainActor in
+        Task { @MainActor in
             await Task.yield()
-            guard !Task.isCancelled else { return }
             var yieldTx = Transaction(animation: nil)
             yieldTx.disablesAnimations = true
             withTransaction(yieldTx) {
                 proxy.scrollTo(bottomAnchorID, anchor: .bottom)
-            }
-            try? await Task.sleep(for: .milliseconds(120))
-            guard !Task.isCancelled else { return }
-            var settleTx = Transaction(animation: nil)
-            settleTx.disablesAnimations = true
-            withTransaction(settleTx) {
-                proxy.scrollTo(bottomAnchorID, anchor: .bottom)
-            }
-        }
-    }
-
-    private func scheduleAnimatedBottomScroll(proxy: ScrollViewProxy, immediate: Bool = false, forceFollow: Bool = false) {
-        let shouldStick = forceFollow || isNearBottom
-        guard shouldStick else { return }
-        isNearBottom = true
-        bottomFollowProtectUntil = Date().addingTimeInterval(0.45)
-        scrollSettleTask?.cancel()
-        if immediate {
-            withAnimation(.snappy(duration: 0.25)) {
-                proxy.scrollTo(bottomAnchorID, anchor: .bottom)
-            }
-        }
-        scrollSettleTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(90))
-            guard !Task.isCancelled else { return }
-            withAnimation(.snappy(duration: 0.24)) {
-                proxy.scrollTo(bottomAnchorID, anchor: .bottom)
-            }
-            try? await Task.sleep(for: .milliseconds(160))
-            guard !Task.isCancelled else { return }
-            withAnimation(.snappy(duration: 0.22)) {
-                proxy.scrollTo(bottomAnchorID, anchor: .bottom)
-            }
-        }
-    }
-
-    private func collapseEmojiPanel(duration: Double) {
-        emojiUnmountTask?.cancel()
-        withAnimation(.easeOut(duration: duration)) {
-            showEmojiPanel = false
-        }
-        emojiUnmountTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(Int(duration * 1000) + 30))
-            guard !Task.isCancelled, !showEmojiPanel else { return }
-            isEmojiMounted = false
-        }
-    }
-
-    private func dismissKeyboardAndEmoji() {
-        isComposerFocused = false
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        if showEmojiPanel || isEmojiMounted {
-            collapseEmojiPanel(duration: 0.22)
-        }
-    }
-
-    private func toggleEmojiAndKeyboard() {
-        if showEmojiPanel {
-            collapseEmojiPanel(duration: 0.24)
-            isComposerFocused = true
-        } else {
-            emojiUnmountTask?.cancel()
-            emojiUnmountTask = nil
-            isComposerFocused = false
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-            isEmojiMounted = true
-            withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
-                showEmojiPanel = true
             }
         }
     }
 
     private var composerBar: some View {
         let canSend = !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let pickerHeight: CGFloat = isKeyboardVisible ? 204 : 260
-        let slotHeight: CGFloat = showEmojiPanel ? (pickerHeight + 6) : 0
 
-        return VStack(spacing: 0) {
-            GlassEffectContainer(spacing: 10) {
-                HStack(alignment: .bottom, spacing: 10) {
-                    PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                        Image(systemName: "photo")
-                            .font(.body.weight(.semibold))
-                            .frame(width: 44, height: 44)
-                            .contentShape(Circle())
-                            .glassEffect(.regular.interactive(), in: .circle)
-                            .foregroundStyle(.primary)
-                    }
-
-                    Button {
-                        toggleEmojiAndKeyboard()
-                    } label: {
-                        Image(systemName: showEmojiPanel ? "keyboard" : "face.smiling")
-                            .font(.body.weight(.semibold))
-                            .contentTransition(.identity)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Circle())
-                            .glassEffect(.regular.interactive(), in: .circle)
-                            .foregroundStyle(showEmojiPanel ? Color.accentColor : Color.primary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(showEmojiPanel ? "切换键盘" : "选择表情")
-
-                    TextField("发私信…", text: $draftText, axis: .vertical)
-                        .font(.body)
-                        .lineLimit(1...5)
-                        .focused($isComposerFocused)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .frame(minHeight: 44)
-                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-
-                    Button {
-                        let text = draftText
-                        draftText = ""
-                        Task { await viewModel.sendText(text, appState: appState) }
-                    } label: {
-                        Image(systemName: "arrow.up")
-                            .font(.body.weight(.bold))
-                            .frame(width: 44, height: 44)
-                            .background(
-                                canSend ? Color(red: 0.0, green: 0.478, blue: 1.0) : Color.clear,
-                                in: Circle()
-                            )
-                            .glassEffect(.regular.interactive(), in: .circle)
-                            .foregroundStyle(canSend ? Color.white : Color.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!canSend)
+        return GlassEffectContainer(spacing: 10) {
+            HStack(alignment: .bottom, spacing: 10) {
+                PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                    Image(systemName: "photo")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .foregroundStyle(.primary)
                 }
-            }
-            .padding(.bottom, 8)
 
-            if isEmojiMounted || showEmojiPanel {
-                ZStack(alignment: .top) {
-                    EmojiPickerView(height: pickerHeight) { name in
+                Button {
+                    showEmojiPanel.toggle()
+                } label: {
+                    Image(systemName: "face.smiling")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .foregroundStyle(showEmojiPanel ? Color.accentColor : Color.primary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("选择表情")
+                .popover(isPresented: $showEmojiPanel, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
+                    EmojiPickerView(width: 316, height: 276) { name in
                         draftText += name
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.06), lineWidth: 0.5)
-                    }
-                    .padding(.bottom, 6)
-                    .opacity(showEmojiPanel ? 1 : 0)
+                    .presentationCompactAdaptation(.popover)
                 }
-                .frame(height: slotHeight, alignment: .top)
-                .clipped()
-                .allowsHitTesting(showEmojiPanel)
+
+                TextField("发私信…", text: $draftText, axis: .vertical)
+                    .font(.body)
+                    .lineLimit(1...5)
+                    .focused($isComposerFocused)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .frame(minHeight: 44)
+                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+
+                Button {
+                    let text = draftText
+                    draftText = ""
+                    Task { await viewModel.sendText(text, appState: appState) }
+                } label: {
+                    Image(systemName: "arrow.up")
+                        .font(.body.weight(.bold))
+                        .frame(width: 44, height: 44)
+                        .background(
+                            canSend ? Color(red: 0.0, green: 0.478, blue: 1.0) : Color.clear,
+                            in: Circle()
+                        )
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .foregroundStyle(canSend ? Color.white : Color.secondary)
+                }
+                .buttonStyle(.plain)
+                .disabled(!canSend)
             }
         }
+        .padding(.bottom, 8)
         .padding(.horizontal, 14)
         .padding(.top, 6)
     }

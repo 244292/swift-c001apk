@@ -27,6 +27,7 @@ public struct EmojiPickerView: View {
         "✨", "🎉", "🎊", "💯", "💢", "💥", "💫", "💦"
     ]
 
+    public let width: CGFloat?
     public let height: CGFloat
     public let onSelect: (String) -> Void
 
@@ -34,7 +35,8 @@ public struct EmojiPickerView: View {
     @State private var selectedCategory: Category = .coolapk
     @State private var recentItems: [String] = Self.loadRecentItems()
 
-    public init(height: CGFloat = 220, onSelect: @escaping (String) -> Void) {
+    public init(width: CGFloat? = nil, height: CGFloat = 276, onSelect: @escaping (String) -> Void) {
+        self.width = width
         self.height = height
         self.onSelect = onSelect
     }
@@ -94,16 +96,16 @@ public struct EmojiPickerView: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
             .background(Color(.tertiarySystemFill), in: Capsule())
             .overlay {
                 Capsule()
                     .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
             }
             .padding(.horizontal, 12)
-            .padding(.top, 8)
-            .padding(.bottom, 6)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
 
             if !isSearching {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -120,7 +122,7 @@ public struct EmojiPickerView: View {
                                     .padding(.horizontal, 11)
                                     .padding(.vertical, 5)
                                     .background(
-                                        isSelected ? Color.accentColor.opacity(0.16) : Color(.tertiarySystemFill),
+                                        isSelected ? Color.accentColor.opacity(0.18) : Color(.tertiarySystemFill),
                                         in: Capsule()
                                     )
                                     .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
@@ -131,40 +133,42 @@ public struct EmojiPickerView: View {
                     .padding(.horizontal, 12)
                 }
                 .scrollEdgeEffectHidden(true)
-                .padding(.bottom, 4)
+                .padding(.bottom, 6)
             }
 
             ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.adaptive(minimum: 40), spacing: 8), count: 7), spacing: 10) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 8) {
                     ForEach(displayedItems, id: \.self) { item in
                         Button {
                             recordRecent(item)
                             onSelect(item)
                         } label: {
-                            if let image = EmojiBundleStore.image(named: item) {
-                                Image(uiImage: image)
-                                    .resizable()
-                                    .scaledToFit()
-                                    .frame(width: 28, height: 28)
-                                    .padding(4)
-                            } else {
-                                Text(item)
-                                    .font(.system(size: 24))
-                                    .frame(width: 36, height: 36)
+                            Group {
+                                if let image = EmojiBundleStore.image(named: item) {
+                                    Image(uiImage: image)
+                                        .resizable()
+                                        .scaledToFit()
+                                        .frame(width: 28, height: 28)
+                                } else {
+                                    Text(item)
+                                        .font(.system(size: 24))
+                                }
                             }
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+                .padding(.top, 4)
+                .padding(.bottom, 12)
             }
             .scrollEdgeEffectHidden(true)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(height: height, alignment: .top)
+        .frame(width: width, height: height, alignment: .top)
         .clipped()
-        .background(Color(.secondarySystemBackground))
         .onAppear {
             recentItems = Self.loadRecentItems()
         }

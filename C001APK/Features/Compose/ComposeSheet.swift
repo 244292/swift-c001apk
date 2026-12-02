@@ -69,10 +69,7 @@ public struct ComposeSheet: View {
     @State private var searchedUsers: [UserBrief] = []
     @State private var searchedTopics: [TopicItem] = []
     @State private var isSearchingPicker = false
-    @State private var isKeyboardVisible = false
     @State private var keyboardOverlapHeight: CGFloat = 0
-    @State private var keyboardDidHideWaiters: [CheckedContinuation<Void, Never>] = []
-    @State private var pendingInputSwitchTask: Task<Void, Never>?
     @FocusState private var isInputFocused: Bool
     @FocusState private var isPickerSearchFocused: Bool
 
@@ -88,9 +85,6 @@ public struct ComposeSheet: View {
     }
 
     private func closeSheet() {
-        pendingInputSwitchTask?.cancel()
-        pendingInputSwitchTask = nil
-        resumeKeyboardDidHideWaiters()
         showEmojiPanel = false
         isInputFocused = false
         isPickerSearchFocused = false
@@ -161,7 +155,6 @@ public struct ComposeSheet: View {
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
-                isKeyboardVisible = true
                 updateKeyboardOverlap(from: note)
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
@@ -170,54 +163,20 @@ public struct ComposeSheet: View {
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { note in
                 updateKeyboardOverlap(from: note, hiding: true)
             }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
-                isKeyboardVisible = true
-            }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
-                isKeyboardVisible = false
                 if keyboardOverlapHeight != 0 {
                     keyboardOverlapHeight = 0
                 }
-                resumeKeyboardDidHideWaiters()
-            }
-            .onDisappear {
-                pendingInputSwitchTask?.cancel()
-                pendingInputSwitchTask = nil
-                resumeKeyboardDidHideWaiters()
             }
             .onChange(of: photoItems) { _, items in
                 handleSelectedPhotoItems(items)
             }
     }
 
-    private func resumeKeyboardDidHideWaiters() {
-        let waiters = keyboardDidHideWaiters
-        keyboardDidHideWaiters.removeAll()
-        for continuation in waiters {
-            continuation.resume()
-        }
-    }
-
-    private func waitForKeyboardDidHide(timeoutMilliseconds: Int = 450) async {
-        guard isKeyboardVisible else { return }
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            keyboardDidHideWaiters.append(continuation)
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(timeoutMilliseconds))
-                resumeKeyboardDidHideWaiters()
-            }
-        }
-    }
-
     private var composeRootContainer: some View {
         let baseBottomPadding: CGFloat = currentBottomSafeAreaInset() > 0 ? 8 : 10
-        return VStack(spacing: showEmojiPanel ? 8 : 0) {
-            composeMainGlassCard
-            if showEmojiPanel {
-                composeBottomEmojiSlot
-            }
-        }
-        .padding(.bottom, keyboardOverlapHeight + baseBottomPadding)
+        return composeMainGlassCard
+            .padding(.bottom, keyboardOverlapHeight + baseBottomPadding)
     }
 
     private var composeMainGlassCard: some View {
@@ -241,25 +200,6 @@ public struct ComposeSheet: View {
         .padding(14)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
         .padding(.horizontal, 12)
-    }
-
-    private var composeBottomEmojiSlot: some View {
-        let strokeColor = Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.06)
-        return EmojiPickerView(height: 260) { name in
-            viewModel.text += name
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(strokeColor, lineWidth: 0.5)
-        }
-        .padding(.horizontal, 12)
-        .transition(
-            .asymmetric(
-                insertion: .move(edge: .bottom).combined(with: .opacity),
-                removal: .offset(y: 28).combined(with: .opacity)
-            )
-        )
     }
 
     private func handleSelectedPhotoItems(_ items: [PhotosPickerItem]) {
@@ -316,39 +256,6 @@ public struct ComposeSheet: View {
         } else {
             withAnimation(.easeOut(duration: max(0.16, duration))) {
                 keyboardOverlapHeight = targetOverlap
-            }
-        }
-    }
-
-    private func toggleEmojiAndKeyboard() {
-        pendingInputSwitchTask?.cancel()
-        if showEmojiPanel {
-            let targetPanel = activePanel
-            withAnimation(.easeOut(duration: 0.20)) {
-                showEmojiPanel = false
-            }
-            pendingInputSwitchTask = Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(220))
-                guard !Task.isCancelled, !showEmojiPanel else { return }
-                if targetPanel == .compose {
-                    isInputFocused = true
-                } else {
-                    isPickerSearchFocused = true
-                }
-            }
-        } else {
-            let needsKeyboardDismiss = isKeyboardVisible || isInputFocused || isPickerSearchFocused
-            isInputFocused = false
-            isPickerSearchFocused = false
-            resignComposeKeyboardImmediately()
-            pendingInputSwitchTask = Task { @MainActor in
-                if needsKeyboardDismiss {
-                    await waitForKeyboardDidHide()
-                }
-                guard !Task.isCancelled else { return }
-                withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
-                    showEmojiPanel = true
-                }
             }
         }
     }
@@ -671,32 +578,22 @@ public struct ComposeSheet: View {
     }
 
     private func switchToPanel(_ panel: ActivePanel) {
-        pendingInputSwitchTask?.cancel()
         searchKeyword = ""
         searchedUsers = []
         searchedTopics = []
         isSearchingPicker = false
-        let hadEmoji = showEmojiPanel
+        showEmojiPanel = false
         withAnimation(.snappy(duration: 0.20, extraBounce: 0)) {
-            showEmojiPanel = false
             activePanel = panel
         }
-        if hadEmoji {
-            pendingInputSwitchTask = Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(210))
-                guard !Task.isCancelled, activePanel == panel, !showEmojiPanel else { return }
-                isPickerSearchFocused = true
-            }
-        } else {
-            // Directly transfer focus to the already-mounted picker search TextField without resigning
-            // first responder first, so the system keyboard stays open seamlessly without any bounce.
-            isPickerSearchFocused = true
-        }
+        // Directly transfer focus to the already-mounted picker search TextField without resigning
+        // first responder first, so the system keyboard stays open seamlessly without any bounce.
+        isPickerSearchFocused = true
     }
 
     private func switchToCompose() {
+        showEmojiPanel = false
         withAnimation(.snappy(duration: 0.20, extraBounce: 0)) {
-            showEmojiPanel = false
             activePanel = .compose
         }
         // Directly transfer focus back to the already-mounted compose TextField without closing the keyboard.
@@ -719,12 +616,10 @@ public struct ComposeSheet: View {
                 }
 
                 Button {
-                    toggleEmojiAndKeyboard()
+                    showEmojiPanel.toggle()
                 } label: {
-                    Image(systemName: showEmojiPanel ? "keyboard" : "face.smiling")
+                    Image(systemName: "face.smiling")
                         .font(.body.weight(.semibold))
-                        .contentTransition(.identity)
-                        .transaction { $0.animation = nil }
                         .frame(width: 42, height: 42)
                         .contentShape(Circle())
                         .glassEffect(.regular.interactive(), in: .circle)
@@ -732,6 +627,13 @@ public struct ComposeSheet: View {
                 }
                 .buttonStyle(.plain)
                 .contentShape(Circle())
+                .accessibilityLabel("选择表情")
+                .popover(isPresented: $showEmojiPanel, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
+                    EmojiPickerView(width: 316, height: 276) { name in
+                        viewModel.text += name
+                    }
+                    .presentationCompactAdaptation(.popover)
+                }
 
                 Button {
                     switchToPanel(.mentionUser)
