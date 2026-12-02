@@ -41,8 +41,8 @@ public actor ImagePipeline {
     private var liveFlagCache: NSCache<NSString, NSNumber> { Self.memoryStore.liveFlags }
     private let session: URLSession
     private let diskDirectory: URL
-    private var maxDiskBytes: Int64 = 500 * 1024 * 1024
-    private var pruneTargetRatio: Double = 0.50
+    private var maxDiskBytes: Int64 = 1024 * 1024 * 1024
+    private var pruneTargetRatio: Double = 0.35
     private var diskPruneTask: Task<Void, Never>?
     private var diskPruneGeneration: UInt64 = 0
     private var pendingDiskPrune = false
@@ -182,7 +182,7 @@ public actor ImagePipeline {
             case let .app(app):
                 if !app.logo.isEmpty { avatarURLs.append(app.logo) }
             case let .album(album):
-                if !album.cover.isEmpty { mediaURLs.append(FeedMedia(sourceUrl: album.cover).thumbnailUrl) }
+                if !album.cover.isEmpty { mediaURLs.append(album.cover) }
                 if !album.avatar.isEmpty { avatarURLs.append(album.avatar) }
             case let .user(user):
                 if !user.avatar.isEmpty { avatarURLs.append(user.avatar) }
@@ -267,6 +267,18 @@ public actor ImagePipeline {
             request.setValue("image/*,video/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
             request.setValue("gzip, deflate", forHTTPHeaderField: "Accept-Encoding")
             let (data, response) = try await netSession.data(for: request)
+            if let http = response as? HTTPURLResponse,
+               http.statusCode == 404,
+               url.absoluteString.lowercased().hasSuffix(coolapkThumbnailSuffix) {
+                let fallbackURLString = coolapkOriginalImageURL(url.absoluteString)
+                if fallbackURLString != url.absoluteString,
+                   let fallbackData = await fetchRawData(urlString: fallbackURLString, maxBytes: maxBytes, preserveHTTP: preserveHTTP) {
+                    Task.detached(priority: .background) {
+                        try? fallbackData.write(to: diskFile, options: .atomic)
+                    }
+                    return fallbackData
+                }
+            }
             guard let http = response as? HTTPURLResponse,
                   (200...299).contains(http.statusCode),
                   !data.isEmpty,

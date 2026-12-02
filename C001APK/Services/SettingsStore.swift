@@ -27,22 +27,6 @@ public enum AppearanceMode: Int, CaseIterable, Codable, Identifiable, Sendable {
     }
 }
 
-public enum MediaAutoLoadMode: Int, CaseIterable, Codable, Identifiable, Sendable {
-    case always = 0
-    case wifiOnly = 1
-    case never = 2
-
-    public var id: Int { rawValue }
-
-    public var label: String {
-        switch self {
-        case .always: return "始终自动加载"
-        case .wifiOnly: return "仅 Wi-Fi"
-        case .never: return "手动加载"
-        }
-    }
-}
-
 public enum MediaDisplayStyle: Int, CaseIterable, Codable, Identifiable, Sendable {
     case stackedCards = 0
     case grid = 1
@@ -145,9 +129,6 @@ public final class SettingsStore {
     }
     public var foldCoinReplies: Bool {
         didSet { defaults.set(foldCoinReplies, forKey: "settings.foldCoinReplies") }
-    }
-    public var mediaAutoLoadMode: MediaAutoLoadMode {
-        didSet { defaults.set(mediaAutoLoadMode.rawValue, forKey: "settings.mediaAutoLoadMode") }
     }
     public var mediaDisplayStyle: MediaDisplayStyle {
         didSet { defaults.set(mediaDisplayStyle.rawValue, forKey: "settings.mediaDisplayStyle") }
@@ -272,7 +253,6 @@ public final class SettingsStore {
         self.showSearchHotWords = defaults.object(forKey: "settings.showSearchHotWords") as? Bool ?? true
         self.showSearchHotRanking = defaults.object(forKey: "settings.showSearchHotRanking") as? Bool ?? true
         self.foldCoinReplies = defaults.bool(forKey: "settings.foldCoinReplies")
-        self.mediaAutoLoadMode = MediaAutoLoadMode(rawValue: defaults.integer(forKey: "settings.mediaAutoLoadMode")) ?? .always
         self.mediaDisplayStyle = MediaDisplayStyle(rawValue: defaults.integer(forKey: "settings.mediaDisplayStyle")) ?? .stackedCards
         self.disableHDR = defaults.bool(forKey: "settings.disableHDR")
         self.alwaysLoadOriginalImages = defaults.bool(forKey: "settings.alwaysLoadOriginalImages")
@@ -290,9 +270,9 @@ public final class SettingsStore {
         self.enableHapticFeedback = defaults.object(forKey: "settings.enableHapticFeedback") as? Bool ?? true
         self.livePhotoLoopPlay = defaults.bool(forKey: "settings.livePhotoLoopPlay")
         let savedMaxCacheMB = defaults.integer(forKey: "settings.maxImageCacheMB")
-        self.maxImageCacheMB = savedMaxCacheMB > 0 ? savedMaxCacheMB : 500
+        self.maxImageCacheMB = savedMaxCacheMB > 0 ? savedMaxCacheMB : 1024
         let savedTargetPercent = defaults.integer(forKey: "settings.cachePruneTargetPercent")
-        self.cachePruneTargetPercent = Self.cachePruneTargetPercentOptions.contains(savedTargetPercent) ? savedTargetPercent : 50
+        self.cachePruneTargetPercent = Self.cachePruneTargetPercentOptions.contains(savedTargetPercent) ? savedTargetPercent : 35
         self.useOledPureBlackDarkMode = defaults.bool(forKey: "settings.useOledPureBlackDarkMode")
         self.onboardingCompleted = defaults.bool(forKey: "settings.onboardingCompleted")
         self.searchHistory = defaults.stringArray(forKey: "settings.searchHistory") ?? []

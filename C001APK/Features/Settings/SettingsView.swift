@@ -79,11 +79,6 @@ public struct SettingsView: View {
                         Text(style.label).tag(style)
                     }
                 }
-                Picker("图片加载策略", selection: $settings.mediaAutoLoadMode) {
-                    ForEach(MediaAutoLoadMode.allCases) { mode in
-                        Text(mode.label).tag(mode)
-                    }
-                }
                 Toggle("始终加载原图", isOn: $settings.alwaysLoadOriginalImages)
                 Toggle("实况图片进入大图自动播放一次", isOn: $settings.livePhotoAutoPlay)
                 Toggle("实况图片大图默认循环播放", isOn: $settings.livePhotoLoopPlay)

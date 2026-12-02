@@ -451,3 +451,95 @@ public struct PinnedEntityHeaderOverlay<TabKey: Hashable, Header: View, TabStrip
         ))
     }
 }
+
+public struct HorizontalPagerGeometry: Equatable, Sendable {
+    public let containerWidth: CGFloat
+    public let contentWidth: CGFloat
+    public let offsetX: CGFloat
+
+    public init(containerWidth: CGFloat, contentWidth: CGFloat, offsetX: CGFloat) {
+        self.containerWidth = containerWidth
+        self.contentWidth = contentWidth
+        self.offsetX = offsetX
+    }
+}
+
+/// Prevents SwiftUI `ScrollView(.horizontal)` `.scrollPosition(id:)` from snapping an initially non-first
+/// default tab back to index 0 on first layout, and aligns the pager immediately without animation.
+@MainActor
+@Observable
+public final class HorizontalPagerAligner {
+    public var pendingTabID: String?
+    @ObservationIgnored
+    private var didAttemptResync = false
+
+    public init() {}
+
+    public func expectInitialTab(_ targetID: String?, firstTabID: String?) {
+        if let targetID, let firstTabID, targetID != firstTabID {
+            pendingTabID = targetID
+            didAttemptResync = false
+        } else {
+            pendingTabID = nil
+            didAttemptResync = false
+        }
+    }
+
+    public func clear() {
+        pendingTabID = nil
+        didAttemptResync = false
+    }
+
+    public func shouldIgnoreScrolledChange(_ newID: String?) -> Bool {
+        if let pending = pendingTabID, newID != pending {
+            return true
+        }
+        pendingTabID = nil
+        return false
+    }
+
+    public func syncIfNeeded(
+        geometry: HorizontalPagerGeometry,
+        tabIDs: [String],
+        proxy: ScrollViewProxy,
+        setScrolledID: @escaping @MainActor (String?) -> Void
+    ) {
+        guard let targetID = pendingTabID,
+              geometry.containerWidth > 0,
+              let targetIndex = tabIDs.firstIndex(of: targetID) else { return }
+        let expectedX = CGFloat(targetIndex) * geometry.containerWidth
+        guard geometry.contentWidth >= expectedX + geometry.containerWidth - 2 else { return }
+        if abs(geometry.offsetX - expectedX) <= 2 {
+            pendingTabID = nil
+            return
+        }
+        var tx = Transaction(animation: nil)
+        tx.disablesAnimations = true
+        withTransaction(tx) {
+            proxy.scrollTo(targetID, anchor: .leading)
+        }
+        guard !didAttemptResync else { return }
+        didAttemptResync = true
+        Task { @MainActor [weak self] in
+            var resetTx = Transaction(animation: nil)
+            resetTx.disablesAnimations = true
+            withTransaction(resetTx) {
+                if self?.pendingTabID == targetID {
+                    setScrolledID(nil)
+                }
+            }
+            await Task.yield()
+            guard let self, self.pendingTabID == targetID else { return }
+            var jumpTx = Transaction(animation: nil)
+            jumpTx.disablesAnimations = true
+            withTransaction(jumpTx) {
+                setScrolledID(targetID)
+                proxy.scrollTo(targetID, anchor: .leading)
+            }
+            try? await Task.sleep(for: .milliseconds(350))
+            if self.pendingTabID == targetID {
+                self.pendingTabID = nil
+            }
+        }
+    }
+}

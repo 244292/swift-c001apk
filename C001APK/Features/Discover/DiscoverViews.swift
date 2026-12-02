@@ -54,11 +54,13 @@ public struct TopicDetailView: View {
     @State private var recentTopicTabOrder: [String] = []
     @State private var loadedTabs: Set<String> = []
     @State private var loadingTabs: Set<String> = []
+    @State private var failedTabs: Set<String> = []
     @State private var loadingMoreTabs: Set<String> = []
     @State private var pageByTab: [String: Int] = [:]
     @State private var hasMoreByTab: [String: Bool] = [:]
     @State private var isTogglingFollow = false
     @State private var headerScroll = EntityHeaderScrollCoordinator<String>(initialHeaderHeight: 100, initialStripHeight: 52)
+    @State private var pagerAligner = HorizontalPagerAligner()
     @State private var hasInitialized = false
     @State private var didResolveTopicMetadata = false
 
@@ -98,6 +100,18 @@ public struct TopicDetailView: View {
             ?? singleDefaultTopicTab
     }
 
+    private func resolveInitialTab(from resolvedTabs: [HomeSection], topic: TopicItem?) -> HomeSection? {
+        let saved = appState.pageTabSelections["topic-\(tag)"]
+        if let saved, let matchedSaved = resolvedTabs.first(where: { $0.id == saved }) {
+            return matchedSaved
+        }
+        if let apiSel = topic?.selectedTab, !apiSel.isEmpty,
+           let matchedAPI = resolvedTabs.first(where: { $0.subtitle == apiSel || $0.id == apiSel || $0.title == apiSel }) {
+            return matchedAPI
+        }
+        return resolvedTabs.first
+    }
+
     private func sortOptions(for tabItem: HomeSection) -> [HomeSection] {
         if let dynamic = sortOptionsByTab[tabItem.id], !dynamic.isEmpty {
             return dynamic
@@ -131,26 +145,41 @@ public struct TopicDetailView: View {
                 } else {
                     let activeTopicIdx = activeTabs.firstIndex(where: { $0.id == activeTabID }) ?? 0
                     ZStack(alignment: .top) {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 0) {
-                                ForEach(Array(activeTabs.enumerated()), id: \.element.id) { idx, tabItem in
-                                    Group {
-                                        if headerScroll.isTabMounted(tabItem.id, index: idx, activeIndex: activeTopicIdx) {
-                                            topicFeedScrollPage(for: tabItem)
-                                        } else {
-                                            Color.clear
+                        ScrollViewReader { horizontalProxy in
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 0) {
+                                    ForEach(Array(activeTabs.enumerated()), id: \.element.id) { idx, tabItem in
+                                        Group {
+                                            if headerScroll.isTabMounted(tabItem.id, index: idx, activeIndex: activeTopicIdx) {
+                                                topicFeedScrollPage(for: tabItem)
+                                            } else {
+                                                Color.clear
+                                            }
                                         }
+                                        .containerRelativeFrame(.horizontal)
+                                        .frame(maxHeight: .infinity)
+                                        .id(tabItem.id)
                                     }
-                                    .containerRelativeFrame(.horizontal)
-                                    .frame(maxHeight: .infinity)
-                                    .id(tabItem.id)
                                 }
+                                .scrollTargetLayout()
                             }
-                            .scrollTargetLayout()
+                            .scrollTargetBehavior(.paging)
+                            .scrollPosition(id: $scrolledTabID)
+                            .scrollClipDisabled()
+                            .onScrollGeometryChange(for: HorizontalPagerGeometry.self) { geo in
+                                HorizontalPagerGeometry(
+                                    containerWidth: geo.containerSize.width,
+                                    contentWidth: geo.contentSize.width,
+                                    offsetX: geo.contentOffset.x + geo.contentInsets.leading
+                                )
+                            } action: { _, pagerGeo in
+                                pagerAligner.syncIfNeeded(
+                                    geometry: pagerGeo,
+                                    tabIDs: activeTabs.map(\.id),
+                                    proxy: horizontalProxy
+                                ) { scrolledTabID = $0 }
+                            }
                         }
-                        .scrollTargetBehavior(.paging)
-                        .scrollPosition(id: $scrolledTabID)
-                        .scrollClipDisabled()
 
                         PinnedEntityHeaderOverlay(
                             coordinator: headerScroll,
@@ -170,6 +199,7 @@ public struct TopicDetailView: View {
                                     selection: selectedTabItem,
                                     titleProvider: \.title,
                                     onSelect: { option in
+                                        pagerAligner.clear()
                                         activeTabID = option.id
                                     },
                                     onReselect: { option in
@@ -252,6 +282,7 @@ public struct TopicDetailView: View {
             }
             .animation(.snappy(duration: 0.24), value: !currentSortOptions.isEmpty)
             .onChange(of: scrolledTabID) { _, newValue in
+                guard !pagerAligner.shouldIgnoreScrolledChange(newValue) else { return }
                 if let newValue, newValue != activeTabID {
                     activeTabID = newValue
                 }
@@ -259,21 +290,33 @@ public struct TopicDetailView: View {
             .onChange(of: activeTabID) { _, newValue in
                 appState.pageTabSelections["topic-\(tag)"] = newValue
                 headerScroll.switchToTab(newValue)
-                if scrolledTabID != newValue {
+                failedTabs.remove(newValue)
+                if scrolledTabID != newValue, pagerAligner.pendingTabID == nil {
                     withAnimation(.snappy(duration: 0.24)) {
                         scrolledTabID = newValue
                     }
                 }
-                if let target = activeTabs.first(where: { $0.id == newValue }) {
+                if didResolveTopicMetadata,
+                   let target = activeTabs.first(where: { $0.id == newValue }) {
                     Task { await reloadFeeds(for: target, force: false) }
                 }
             }
             .onAppear {
                 if topic == nil, let cached = appState.cachedTopicDetail(tag: tag) {
                     topic = cached
+                    let resolvedTabs = cached.tabs.isEmpty ? [singleDefaultTopicTab] : cached.tabs
+                    if let initialTab = resolveInitialTab(from: resolvedTabs, topic: cached) {
+                        activeTabID = initialTab.id
+                        scrolledTabID = initialTab.id
+                        pagerAligner.expectInitialTab(initialTab.id, firstTabID: resolvedTabs.first?.id)
+                        headerScroll.activateInitialTab(initialTab.id)
+                    } else {
+                        headerScroll.activateInitialTab(activeTabID)
+                    }
                     didResolveTopicMetadata = true
+                } else {
+                    headerScroll.activateInitialTab(activeTabID)
                 }
-                headerScroll.activateInitialTab(activeTabID)
             }
             .task(id: tag) {
                 if topic == nil, let cached = appState.cachedTopicDetail(tag: tag) {
@@ -294,28 +337,19 @@ public struct TopicDetailView: View {
                 hasInitialized = (loadedTopic != nil)
                 let effectiveTopic = loadedTopic ?? topic
                 let resolvedTabs = (effectiveTopic?.tabs.isEmpty == false) ? effectiveTopic!.tabs : [singleDefaultTopicTab]
-                let saved = appState.pageTabSelections["topic-\(tag)"]
-                let initialTab: HomeSection? = if let saved, let matchedSaved = resolvedTabs.first(where: { $0.id == saved }) {
-                    matchedSaved
-                } else if let apiSel = effectiveTopic?.selectedTab, !apiSel.isEmpty,
-                          let matchedAPI = resolvedTabs.first(where: { $0.subtitle == apiSel || $0.id == apiSel || $0.title == apiSel }) {
-                    matchedAPI
-                } else {
-                    resolvedTabs.first
-                }
-                withAnimation(.smooth(duration: 0.24)) {
-                    if let loadedTopic {
-                        topic = loadedTopic
-                    }
-                    if let initialTab {
-                        activeTabID = initialTab.id
-                        scrolledTabID = initialTab.id
-                        headerScroll.activateInitialTab(initialTab.id)
-                    }
-                    didResolveTopicMetadata = true
+                let initialTab = resolveInitialTab(from: resolvedTabs, topic: effectiveTopic)
+                if let loadedTopic {
+                    topic = loadedTopic
                 }
                 if let initialTab {
-                    await reloadFeeds(for: initialTab, force: !loadedTabs.contains(initialTab.id))
+                    pagerAligner.expectInitialTab(initialTab.id, firstTabID: resolvedTabs.first?.id)
+                    activeTabID = initialTab.id
+                    scrolledTabID = initialTab.id
+                    headerScroll.activateInitialTab(initialTab.id)
+                }
+                didResolveTopicMetadata = true
+                if let initialTab {
+                    await reloadFeeds(for: initialTab, force: !loadedTabs.contains(initialTab.id) && !loadingTabs.contains(initialTab.id))
                 }
             }
         }
@@ -435,6 +469,8 @@ public struct TopicDetailView: View {
         let rows = rowsByTab[tabItem.id] ?? []
         let isLoadingTab = loadingTabs.contains(tabItem.id)
         let hasLoaded = loadedTabs.contains(tabItem.id)
+        let hasFailed = failedTabs.contains(tabItem.id)
+        let isCurrentTab = (tabItem.id == selectedTabItem.id)
 
         let hasStrip = activeTabs.count > 1
         let topInsetHeight = headerScroll.topSpacerHeight(hasHeader: true, hasStrip: hasStrip)
@@ -445,10 +481,22 @@ public struct TopicDetailView: View {
                     .frame(height: max(0, topInsetHeight))
                     .id("topic-top-\(tabItem.id)")
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    if (!hasLoaded || isLoadingTab) && rows.isEmpty {
+                    if ((!hasLoaded && !hasFailed) || isLoadingTab) && rows.isEmpty {
                         ProgressView()
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 48)
+                    } else if hasFailed && rows.isEmpty {
+                        ContentUnavailableView {
+                            Label("加载失败", systemImage: "exclamationmark.triangle")
+                        } description: {
+                            Text("未能加载该分类内容")
+                        } actions: {
+                            Button("重试") {
+                                Task { await reloadFeeds(for: tabItem, force: true) }
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 200)
                     } else if rows.isEmpty {
                         ContentUnavailableView("暂无话题动态", systemImage: "number")
                             .frame(maxWidth: .infinity, minHeight: 200)
@@ -470,6 +518,14 @@ public struct TopicDetailView: View {
             geo.contentOffset.y + geo.contentInsets.top
         } action: { _, newOffset in
             headerScroll.recordScrollOffset(newOffset, for: tabItem.id)
+        }
+        .task(id: "\(tabItem.id)-\(isCurrentTab)-\(didResolveTopicMetadata)") {
+            guard isCurrentTab,
+                  didResolveTopicMetadata,
+                  !loadedTabs.contains(tabItem.id),
+                  !loadingTabs.contains(tabItem.id),
+                  !failedTabs.contains(tabItem.id) else { return }
+            await reloadFeeds(for: tabItem, force: false)
         }
         .refreshable {
             if var fetched = try? await API.topicDetail(tag: tag) {
@@ -539,6 +595,7 @@ public struct TopicDetailView: View {
     private func reloadFeeds(for tabItem: HomeSection, force: Bool) async {
         touchTopicTab(tabItem.id)
         if !force && (loadedTabs.contains(tabItem.id) || loadingTabs.contains(tabItem.id)) { return }
+        failedTabs.remove(tabItem.id)
         loadingTabs.insert(tabItem.id)
         defer {
             loadingTabs.remove(tabItem.id)
@@ -576,7 +633,10 @@ public struct TopicDetailView: View {
             }
             hasMoreByTab[tabItem.id] = !extracted.filteredRows.isEmpty
         } catch {
-            _ = await appState.handleAPIError(error)
+            if !(error is CancellationError) {
+                failedTabs.insert(tabItem.id)
+                _ = await appState.handleAPIError(error)
+            }
         }
     }
 
@@ -683,12 +743,14 @@ public struct ProductDetailView: View {
     @State private var recentProductTabOrder: [String] = []
     @State private var loadedTabs: Set<String> = []
     @State private var loadingTabs: Set<String> = []
+    @State private var failedTabs: Set<String> = []
     @State private var loadingMoreTabs: Set<String> = []
     @State private var pageByTab: [String: Int] = [:]
     @State private var hasMoreByTab: [String: Bool] = [:]
     @State private var isLoadingHeader = true
     @State private var isTogglingFollow = false
     @State private var headerScroll = EntityHeaderScrollCoordinator<String>(initialHeaderHeight: 112, initialStripHeight: 52)
+    @State private var pagerAligner = HorizontalPagerAligner()
     @State private var hasInitialized = false
     @State private var didResolveProductTabs = false
 
@@ -728,14 +790,32 @@ public struct ProductDetailView: View {
             || lowerID.contains("param")
     }
 
+    private func resolvedChoices(from effectiveTabs: [HomeSection]) -> [ChoiceChip] {
+        var base: [ChoiceChip] = !effectiveTabs.isEmpty
+            ? effectiveTabs.map { ChoiceChip(id: $0.url, title: $0.title) }
+            : fallbackTabs
+        if !base.contains(where: { isConfigTab(id: $0.id, title: $0.title) }) {
+            base.append(ChoiceChip(id: "__specs__", title: "参数"))
+        }
+        return base
+    }
+
+    private func preferredInitialTabID(from choices: [ChoiceChip]) -> String? {
+        let saved = appState.pageTabSelections["product-\(productID)"]
+        if let saved, choices.contains(where: { $0.id == saved }) {
+            return saved
+        }
+        return choices.first(where: {
+            !isConfigTab(id: $0.id, title: $0.title) && ($0.title.contains("讨论") || $0.id == "all_product_feeds")
+        })?.id
+            ?? choices.first(where: { !isConfigTab(id: $0.id, title: $0.title) })?.id
+            ?? choices.first?.id
+    }
+
     private var activeChips: [ChoiceChip] {
         let effectiveTabs = !apiTabs.isEmpty ? apiTabs : (product?.tabs ?? appState.cachedProductDetail(id: productID)?.tabs ?? [])
         if !effectiveTabs.isEmpty {
-            var base = effectiveTabs.map { ChoiceChip(id: $0.url, title: $0.title) }
-            if !base.contains(where: { isConfigTab(id: $0.id, title: $0.title) }) {
-                base.append(ChoiceChip(id: "__specs__", title: "参数"))
-            }
-            return base
+            return resolvedChoices(from: effectiveTabs)
         }
         if didResolveProductTabs {
             return fallbackTabs
@@ -784,26 +864,41 @@ public struct ProductDetailView: View {
                 } else {
                     let activeProdIdx = activeChips.firstIndex(where: { $0.id == activeTabID }) ?? 0
                     ZStack(alignment: .top) {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 0) {
-                                ForEach(Array(activeChips.enumerated()), id: \.element.id) { idx, chip in
-                                    Group {
-                                        if headerScroll.isTabMounted(chip.id, index: idx, activeIndex: activeProdIdx) {
-                                            productFeedPage(for: chip)
-                                        } else {
-                                            Color.clear
+                        ScrollViewReader { horizontalProxy in
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 0) {
+                                    ForEach(Array(activeChips.enumerated()), id: \.element.id) { idx, chip in
+                                        Group {
+                                            if headerScroll.isTabMounted(chip.id, index: idx, activeIndex: activeProdIdx) {
+                                                productFeedPage(for: chip)
+                                            } else {
+                                                Color.clear
+                                            }
                                         }
+                                        .containerRelativeFrame(.horizontal)
+                                        .frame(maxHeight: .infinity)
+                                        .id(chip.id)
                                     }
-                                    .containerRelativeFrame(.horizontal)
-                                    .frame(maxHeight: .infinity)
-                                    .id(chip.id)
                                 }
+                                .scrollTargetLayout()
                             }
-                            .scrollTargetLayout()
+                            .scrollTargetBehavior(.paging)
+                            .scrollPosition(id: $scrolledTabID)
+                            .scrollClipDisabled()
+                            .onScrollGeometryChange(for: HorizontalPagerGeometry.self) { geo in
+                                HorizontalPagerGeometry(
+                                    containerWidth: geo.containerSize.width,
+                                    contentWidth: geo.contentSize.width,
+                                    offsetX: geo.contentOffset.x + geo.contentInsets.leading
+                                )
+                            } action: { _, pagerGeo in
+                                pagerAligner.syncIfNeeded(
+                                    geometry: pagerGeo,
+                                    tabIDs: activeChips.map(\.id),
+                                    proxy: horizontalProxy
+                                ) { scrolledTabID = $0 }
+                            }
                         }
-                        .scrollTargetBehavior(.paging)
-                        .scrollPosition(id: $scrolledTabID)
-                        .scrollClipDisabled()
 
                         PinnedEntityHeaderOverlay(
                             coordinator: headerScroll,
@@ -843,6 +938,7 @@ public struct ProductDetailView: View {
                                     selection: selectedChip,
                                     titleProvider: \.title,
                                     onSelect: { chip in
+                                        pagerAligner.clear()
                                         activeTabID = chip.id
                                     },
                                     onReselect: { chip in
@@ -931,6 +1027,7 @@ public struct ProductDetailView: View {
             }
             .animation(.snappy(duration: 0.24), value: !currentSortOptions.isEmpty)
             .onChange(of: scrolledTabID) { _, newValue in
+                guard !pagerAligner.shouldIgnoreScrolledChange(newValue) else { return }
                 if let newValue, newValue != activeTabID {
                     activeTabID = newValue
                 }
@@ -938,7 +1035,8 @@ public struct ProductDetailView: View {
             .onChange(of: activeTabID) { _, newValue in
                 appState.pageTabSelections["product-\(productID)"] = newValue
                 headerScroll.switchToTab(newValue)
-                if scrolledTabID != newValue {
+                failedTabs.remove(newValue)
+                if scrolledTabID != newValue, pagerAligner.pendingTabID == nil {
                     withAnimation(.snappy(duration: 0.24)) {
                         scrolledTabID = newValue
                     }
@@ -951,9 +1049,19 @@ public struct ProductDetailView: View {
                 if product == nil, let cached = appState.cachedProductDetail(id: productID) {
                     product = cached
                     if !cached.tabs.isEmpty { apiTabs = cached.tabs }
+                    let choices = resolvedChoices(from: cached.tabs)
+                    if let initialID = preferredInitialTabID(from: choices) {
+                        activeTabID = initialID
+                        scrolledTabID = initialID
+                        pagerAligner.expectInitialTab(initialID, firstTabID: choices.first?.id)
+                        headerScroll.activateInitialTab(initialID)
+                    } else {
+                        headerScroll.activateInitialTab(activeTabID)
+                    }
                     didResolveProductTabs = true
+                } else {
+                    headerScroll.activateInitialTab(activeTabID)
                 }
-                headerScroll.activateInitialTab(activeTabID)
             }
             .task(id: productID) {
                 if product == nil, let cached = appState.cachedProductDetail(id: productID) {
@@ -982,7 +1090,9 @@ public struct ProductDetailView: View {
         let rows = rowsByTab[chip.id] ?? []
         let isLoadingTab = loadingTabs.contains(chip.id)
         let hasLoaded = loadedTabs.contains(chip.id)
+        let hasFailed = failedTabs.contains(chip.id)
         let isSpecsTab = isConfigTab(id: chip.id, title: chip.title)
+        let isCurrentTab = (chip.id == selectedChip.id)
 
         let hasStrip = !activeChips.isEmpty
         let topInsetHeight = headerScroll.topSpacerHeight(hasHeader: true, hasStrip: hasStrip)
@@ -995,10 +1105,22 @@ public struct ProductDetailView: View {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     if isSpecsTab {
                         productSpecsSection()
-                    } else if (!hasLoaded || isLoadingTab) && rows.isEmpty {
+                    } else if ((!hasLoaded && !hasFailed) || isLoadingTab) && rows.isEmpty {
                         ProgressView()
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 48)
+                    } else if hasFailed && rows.isEmpty {
+                        ContentUnavailableView {
+                            Label("加载失败", systemImage: "exclamationmark.triangle")
+                        } description: {
+                            Text("未能加载该分类内容")
+                        } actions: {
+                            Button("重试") {
+                                Task { await reloadFeeds(for: chip.id, force: true) }
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 200)
                     } else if rows.isEmpty {
                         ContentUnavailableView("暂无该机型动态", systemImage: "iphone")
                             .frame(maxWidth: .infinity, minHeight: 200)
@@ -1020,6 +1142,14 @@ public struct ProductDetailView: View {
             geo.contentOffset.y + geo.contentInsets.top
         } action: { _, newOffset in
             headerScroll.recordScrollOffset(newOffset, for: chip.id)
+        }
+        .task(id: "\(chip.id)-\(isCurrentTab)-\(didResolveProductTabs)") {
+            guard isCurrentTab,
+                  didResolveProductTabs,
+                  !loadedTabs.contains(chip.id),
+                  !loadingTabs.contains(chip.id),
+                  !failedTabs.contains(chip.id) else { return }
+            await reloadFeeds(for: chip.id, force: false)
         }
         .refreshable {
             await reloadAll()
@@ -1324,24 +1454,11 @@ public struct ProductDetailView: View {
                 apiTabs = detail.tabs
             }
         }
-        let resolvedChoices: [ChoiceChip] = {
-            var base: [ChoiceChip] = !apiTabs.isEmpty
-                ? apiTabs.map { ChoiceChip(id: $0.url, title: $0.title) }
-                : fallbackTabs
-            if !base.contains(where: { isConfigTab(id: $0.id, title: $0.title) }) {
-                base.append(ChoiceChip(id: "__specs__", title: "参数"))
-            }
-            return base
-        }()
-        let saved = appState.pageTabSelections["product-\(productID)"]
-        if let saved, resolvedChoices.contains(where: { $0.id == saved }) {
-            activeTabID = saved
-            scrolledTabID = saved
-        } else if let preferredDiscussion = resolvedChoices.first(where: {
-            !isConfigTab(id: $0.id, title: $0.title) && ($0.title.contains("讨论") || $0.id == "all_product_feeds")
-        })?.id ?? resolvedChoices.first(where: { !isConfigTab(id: $0.id, title: $0.title) })?.id ?? resolvedChoices.first?.id {
-            activeTabID = preferredDiscussion
-            scrolledTabID = preferredDiscussion
+        let resolved = resolvedChoices(from: apiTabs)
+        if let targetID = preferredInitialTabID(from: resolved) {
+            pagerAligner.expectInitialTab(targetID, firstTabID: resolved.first?.id)
+            activeTabID = targetID
+            scrolledTabID = targetID
         }
         didResolveProductTabs = true
         headerScroll.activateInitialTab(activeTabID)
@@ -1395,6 +1512,7 @@ public struct ProductDetailView: View {
             return
         }
 
+        failedTabs.remove(tabID)
         loadingTabs.insert(tabID)
         defer {
             loadingTabs.remove(tabID)
@@ -1432,7 +1550,10 @@ public struct ProductDetailView: View {
             }
             hasMoreByTab[tabID] = !extracted.filteredRows.isEmpty
         } catch {
-            _ = await appState.handleAPIError(error)
+            if !(error is CancellationError) {
+                failedTabs.insert(tabID)
+                _ = await appState.handleAPIError(error)
+            }
         }
     }
 
@@ -1627,10 +1748,7 @@ public struct AppDetailView: View {
                                             Button {
                                                 appState.openMedia(shotMedia, at: idx, sourcePrefix: shotPrefix)
                                             } label: {
-                                                RemoteImageView(
-                                                    url: shotMedia[idx].resolvedThumbnailURL(alwaysLoadOriginal: appState.settings.alwaysLoadOriginalImages),
-                                                    maxPixelSize: 540
-                                                )
+                                                RemoteImageView(url: url, maxPixelSize: 540)
                                                     .frame(width: 140, height: 240)
                                                     .clipped()
                                                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -3169,11 +3287,7 @@ public struct EventDetailView: View {
                             let coverPrefix = "event-cover-\(transitionSeed)"
                             let coverMedia = FeedMedia(sourceUrl: event.cover)
                             let resolvedRatio = max(0.55, min(coverRatio ?? MediaGridView.inferredAspectRatio(from: event.cover) ?? 1.85, 2.8))
-                            RemoteImageView(
-                                url: coverMedia.resolvedThumbnailURL(alwaysLoadOriginal: appState.settings.alwaysLoadOriginalImages),
-                                maxPixelSize: 1200,
-                                contentMode: .fit
-                            ) { size in
+                            RemoteImageView(url: event.cover, maxPixelSize: 1200, contentMode: .fit) { size in
                                 guard size.width > 0, size.height > 0 else { return }
                                 let r = size.width / size.height
                                 if abs((coverRatio ?? 0) - r) > 0.01 {
@@ -3341,9 +3455,11 @@ public struct PageFeedView: View {
     @State private var rowsByTab: [String: [HomeFeedRow]] = [:]
     @State private var loadedTabs: Set<String> = []
     @State private var loadingTabs: Set<String> = []
+    @State private var failedTabs: Set<String> = []
     @State private var loadingMoreTabs: Set<String> = []
     @State private var pageByTab: [String: Int] = [:]
     @State private var hasMoreByTab: [String: Bool] = [:]
+    @State private var pagerAligner = HorizontalPagerAligner()
     @State private var hasInitialized = false
     @State private var didResolveInitialLayout = false
 
@@ -3385,25 +3501,48 @@ public struct PageFeedView: View {
                 } else if subTabs.isEmpty {
                     singlePageScrollView(tabID: link, tabURL: link)
                 } else {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        LazyHStack(spacing: 0) {
-                            ForEach(subTabs) { item in
-                                singlePageScrollView(tabID: item.id, tabURL: item.url)
+                    let activeSubIdx = subTabs.firstIndex(where: { $0.id == selectedTabID }) ?? 0
+                    ScrollViewReader { horizontalProxy in
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 0) {
+                                ForEach(Array(subTabs.enumerated()), id: \.element.id) { idx, item in
+                                    Group {
+                                        if abs(idx - activeSubIdx) <= 1 || loadedTabs.contains(item.id) {
+                                            singlePageScrollView(tabID: item.id, tabURL: item.url)
+                                        } else {
+                                            Color.clear
+                                        }
+                                    }
                                     .containerRelativeFrame(.horizontal)
                                     .frame(maxHeight: .infinity)
                                     .id(item.id)
+                                }
                             }
+                            .scrollTargetLayout()
                         }
-                        .scrollTargetLayout()
+                        .scrollTargetBehavior(.paging)
+                        .scrollPosition(id: $scrolledTabID)
+                        .onScrollGeometryChange(for: HorizontalPagerGeometry.self) { geo in
+                            HorizontalPagerGeometry(
+                                containerWidth: geo.containerSize.width,
+                                contentWidth: geo.contentSize.width,
+                                offsetX: geo.contentOffset.x + geo.contentInsets.leading
+                            )
+                        } action: { _, pagerGeo in
+                            pagerAligner.syncIfNeeded(
+                                geometry: pagerGeo,
+                                tabIDs: subTabs.map(\.id),
+                                proxy: horizontalProxy
+                            ) { scrolledTabID = $0 }
+                        }
                     }
-                    .scrollTargetBehavior(.paging)
-                    .scrollPosition(id: $scrolledTabID)
                     .safeAreaBar(edge: .top, spacing: 0) {
                         FloatingTabStrip(
                             items: subTabs,
                             selection: activeTab,
                             titleProvider: \.title,
                             onSelect: { item in
+                                pagerAligner.clear()
                                 selectedTabID = item.id
                             },
                             onReselect: { item in
@@ -3459,6 +3598,7 @@ public struct PageFeedView: View {
             }
             .animation(.snappy(duration: 0.24), value: !currentSortOptions.isEmpty)
             .onChange(of: scrolledTabID) { _, newValue in
+                guard !pagerAligner.shouldIgnoreScrolledChange(newValue) else { return }
                 if let newValue, newValue != selectedTabID {
                     selectedTabID = newValue
                 }
@@ -3466,8 +3606,9 @@ public struct PageFeedView: View {
             .onChange(of: selectedTabID) { _, newID in
                 if !newID.isEmpty {
                     appState.pageTabSelections["page-\(link)"] = newID
+                    failedTabs.remove(newID)
                 }
-                if scrolledTabID != newID {
+                if scrolledTabID != newID, pagerAligner.pendingTabID == nil {
                     withAnimation(.snappy(duration: 0.24)) {
                         scrolledTabID = newID
                     }
@@ -3490,37 +3631,68 @@ public struct PageFeedView: View {
         let rows = rowsByTab[tabID] ?? []
         let hasLoaded = loadedTabs.contains(tabID)
         let isLoadingTab = loadingTabs.contains(tabID)
+        let hasFailed = failedTabs.contains(tabID)
+        let isCurrentTab = subTabs.isEmpty ? (tabID == link) : (tabID == activeTab.id)
 
-        if (!hasLoaded || isLoadingTab) && rows.isEmpty {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if rows.isEmpty {
-            ContentUnavailableView("暂无内容", systemImage: "tray")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            ScrollView {
-                VStack(spacing: 0) {
-                    Color.clear.frame(height: 0).id("page-top-\(tabID)")
-                    LazyVStack(spacing: 10) {
-                        ForEach(Array(rows.enumerated()), id: \.element.id) { idx, row in
-                            HomeRowRenderer(row: row)
-                                .onAppear {
-                                    ImagePipeline.shared.preheatRows(rows, from: idx)
-                                    if idx >= rows.count - 8 { Task { await loadMore(tabID: tabID, url: tabURL) } }
-                                }
+        Group {
+            if ((!hasLoaded && !hasFailed) || isLoadingTab) && rows.isEmpty {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if hasFailed && rows.isEmpty {
+                ContentUnavailableView {
+                    Label("加载失败", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text("未能加载该分类内容")
+                } actions: {
+                    Button("重试") {
+                        Task {
+                            if subTabs.isEmpty || tabURL == link {
+                                await loadInitial()
+                            } else {
+                                await loadSubTab(tabID: tabID, url: tabURL, force: true)
+                            }
                         }
                     }
-                    .padding(.bottom, 16)
+                    .buttonStyle(.borderedProminent)
                 }
-            }
-            .refreshable {
-                if subTabs.isEmpty || tabURL == link {
-                    await loadInitial()
-                } else {
-                    await loadSubTab(tabID: tabID, url: tabURL, force: true)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if rows.isEmpty {
+                ContentUnavailableView("暂无内容", systemImage: "tray")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        Color.clear.frame(height: 0).id("page-top-\(tabID)")
+                        LazyVStack(spacing: 10) {
+                            ForEach(Array(rows.enumerated()), id: \.element.id) { idx, row in
+                                HomeRowRenderer(row: row)
+                                    .onAppear {
+                                        ImagePipeline.shared.preheatRows(rows, from: idx)
+                                        if idx >= rows.count - 8 { Task { await loadMore(tabID: tabID, url: tabURL) } }
+                                    }
+                            }
+                        }
+                        .padding(.bottom, 16)
+                    }
                 }
+                .refreshable {
+                    if subTabs.isEmpty || tabURL == link {
+                        await loadInitial()
+                    } else {
+                        await loadSubTab(tabID: tabID, url: tabURL, force: true)
+                    }
+                }
+                .scrollEdgeEffectStyle(.soft, for: .top)
             }
-            .scrollEdgeEffectStyle(.soft, for: .top)
+        }
+        .task(id: "\(tabID)-\(isCurrentTab)-\(didResolveInitialLayout)") {
+            guard !subTabs.isEmpty,
+                  isCurrentTab,
+                  didResolveInitialLayout,
+                  !loadedTabs.contains(tabID),
+                  !loadingTabs.contains(tabID),
+                  !failedTabs.contains(tabID) else { return }
+            await loadSubTab(tabID: tabID, url: tabURL, force: false)
         }
     }
 
@@ -3538,6 +3710,7 @@ public struct PageFeedView: View {
     }
 
     private func loadInitial() async {
+        failedTabs.remove(link)
         loadingTabs.insert(link)
         defer {
             loadingTabs.remove(link)
@@ -3584,12 +3757,13 @@ public struct PageFeedView: View {
                         let targetID = (preferredSavedID.flatMap { saved in
                             resolvedTabs.contains(where: { $0.id == saved }) ? saved : nil
                         }) ?? (resolvedTabs.contains(where: { $0.id == selectedTabID }) ? selectedTabID : firstTab.id)
+                        pagerAligner.expectInitialTab(targetID, firstTabID: resolvedTabs.first?.id)
                         selectedTabID = targetID
                         scrolledTabID = targetID
                         appState.pageTabSelections["page-\(link)"] = targetID
                         didResolveInitialLayout = true
                         if targetID != firstTab.id, let targetTab = resolvedTabs.first(where: { $0.id == targetID }) {
-                            await loadSubTab(tabID: targetTab.id, url: targetTab.url, force: false)
+                            await loadSubTab(tabID: targetTab.id, url: targetTab.url, force: !loadedTabs.contains(targetTab.id) && !loadingTabs.contains(targetTab.id))
                         }
                     } else {
                         let originTab = HomeSection(
@@ -3616,12 +3790,13 @@ public struct PageFeedView: View {
                         let targetID = (preferredSavedID.flatMap { saved in
                             resolvedTabs.contains(where: { $0.id == saved }) ? saved : nil
                         }) ?? (resolvedTabs.contains(where: { $0.id == selectedTabID }) ? selectedTabID : originTab.id)
+                        pagerAligner.expectInitialTab(targetID, firstTabID: resolvedTabs.first?.id)
                         selectedTabID = targetID
                         scrolledTabID = targetID
                         appState.pageTabSelections["page-\(link)"] = targetID
                         didResolveInitialLayout = true
                         if targetID != originTab.id, let targetTab = resolvedTabs.first(where: { $0.id == targetID }) {
-                            await loadSubTab(tabID: targetTab.id, url: targetTab.url, force: false)
+                            await loadSubTab(tabID: targetTab.id, url: targetTab.url, force: !loadedTabs.contains(targetTab.id) && !loadingTabs.contains(targetTab.id))
                         }
                     }
                 } else {
@@ -3630,11 +3805,12 @@ public struct PageFeedView: View {
                         resolvedTabs.first(where: { $0.id == saved })
                     } ?? resolvedTabs.first(where: { $0.id == selectedTabID }) ?? resolvedTabs.first
                     if let targetTab {
+                        pagerAligner.expectInitialTab(targetTab.id, firstTabID: resolvedTabs.first?.id)
                         selectedTabID = targetTab.id
                         scrolledTabID = targetTab.id
                         appState.pageTabSelections["page-\(link)"] = targetTab.id
                         didResolveInitialLayout = true
-                        await loadSubTab(tabID: targetTab.id, url: targetTab.url, force: false)
+                        await loadSubTab(tabID: targetTab.id, url: targetTab.url, force: !loadedTabs.contains(targetTab.id) && !loadingTabs.contains(targetTab.id))
                     }
                 }
             } else {
@@ -3646,12 +3822,16 @@ public struct PageFeedView: View {
                 hasMoreByTab[link] = !cleaned.isEmpty
             }
         } catch {
-            _ = await appState.handleAPIError(error)
+            if !(error is CancellationError) {
+                failedTabs.insert(link)
+                _ = await appState.handleAPIError(error)
+            }
         }
     }
 
     private func loadSubTab(tabID: String, url: String, force: Bool) async {
         if !force && (loadedTabs.contains(tabID) || loadingTabs.contains(tabID)) { return }
+        failedTabs.remove(tabID)
         loadingTabs.insert(tabID)
         defer {
             loadingTabs.remove(tabID)
@@ -3671,7 +3851,10 @@ public struct PageFeedView: View {
             hasMoreByTab[tabID] = !filtered.isEmpty
             loadedTabs.insert(tabID)
         } catch {
-            _ = await appState.handleAPIError(error)
+            if !(error is CancellationError) {
+                failedTabs.insert(tabID)
+                _ = await appState.handleAPIError(error)
+            }
         }
     }
 

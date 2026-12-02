@@ -188,7 +188,7 @@ struct BannerCarouselView: View {
                         .frame(width: itemSize.width, height: itemSize.height)
                         .overlay {
                             RemoteImageView(
-                                url: FeedMedia(sourceUrl: banner.image).resolvedThumbnailURL(alwaysLoadOriginal: appState.settings.alwaysLoadOriginalImages),
+                                url: banner.image,
                                 maxPixelSize: 1200,
                                 contentMode: .fill
                             ) { size in
@@ -406,7 +406,7 @@ struct SingleImageLinkCardView: View {
                 .frame(maxWidth: .infinity)
                 .overlay {
                     RemoteImageView(
-                        url: FeedMedia(sourceUrl: imageURL).resolvedThumbnailURL(alwaysLoadOriginal: appState.settings.alwaysLoadOriginalImages),
+                        url: imageURL,
                         maxPixelSize: 1200,
                         contentMode: .fit
                     ) { size in
@@ -650,7 +650,7 @@ struct ImageTextSectionsView: View {
                         .frame(width: itemSize.width, height: itemSize.height)
                         .overlay {
                             RemoteImageView(
-                                url: FeedMedia(sourceUrl: section.style).resolvedThumbnailURL(alwaysLoadOriginal: appState.settings.alwaysLoadOriginalImages),
+                                url: section.style,
                                 maxPixelSize: 960,
                                 contentMode: .fill
                             ) { size in
@@ -1478,10 +1478,7 @@ public struct EventRowView: View {
                     Color.clear
                         .frame(height: 168)
                         .overlay {
-                            let coverURL = FeedMedia(sourceUrl: event.cover).resolvedThumbnailURL(
-                                alwaysLoadOriginal: appState.settings.alwaysLoadOriginalImages
-                            )
-                            RemoteImageView(url: coverURL, maxPixelSize: 960)
+                            RemoteImageView(url: event.cover, maxPixelSize: 960)
                         }
                         .clipped()
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
