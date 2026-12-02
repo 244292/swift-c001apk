@@ -185,6 +185,9 @@ public struct FeedDetailView: View {
                 onWillDisappear: {
                     appState.scheduleDeactivateFeedAccessory(seed: detailSeed)
                 },
+                onInteractiveDisappearCommit: {
+                    appState.beginInteractiveFeedAccessoryExit(seed: detailSeed)
+                },
                 onDisappearCancelled: {
                     let tab = observedTab ?? appState.selectedTab
                     observedTab = tab
@@ -1403,6 +1406,7 @@ private struct FeedDetailLifecycleObserver: UIViewControllerRepresentable {
     let onWillAppear: @MainActor () -> Void
     let onAppearCancelled: @MainActor () -> Void
     let onWillDisappear: @MainActor () -> Void
+    let onInteractiveDisappearCommit: @MainActor () -> Void
     let onDisappearCancelled: @MainActor () -> Void
     let onRemovedFromStack: @MainActor () -> Void
 
@@ -1420,6 +1424,7 @@ private struct FeedDetailLifecycleObserver: UIViewControllerRepresentable {
         controller.onWillAppear = onWillAppear
         controller.onAppearCancelled = onAppearCancelled
         controller.onWillDisappear = onWillDisappear
+        controller.onInteractiveDisappearCommit = onInteractiveDisappearCommit
         controller.onDisappearCancelled = onDisappearCancelled
         controller.onRemovedFromStack = onRemovedFromStack
     }
@@ -1428,6 +1433,7 @@ private struct FeedDetailLifecycleObserver: UIViewControllerRepresentable {
         var onWillAppear: (@MainActor () -> Void)?
         var onAppearCancelled: (@MainActor () -> Void)?
         var onWillDisappear: (@MainActor () -> Void)?
+        var onInteractiveDisappearCommit: (@MainActor () -> Void)?
         var onDisappearCancelled: (@MainActor () -> Void)?
         var onRemovedFromStack: (@MainActor () -> Void)?
 
@@ -1445,7 +1451,7 @@ private struct FeedDetailLifecycleObserver: UIViewControllerRepresentable {
                 // activate cleanly right when the user releases finger and commits the return.
                 coordinator.notifyWhenInteractionChanges { [weak self] context in
                     guard !context.isCancelled else { return }
-                    Task { @MainActor [weak self] in
+                    MainActor.assumeIsolated {
                         self?.onWillAppear?()
                     }
                 }
@@ -1462,12 +1468,23 @@ private struct FeedDetailLifecycleObserver: UIViewControllerRepresentable {
         override func viewWillDisappear(_ animated: Bool) {
             super.viewWillDisappear(animated)
             if let coordinator = transitionCoordinator, coordinator.isInteractive {
-                // Interactive swipe-back: do NOT toggle bottom accessory mid-drag (avoids expanded TabBar
-                // container height collapse and color-block flicker mid-zoom); deactivate cleanly on release commit.
+                // Interactive swipe-back: lock accessory hit-testing on finger release, but defer
+                // container deactivation until the Zoom/pop transition finishes cleanly so TabBar height
+                // collapse does not expose a grey transition block mid-flight.
                 coordinator.notifyWhenInteractionChanges { [weak self] context in
-                    guard !context.isCancelled else { return }
-                    Task { @MainActor [weak self] in
-                        self?.onWillDisappear?()
+                    if !context.isCancelled {
+                        MainActor.assumeIsolated {
+                            self?.onInteractiveDisappearCommit?()
+                        }
+                    }
+                }
+                coordinator.animate(alongsideTransition: nil) { [weak self] completionContext in
+                    MainActor.assumeIsolated {
+                        if completionContext.isCancelled {
+                            self?.onDisappearCancelled?()
+                        } else {
+                            self?.onWillDisappear?()
+                        }
                     }
                 }
             } else {

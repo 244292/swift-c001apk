@@ -1322,6 +1322,11 @@ public final class AppState {
         }
     }
 
+    public func beginInteractiveFeedAccessoryExit(seed: String) {
+        guard activeFeedAccessorySeed == seed else { return }
+        isFeedAccessoryDeactivating = true
+    }
+
     public func scheduleDeactivateFeedAccessory(seed: String) {
         if activeFeedAccessorySeed != seed {
             if activeFeedAccessorySeed == nil {

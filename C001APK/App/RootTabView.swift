@@ -7,7 +7,6 @@ public struct RootTabView: View {
     @State private var startupRelease: AppReleaseInfo?
     @State private var showStartupUpdateAlert = false
     @State private var didRunStartupUpdateCheck = false
-    @State private var lastRenderedFeedAccessory: FeedDetailAccessoryPayload?
 
     public init() {}
 
@@ -38,20 +37,14 @@ public struct RootTabView: View {
             .tabViewStyle(.sidebarAdaptable)
             .tabBarMinimizeBehavior(.onScrollDown)
             .tabViewBottomAccessory(isEnabled: bottomAccessoryEnabled) {
-                if let payload = activeAccessoryPayload ?? lastRenderedFeedAccessory {
+                if let payload = activeAccessoryPayload {
                     FeedDetailBottomAccessory(
                         payload: payload,
                         handlers: appState.feedAccessoryHandlers(for: payload.seed),
                         isActive: bottomAccessoryEnabled,
                         isDeactivating: appState.isFeedAccessoryDeactivating
                     )
-                    .allowsHitTesting(bottomAccessoryEnabled)
-                }
-            }
-            .animation(.snappy(duration: 0.24, extraBounce: 0), value: bottomAccessoryEnabled)
-            .onChange(of: activeAccessoryPayload) { _, newPayload in
-                if let newPayload {
-                    lastRenderedFeedAccessory = newPayload
+                    .allowsHitTesting(bottomAccessoryEnabled && !appState.isFeedAccessoryDeactivating)
                 }
             }
             .ignoresSafeArea(state.composeMode != nil ? .keyboard : [], edges: .bottom)
