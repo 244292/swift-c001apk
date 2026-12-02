@@ -653,7 +653,6 @@ public struct ChatThreadView: View {
         .task(id: appState.sessionVersion) {
             lastObservedTailID = nil
             loadedImageSizes = [:]
-            isNearBottom = true
             viewModel.syncSessionIfNeeded(appState: appState)
             appState.markThreadReadByUkey(ukey: ukey, uid: peerUID)
             await viewModel.loadInitial(appState: appState)
