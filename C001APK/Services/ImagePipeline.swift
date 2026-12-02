@@ -43,6 +43,14 @@ public actor ImagePipeline {
     private let diskDirectory: URL
     private var maxDiskBytes: Int64 = 500 * 1024 * 1024
     private var diskWritesSincePrune: Int = 0
+    private var writtenBytesSincePrune: Int64 = 0
+    private var diskPruneTask: Task<Void, Never>?
+    private var diskPruneGeneration: UInt64 = 0
+    private var pendingForcedPruneIncludeTemp: Bool?
+    private var lastDiskPruneAt: Date = .distantPast
+    private static let diskPruneWriteCountThreshold = 24
+    private static let diskPruneWriteBytesThreshold: Int64 = 24 * 1024 * 1024
+    private static let diskPruneCooldownSeconds: TimeInterval = 20
     private var inFlightTasks: [String: Task<LoadedImageResult?, Never>] = [:]
     private var userAgent: String = CoolapkToken.defaultUserAgent(
         deviceBrand: CoolapkToken.defaultDeviceBrand,
@@ -267,18 +275,10 @@ public actor ImagePipeline {
                   data.count <= maxBytes else {
                 return nil
             }
-            diskWritesSincePrune += 1
-            let shouldPrune = diskWritesSincePrune >= 16 || data.count >= 2 * 1024 * 1024
-            if shouldPrune {
-                diskWritesSincePrune = 0
-            }
-            let dir = diskDirectory
-            let limit = maxDiskBytes
+            let byteCount = Int64(data.count)
             Task.detached(priority: .background) {
                 try? data.write(to: diskFile, options: .atomic)
-                if shouldPrune {
-                    Self.pruneDiskCache(in: dir, maxDiskBytes: limit)
-                }
+                await self.recordDiskWriteAndMaybePrune(bytes: byteCount)
             }
             return data
         } catch {
@@ -361,7 +361,13 @@ public actor ImagePipeline {
         latestURLCache.removeAllObjects()
         hdrFlagCache.removeAllObjects()
         liveFlagCache.removeAllObjects()
+        diskPruneGeneration &+= 1
+        diskPruneTask?.cancel()
+        diskPruneTask = nil
+        pendingForcedPruneIncludeTemp = nil
         diskWritesSincePrune = 0
+        writtenBytesSincePrune = 0
+        lastDiskPruneAt = .distantPast
         try? FileManager.default.removeItem(at: diskDirectory)
         try? FileManager.default.createDirectory(at: diskDirectory, withIntermediateDirectories: true)
         URLCache.shared.removeAllCachedResponses()
@@ -370,11 +376,51 @@ public actor ImagePipeline {
 
     /// Trims the oldest cached files when disk usage exceeds `maxDiskBytes`, down to 85% of the limit.
     public func pruneDiskCacheIfNeeded() {
+        scheduleDiskPrune(force: true, includeTemporaryCaches: true)
+    }
+
+    private func recordDiskWriteAndMaybePrune(bytes: Int64, fileCount: Int = 1) {
+        diskWritesSincePrune += max(1, fileCount)
+        writtenBytesSincePrune += max(0, bytes)
+        let reachedThreshold = diskWritesSincePrune >= Self.diskPruneWriteCountThreshold
+            || writtenBytesSincePrune >= Self.diskPruneWriteBytesThreshold
+        guard reachedThreshold else { return }
+        scheduleDiskPrune(force: false, includeTemporaryCaches: false)
+    }
+
+    private func scheduleDiskPrune(force: Bool, includeTemporaryCaches: Bool) {
+        if diskPruneTask != nil {
+            if force {
+                pendingForcedPruneIncludeTemp = (pendingForcedPruneIncludeTemp ?? false) || includeTemporaryCaches
+            }
+            return
+        }
+        if !force, Date().timeIntervalSince(lastDiskPruneAt) < Self.diskPruneCooldownSeconds {
+            return
+        }
+
+        diskWritesSincePrune = 0
+        writtenBytesSincePrune = 0
+        diskPruneGeneration &+= 1
+        let token = diskPruneGeneration
         let dir = diskDirectory
         let limit = maxDiskBytes
-        Task.detached(priority: .background) {
+        diskPruneTask = Task.detached(priority: .background) {
             Self.pruneDiskCache(in: dir, maxDiskBytes: limit)
-            Self.pruneTemporaryCaches(maxAgeSeconds: 24 * 3600, maxBytes: 100 * 1024 * 1024)
+            if includeTemporaryCaches && !Task.isCancelled {
+                Self.pruneTemporaryCaches(maxAgeSeconds: 24 * 3600, maxBytes: 100 * 1024 * 1024)
+            }
+            await self.finishDiskPrune(token: token)
+        }
+    }
+
+    private func finishDiskPrune(token: UInt64) {
+        guard token == diskPruneGeneration else { return }
+        diskPruneTask = nil
+        lastDiskPruneAt = Date()
+        if let includeTemp = pendingForcedPruneIncludeTemp {
+            pendingForcedPruneIncludeTemp = nil
+            scheduleDiskPrune(force: true, includeTemporaryCaches: includeTemp)
         }
     }
 
@@ -472,7 +518,7 @@ public actor ImagePipeline {
         entries.sort { $0.modifiedAt < $1.modifiedAt }
 
         for entry in entries {
-            guard total > targetBytes else { break }
+            guard !Task.isCancelled, total > targetBytes else { break }
             if (try? FileManager.default.removeItem(at: entry.url)) != nil {
                 total -= entry.size
             }
@@ -564,15 +610,15 @@ public actor ImagePipeline {
         let upgradedDiskFile = (upgradedString != nil && upgradedString != normalizedString)
             ? upgradedString.map { diskFileURL(for: $0) }
             : nil
-        let dir = diskDirectory
-        let limit = maxDiskBytes
+        let fileCount = upgradedDiskFile != nil ? 2 : 1
+        let byteCount = Int64(data.count) * Int64(fileCount)
         await Task.detached(priority: .utility) {
             try? data.write(to: diskFile, options: .atomic)
             if let upgradedDiskFile {
                 try? data.write(to: upgradedDiskFile, options: .atomic)
             }
-            Self.pruneDiskCache(in: dir, maxDiskBytes: limit)
         }.value
+        recordDiskWriteAndMaybePrune(bytes: byteCount, fileCount: fileCount)
         let cacheKey = makeKey(url: normalizedString, maxPixelSize: maxPixelSize, preferHDR: false)
         await Task.detached(priority: .utility) {
             _ = Self.decodeOffActor(
