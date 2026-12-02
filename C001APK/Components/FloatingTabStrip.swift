@@ -7,6 +7,7 @@ public struct FloatingTabStrip<Item: Identifiable & Hashable>: View where Item.I
     public let selection: Item?
     public let titleProvider: (Item) -> String
     public var badgeProvider: ((Item) -> Int)?
+    public var badgeRevision: Int
     public var onSelect: (Item) -> Void
     public var onReselect: ((Item) -> Void)?
 
@@ -15,6 +16,7 @@ public struct FloatingTabStrip<Item: Identifiable & Hashable>: View where Item.I
         selection: Item?,
         titleProvider: @escaping (Item) -> String,
         badgeProvider: ((Item) -> Int)? = nil,
+        badgeRevision: Int = 0,
         onSelect: @escaping (Item) -> Void,
         onReselect: ((Item) -> Void)? = nil
     ) {
@@ -22,11 +24,13 @@ public struct FloatingTabStrip<Item: Identifiable & Hashable>: View where Item.I
         self.selection = selection
         self.titleProvider = titleProvider
         self.badgeProvider = badgeProvider
+        self.badgeRevision = badgeRevision
         self.onSelect = onSelect
         self.onReselect = onReselect
     }
 
     public var body: some View {
+        let _ = badgeRevision
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 GlassEffectContainer(spacing: 8) {

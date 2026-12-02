@@ -99,6 +99,7 @@ public struct MessagesView: View {
             badgeProvider: { seg in
                 viewModel.unreadCount(for: seg, appState: appState)
             },
+            badgeRevision: appState.readStateRevision,
             onSelect: { seg in
                 viewModel.segment = seg
             }

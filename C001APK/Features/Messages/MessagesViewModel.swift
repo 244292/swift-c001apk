@@ -111,9 +111,6 @@ public final class MessagesViewModel {
         case .all:
             return appState.badge.notification + appState.badge.commentMe
         case .chat:
-            if loadedSegments.contains(.chat) {
-                return threads.reduce(0) { $0 + appState.effectiveThreadUnreadCount($1) }
-            }
             return appState.badge.message
         case .atComment:
             return appState.badge.atCommentMe
