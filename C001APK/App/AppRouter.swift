@@ -490,16 +490,35 @@ public struct VideoPlayerPresentation: Identifiable, Hashable, Sendable {
     }
 }
 
+public struct ChatMediaContext: Hashable, Sendable {
+    public let messageID: String?
+    public let rawRequestURL: String
+    public let localImageData: Data?
+
+    public init(messageID: String? = nil, rawRequestURL: String, localImageData: Data? = nil) {
+        self.messageID = messageID
+        self.rawRequestURL = rawRequestURL
+        self.localImageData = localImageData
+    }
+}
+
 public struct MediaViewerPresentation: Identifiable, Hashable, Sendable {
     public let id = UUID()
     public let items: [FeedMedia]
     public let initialIndex: Int
     public let sourcePrefix: String?
+    public let chatContextsByIndex: [Int: ChatMediaContext]
 
-    public init(items: [FeedMedia], initialIndex: Int = 0, sourcePrefix: String? = nil) {
+    public init(
+        items: [FeedMedia],
+        initialIndex: Int = 0,
+        sourcePrefix: String? = nil,
+        chatContextsByIndex: [Int: ChatMediaContext] = [:]
+    ) {
         self.items = items
         self.initialIndex = max(0, min(initialIndex, max(0, items.count - 1)))
         self.sourcePrefix = sourcePrefix
+        self.chatContextsByIndex = chatContextsByIndex
     }
 
     public func sourceID(at index: Int) -> String? {

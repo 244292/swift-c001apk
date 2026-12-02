@@ -1512,9 +1512,19 @@ public final class AppState {
         showToast("已从剪贴板打开酷安链接")
     }
 
-    public func openMedia(_ items: [FeedMedia], at index: Int, sourcePrefix: String? = nil) {
+    public func openMedia(
+        _ items: [FeedMedia],
+        at index: Int,
+        sourcePrefix: String? = nil,
+        chatContextsByIndex: [Int: ChatMediaContext] = [:]
+    ) {
         guard !items.isEmpty else { return }
-        mediaViewer = MediaViewerPresentation(items: items, initialIndex: index, sourcePrefix: sourcePrefix)
+        mediaViewer = MediaViewerPresentation(
+            items: items,
+            initialIndex: index,
+            sourcePrefix: sourcePrefix,
+            chatContextsByIndex: chatContextsByIndex
+        )
     }
 
     public func openVideo(url: URL, title: String = "", sourceID: String? = nil) {

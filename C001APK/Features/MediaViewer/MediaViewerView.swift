@@ -28,6 +28,7 @@ public struct MediaViewerView: View {
     @State private var liveByIndex: [Int: Bool] = [:]
     @State private var livePlayingByIndex: [Int: Bool] = [:]
     @State private var sessionDisableHDR: Bool? = nil
+    @State private var resolvedURLsByIndex: [Int: String] = [:]
 
     public init(presentation: MediaViewerPresentation) {
         self.presentation = presentation
@@ -59,6 +60,7 @@ public struct MediaViewerView: View {
                             let effectiveDisableHDR = sessionDisableHDR ?? appState.settings.disableHDR
                             MediaPageItemView(
                                 item: item,
+                                chatContext: presentation.chatContextsByIndex[index],
                                 pageIndex: index,
                                 activeIndex: $currentIndex,
                                 containerSize: containerSize,
@@ -80,6 +82,11 @@ public struct MediaViewerView: View {
                                 },
                                 onLivePlayingChanged: { playing in
                                     livePlayingByIndex[index] = playing
+                                },
+                                onResolvedURL: { resolved in
+                                    if !resolved.isEmpty {
+                                        resolvedURLsByIndex[index] = resolved
+                                    }
                                 }
                             )
                             .frame(width: containerSize.width, height: containerSize.height)
@@ -260,7 +267,12 @@ public struct MediaViewerView: View {
                     }
 
                     Button {
-                        appState.copyLinkToPasteboard(currentItem.sourceUrl, toastMessage: "已复制图片链接")
+                        let link = resolvedURLsByIndex[currentIndex] ?? currentItem.sourceUrl
+                        if link.isEmpty {
+                            appState.showToast("本地图片暂无链接")
+                        } else {
+                            appState.copyLinkToPasteboard(link, toastMessage: "已复制图片链接")
+                        }
                     } label: {
                         Image(systemName: "link")
                             .font(.body.weight(.medium))
@@ -296,11 +308,41 @@ public struct MediaViewerView: View {
     }
 
     private func saveMedia(item: FeedMedia) async {
+        if let chatContext = presentation.chatContextsByIndex[currentIndex] {
+            await saveChatMediaToPhotos(item: item, chatContext: chatContext)
+            return
+        }
         await MediaActionsContextMenu.saveImageToPhotos(
             item,
             appState: appState,
             forceLiveCheck: liveByIndex[currentIndex] ?? false
         )
+    }
+
+    private func saveChatMediaToPhotos(item: FeedMedia, chatContext: ChatMediaContext) async {
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard status == .authorized || status == .limited else {
+            appState.showToast("请在系统设置中允许访问相册")
+            return
+        }
+        guard let payload = await Self.fetchChatMediaPayload(item: item, chatContext: chatContext, appState: appState) else {
+            appState.showToast("图片下载失败")
+            return
+        }
+        let isGif = item.isGif || payload.data.starts(with: [0x47, 0x49, 0x46])
+        guard let photoFileURL = await MediaActionsContextMenu.prepareCompatiblePhotoFile(from: payload.data, isGif: isGif) else {
+            appState.showToast("图片格式解析失败")
+            return
+        }
+        let saved = await MediaActionsContextMenu.performPhotoLibrarySave(photoFileURL: photoFileURL, pairedVideoURL: nil)
+        if saved {
+            appState.showToast("已保存到相册")
+        } else if let uiImage = UIImage(data: payload.data) {
+            UIImageWriteToSavedPhotosAlbum(uiImage, nil, nil, nil)
+            appState.showToast("已保存到相册")
+        } else {
+            appState.showToast("保存失败，请检查相册权限")
+        }
     }
 
     private func saveAllMedia() async {
@@ -310,9 +352,16 @@ public struct MediaViewerView: View {
             return
         }
         var savedCount = 0
-        for item in presentation.items {
-            guard let rawData = await ImagePipeline.shared.fetchRawData(urlString: item.sourceUrl),
-                  let fileURL = await MediaActionsContextMenu.prepareCompatiblePhotoFile(from: rawData, isGif: item.isGif) else {
+        for (index, item) in presentation.items.enumerated() {
+            let rawData: Data?
+            if let chatContext = presentation.chatContextsByIndex[index] {
+                rawData = await Self.fetchChatMediaPayload(item: item, chatContext: chatContext, appState: appState)?.data
+            } else {
+                rawData = await ImagePipeline.shared.fetchRawData(urlString: item.sourceUrl)
+            }
+            guard let rawData else { continue }
+            let isGif = item.isGif || rawData.starts(with: [0x47, 0x49, 0x46])
+            guard let fileURL = await MediaActionsContextMenu.prepareCompatiblePhotoFile(from: rawData, isGif: isGif) else {
                 continue
             }
             let ok = await MediaActionsContextMenu.performPhotoLibrarySave(photoFileURL: fileURL, pairedVideoURL: nil)
@@ -325,10 +374,115 @@ public struct MediaViewerView: View {
         }
         appState.showToast(savedCount > 0 ? "已保存 \(savedCount) 张图片到相册" : "图片保存失败")
     }
+
+    fileprivate static func fetchChatMediaPayload(
+        item: FeedMedia,
+        chatContext: ChatMediaContext,
+        appState: AppState,
+        didRetryCaptcha: Bool = false
+    ) async -> (data: Data, effectiveURL: String)? {
+        let rawCurrentURL = (!item.sourceUrl.isEmpty ? item.sourceUrl : chatContext.rawRequestURL)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let currentURL = coolapkNormalizedURL(rawCurrentURL, preserveHTTP: true)
+        let isLocalMessage = chatContext.messageID?.hasPrefix("local-") == true
+
+        if (isLocalMessage || currentURL.isEmpty), let localData = chatContext.localImageData, !localData.isEmpty {
+            return (localData, currentURL)
+        }
+
+        let isShowImageEndpoint = currentURL.lowercased().contains("/v6/message/showimage")
+        if !currentURL.isEmpty, !isShowImageEndpoint {
+            if let cachedData = await ImagePipeline.shared.fetchRawData(urlString: currentURL, preserveHTTP: true),
+               !cachedData.isEmpty {
+                return (cachedData, currentURL)
+            }
+            if let url = URL(string: currentURL) {
+                do {
+                    if let protectedData = try await CoolapkClient.shared.fetchProtectedImageData(from: url),
+                       !protectedData.isEmpty {
+                        await ImagePipeline.shared.cacheDownloadedImageData(
+                            protectedData,
+                            for: currentURL,
+                            maxPixelSize: nil,
+                            preserveHTTP: true
+                        )
+                        return (protectedData, currentURL)
+                    }
+                } catch {
+                    if case APIError.captchaRequired = error, !didRetryCaptcha {
+                        let verified = await appState.handleAPIError(error)
+                        if verified {
+                            return await fetchChatMediaPayload(
+                                item: item,
+                                chatContext: chatContext,
+                                appState: appState,
+                                didRetryCaptcha: true
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if let msgID = chatContext.messageID, !msgID.isEmpty, !isLocalMessage {
+            do {
+                if let resolved = try await CoolapkClient.shared.resolveMessageImage(
+                    id: msgID,
+                    requestURLString: isShowImageEndpoint ? currentURL : nil,
+                    preferredTypes: ["n", "s"]
+                ) {
+                    switch resolved {
+                    case let .directData(data, sourceURL):
+                        await ImagePipeline.shared.cacheDownloadedImageData(
+                            data,
+                            for: sourceURL.absoluteString,
+                            maxPixelSize: nil,
+                            preserveHTTP: true
+                        )
+                        return (data, sourceURL.absoluteString)
+                    case let .remoteURL(resolvedURL):
+                        let resolvedStr = resolvedURL.absoluteString
+                        if let cached = await ImagePipeline.shared.fetchRawData(urlString: resolvedStr, preserveHTTP: true),
+                           !cached.isEmpty {
+                            return (cached, resolvedStr)
+                        }
+                        if let data = try await CoolapkClient.shared.fetchProtectedImageData(from: resolvedURL),
+                           !data.isEmpty {
+                            await ImagePipeline.shared.cacheDownloadedImageData(
+                                data,
+                                for: resolvedStr,
+                                maxPixelSize: nil,
+                                preserveHTTP: true
+                            )
+                            return (data, resolvedStr)
+                        }
+                    }
+                }
+            } catch {
+                if case APIError.captchaRequired = error, !didRetryCaptcha {
+                    let verified = await appState.handleAPIError(error)
+                    if verified {
+                        return await fetchChatMediaPayload(
+                            item: item,
+                            chatContext: chatContext,
+                            appState: appState,
+                            didRetryCaptcha: true
+                        )
+                    }
+                }
+            }
+        }
+
+        if let localData = chatContext.localImageData, !localData.isEmpty {
+            return (localData, currentURL)
+        }
+        return nil
+    }
 }
 
 private struct MediaPageItemView: View {
     let item: FeedMedia
+    let chatContext: ChatMediaContext?
     let pageIndex: Int
     @Binding var activeIndex: Int
     let containerSize: CGSize
@@ -340,7 +494,9 @@ private struct MediaPageItemView: View {
     let onContrastDetected: (MediaContrastState) -> Void
     let onMediaCapabilitiesDetected: (Bool, Bool) -> Void
     let onLivePlayingChanged: (Bool) -> Void
+    let onResolvedURL: (String) -> Void
 
+    @Environment(AppState.self) private var appState
     @State private var loadedResult: LoadedImageResult?
     @State private var liveVideoURL: URL?
     @State private var showLiveVideo = false
@@ -356,7 +512,7 @@ private struct MediaPageItemView: View {
 
     var body: some View {
         ZStack {
-            if let gifData, item.isGif {
+            if let gifData, (item.isGif || gifData.starts(with: [0x47, 0x49, 0x46])) {
                 AnimatedGIFView(data: gifData, contentMode: .scaleAspectFit)
                     .ignoresSafeArea(.all)
                     .onTapGesture(perform: onToggleControls)
@@ -442,6 +598,58 @@ private struct MediaPageItemView: View {
             liveVideoURL = nil
             onLivePlayingChanged(false)
             didFail = false
+            if let chatContext {
+                if let payload = await MediaViewerView.fetchChatMediaPayload(item: item, chatContext: chatContext, appState: appState) {
+                    if !payload.effectiveURL.isEmpty {
+                        onResolvedURL(payload.effectiveURL)
+                    }
+                    let isGIF = item.isGif || payload.data.starts(with: [0x47, 0x49, 0x46])
+                    if isGIF {
+                        gifData = payload.data
+                    }
+                    var decoded: LoadedImageResult? = nil
+                    if !payload.effectiveURL.isEmpty {
+                        await ImagePipeline.shared.cacheDownloadedImageData(
+                            payload.data,
+                            for: payload.effectiveURL,
+                            maxPixelSize: nil,
+                            preserveHTTP: true
+                        )
+                        decoded = await ImagePipeline.shared.loadImage(
+                            urlString: payload.effectiveURL,
+                            maxPixelSize: nil,
+                            preferHDR: !disableHDR,
+                            preserveHTTP: true
+                        )
+                    }
+                    if decoded == nil, let image = UIImage(data: payload.data) {
+                        decoded = LoadedImageResult(
+                            image: image,
+                            hasHDRGainMap: image.isHighDynamicRange,
+                            pixelSize: image.size
+                        )
+                    }
+                    loadedResult = decoded
+                    if let decoded {
+                        let detectedHDR = decoded.hasHDRGainMap || item.isHdr
+                        onMediaCapabilitiesDetected(detectedHDR, false)
+                        if let cgImage = decoded.image.cgImage {
+                            let imageSize = decoded.image.size
+                            let size = containerSize
+                            let detected = await Task.detached(priority: .utility) {
+                                Self.detectContrast(cgImage: cgImage, imageSize: imageSize, containerSize: size)
+                            }.value
+                            onContrastDetected(detected)
+                        }
+                    } else if !isGIF {
+                        didFail = true
+                    }
+                } else {
+                    didFail = true
+                }
+                return
+            }
+
             if item.isGif {
                 gifData = await ImagePipeline.shared.fetchRawData(urlString: item.sourceUrl)
             }

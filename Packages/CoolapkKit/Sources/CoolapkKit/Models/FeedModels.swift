@@ -1,8 +1,8 @@
 import Foundation
 
-public func coolapkNormalizedURL(_ url: String) -> String {
+public func coolapkNormalizedURL(_ url: String, preserveHTTP: Bool = false) -> String {
     guard !url.isEmpty else { return url }
-    if url.hasPrefix("http://") { return "https://" + url.dropFirst("http://".count) }
+    if !preserveHTTP && url.hasPrefix("http://") { return "https://" + url.dropFirst("http://".count) }
     if url.hasPrefix("//") { return "https:" + url }
     return url
 }
@@ -22,6 +22,18 @@ public struct FeedMedia: Hashable, Identifiable, Sendable, Codable {
     public let isHdr: Bool
     public let contentId: String?
     public let contentType: MediaContentType
+    public let preserveHTTP: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case sourceUrl
+        case previewUrl
+        case videoUrl
+        case isLivePhoto
+        case isHdr
+        case contentId
+        case contentType
+        case preserveHTTP
+    }
 
     public init(
         sourceUrl: String,
@@ -30,11 +42,12 @@ public struct FeedMedia: Hashable, Identifiable, Sendable, Codable {
         isLivePhoto: Bool = false,
         isHdr: Bool = false,
         contentId: String? = nil,
-        contentType: MediaContentType = .feed
+        contentType: MediaContentType = .feed,
+        preserveHTTP: Bool = false
     ) {
-        let normalizedSource = coolapkNormalizedURL(sourceUrl)
-        let normalizedPreview = previewUrl.map(coolapkNormalizedURL)
-        let normalizedVideo = videoUrl.map(coolapkNormalizedURL)
+        let normalizedSource = coolapkNormalizedURL(sourceUrl, preserveHTTP: preserveHTTP)
+        let normalizedPreview = previewUrl.map { coolapkNormalizedURL($0, preserveHTTP: preserveHTTP) }
+        let normalizedVideo = videoUrl.map { coolapkNormalizedURL($0, preserveHTTP: preserveHTTP) }
         self.sourceUrl = normalizedSource
         self.previewUrl = normalizedPreview
         self.videoUrl = normalizedVideo
@@ -44,6 +57,29 @@ public struct FeedMedia: Hashable, Identifiable, Sendable, Codable {
         self.isHdr = isHdr || hintedHDR
         self.contentId = contentId
         self.contentType = contentType
+        self.preserveHTTP = preserveHTTP
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let sourceUrl = try c.decode(String.self, forKey: .sourceUrl)
+        let previewUrl = try c.decodeIfPresent(String.self, forKey: .previewUrl)
+        let videoUrl = try c.decodeIfPresent(String.self, forKey: .videoUrl)
+        let isLivePhoto = try c.decodeIfPresent(Bool.self, forKey: .isLivePhoto) ?? false
+        let isHdr = try c.decodeIfPresent(Bool.self, forKey: .isHdr) ?? false
+        let contentId = try c.decodeIfPresent(String.self, forKey: .contentId)
+        let contentType = try c.decodeIfPresent(MediaContentType.self, forKey: .contentType) ?? .feed
+        let preserveHTTP = try c.decodeIfPresent(Bool.self, forKey: .preserveHTTP) ?? false
+        self.init(
+            sourceUrl: sourceUrl,
+            previewUrl: previewUrl,
+            videoUrl: videoUrl,
+            isLivePhoto: isLivePhoto,
+            isHdr: isHdr,
+            contentId: contentId,
+            contentType: contentType,
+            preserveHTTP: preserveHTTP
+        )
     }
 
     public static func hasLiveURLHint(_ url: String) -> Bool {

@@ -64,20 +64,10 @@ public struct ComposeSheet: View {
     @State private var viewModel = ComposeViewModel()
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showEmojiPanel = false
-    @State private var activePanel: ActivePanel = .compose
-    @State private var searchKeyword = ""
-    @State private var searchedUsers: [UserBrief] = []
-    @State private var searchedTopics: [TopicItem] = []
-    @State private var isSearchingPicker = false
+    @State private var showMentionUserPopover = false
+    @State private var showMentionTopicPopover = false
     @State private var keyboardOverlapHeight: CGFloat = 0
     @FocusState private var isInputFocused: Bool
-    @FocusState private var isPickerSearchFocused: Bool
-
-    private enum ActivePanel {
-        case compose
-        case mentionUser
-        case mentionTopic
-    }
 
     public init(mode: ComposeMode, onDismiss: (() -> Void)? = nil) {
         self.mode = mode
@@ -86,8 +76,9 @@ public struct ComposeSheet: View {
 
     private func closeSheet() {
         showEmojiPanel = false
+        showMentionUserPopover = false
+        showMentionTopicPopover = false
         isInputFocused = false
-        isPickerSearchFocused = false
         resignComposeKeyboardImmediately()
         if let onDismiss {
             onDismiss()
@@ -97,16 +88,11 @@ public struct ComposeSheet: View {
     }
 
     private var titleText: String {
-        switch activePanel {
-        case .mentionUser: return "提及用户"
-        case .mentionTopic: return "插入话题"
-        case .compose:
-            switch mode {
-            case .newFeed: return "发布动态"
-            case .forward: return "转发动态"
-            case let .replyToFeed(_, author): return "评论 @\(author)"
-            case let .replyToComment(_, name): return "回复 @\(name)"
-            }
+        switch mode {
+        case .newFeed: return "发布动态"
+        case .forward: return "转发动态"
+        case let .replyToFeed(_, author): return "评论 @\(author)"
+        case let .replyToComment(_, name): return "回复 @\(name)"
         }
     }
 
@@ -117,10 +103,6 @@ public struct ComposeSheet: View {
         case let .replyToFeed(_, author): return "写下给 @\(author) 的评论…"
         case let .replyToComment(_, name): return "回复 @\(name)…"
         }
-    }
-
-    private var pickerSearchPrompt: String {
-        activePanel == .mentionTopic ? "搜索话题标签" : "搜索用户名"
     }
 
     private var isQuickReply: Bool {
@@ -136,21 +118,14 @@ public struct ComposeSheet: View {
     public var body: some View {
         composeRootContainer
             .onAppear {
-                if activePanel == .compose {
-                    isInputFocused = true
-                }
+                isInputFocused = true
             }
             .onChange(of: isInputFocused) { _, focused in
-                if focused, showEmojiPanel {
+                if focused, showEmojiPanel || showMentionUserPopover || showMentionTopicPopover {
                     withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
                         showEmojiPanel = false
-                    }
-                }
-            }
-            .onChange(of: isPickerSearchFocused) { _, focused in
-                if focused, showEmojiPanel {
-                    withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
-                        showEmojiPanel = false
+                        showMentionUserPopover = false
+                        showMentionTopicPopover = false
                     }
                 }
             }
@@ -180,22 +155,9 @@ public struct ComposeSheet: View {
     }
 
     private var composeMainGlassCard: some View {
-        let isComposePanel = (activePanel == .compose)
-        return VStack(spacing: 10) {
+        VStack(spacing: 10) {
             cardHeader
-
-            // Overlay pickerContainer directly over composeBody's intrinsic bounds so switching
-            // to @用户 or #话题 never increases the card height or pushes the floating window higher.
             composeBody
-                .opacity(isComposePanel ? 1 : 0)
-                .allowsHitTesting(isComposePanel)
-                .accessibilityHidden(!isComposePanel)
-                .overlay(alignment: .top) {
-                    pickerContainer
-                        .opacity(isComposePanel ? 0 : 1)
-                        .allowsHitTesting(!isComposePanel)
-                        .accessibilityHidden(isComposePanel)
-                }
         }
         .padding(14)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
@@ -262,34 +224,19 @@ public struct ComposeSheet: View {
 
     private var cardHeader: some View {
         HStack {
-            if activePanel == .compose {
-                Button {
-                    closeSheet()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(width: 38, height: 38)
-                        .contentShape(Circle())
-                        .glassEffect(.regular.interactive(), in: .circle)
-                        .foregroundStyle(.primary)
-                }
-                .buttonStyle(.plain)
-                .contentShape(Circle())
-                .disabled(viewModel.isSubmitting)
-            } else {
-                Button {
-                    switchToCompose()
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(width: 38, height: 38)
-                        .contentShape(Circle())
-                        .glassEffect(.regular.interactive(), in: .circle)
-                        .foregroundStyle(.primary)
-                }
-                .buttonStyle(.plain)
-                .contentShape(Circle())
+            Button {
+                closeSheet()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(width: 38, height: 38)
+                    .contentShape(Circle())
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .foregroundStyle(.primary)
             }
+            .buttonStyle(.plain)
+            .contentShape(Circle())
+            .disabled(viewModel.isSubmitting)
 
             Spacer()
 
@@ -299,36 +246,32 @@ public struct ComposeSheet: View {
 
             Spacer()
 
-            if activePanel == .compose {
-                if viewModel.isSubmitting {
-                    ProgressView()
-                        .frame(width: 62, height: 38)
-                } else {
-                    Button {
-                        Task {
-                            if await viewModel.submit(mode: mode, appState: appState) {
-                                closeSheet()
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "arrow.up")
-                                .font(.caption.weight(.bold))
-                            Text("发送")
-                                .font(.subheadline.weight(.semibold))
-                        }
-                        .padding(.horizontal, 12)
-                        .frame(height: 38)
-                        .contentShape(Capsule())
-                        .background(Color.accentColor.opacity(0.18), in: Capsule())
-                        .glassEffect(.regular.interactive(), in: .capsule)
-                        .foregroundStyle(Color.accentColor)
-                    }
-                    .buttonStyle(.plain)
-                    .contentShape(Capsule())
-                }
+            if viewModel.isSubmitting {
+                ProgressView()
+                    .frame(width: 62, height: 38)
             } else {
-                Color.clear.frame(width: 38, height: 38)
+                Button {
+                    Task {
+                        if await viewModel.submit(mode: mode, appState: appState) {
+                            closeSheet()
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.up")
+                            .font(.caption.weight(.bold))
+                        Text("发送")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 38)
+                    .contentShape(Capsule())
+                    .background(Color.accentColor.opacity(0.18), in: Capsule())
+                    .glassEffect(.regular.interactive(), in: .capsule)
+                    .foregroundStyle(Color.accentColor)
+                }
+                .buttonStyle(.plain)
+                .contentShape(Capsule())
             }
         }
     }
@@ -443,163 +386,6 @@ public struct ComposeSheet: View {
         }
     }
 
-    private var pickerContainer: some View {
-        VStack(spacing: 10) {
-            pickerSearchBar
-
-            if activePanel != .compose {
-                ScrollView {
-                    LazyVStack(spacing: 8) {
-                        if isSearchingPicker {
-                            ProgressView()
-                                .padding(.vertical, 24)
-                        } else if activePanel == .mentionUser {
-                            if searchedUsers.isEmpty {
-                                Text(searchKeyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "输入用户名搜索" : "未找到匹配用户")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                    .padding(.vertical, 24)
-                            } else {
-                                ForEach(searchedUsers) { user in
-                                    Button {
-                                        viewModel.text += " @\(user.username) "
-                                        switchToCompose()
-                                    } label: {
-                                        HStack(spacing: 10) {
-                                            AvatarView(url: user.avatar, size: 34)
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                Text(user.username)
-                                                    .font(.subheadline.weight(.medium))
-                                                    .foregroundStyle(.primary)
-                                                if user.level > 0 {
-                                                    Text("Lv.\(user.level)")
-                                                        .font(.caption2)
-                                                        .foregroundStyle(.secondary)
-                                                }
-                                            }
-                                            Spacer()
-                                        }
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 8)
-                                        .c001CardStyle(cornerRadius: 14)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        } else if activePanel == .mentionTopic {
-                            if searchedTopics.isEmpty {
-                                Text(searchKeyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "输入话题名称搜索" : "未找到相关话题")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                    .padding(.vertical, 24)
-                            } else {
-                                ForEach(searchedTopics) { topic in
-                                    Button {
-                                        viewModel.text += " #\(topic.title)# "
-                                        switchToCompose()
-                                    } label: {
-                                        HStack {
-                                            Text("#\(topic.title)#")
-                                                .font(.subheadline.weight(.medium))
-                                                .foregroundStyle(.primary)
-                                            Spacer()
-                                            Text("\(Formatting.count(topic.feedNum)) 动态")
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 10)
-                                        .c001CardStyle(cornerRadius: 14)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                    }
-                }
-                .scrollEdgeEffectHidden(true)
-                .frame(maxHeight: .infinity)
-            } else {
-                Spacer(minLength: 0)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-    }
-
-    private var pickerSearchBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
-            TextField(pickerSearchPrompt, text: $searchKeyword)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-                .focused($isPickerSearchFocused)
-                .onChange(of: searchKeyword) { _, value in
-                    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let currentPanel = activePanel
-                    Task {
-                        guard !trimmed.isEmpty else {
-                            searchedUsers = []
-                            searchedTopics = []
-                            isSearchingPicker = false
-                            return
-                        }
-                        try? await Task.sleep(nanoseconds: 220_000_000)
-                        guard searchKeyword.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed else { return }
-                        isSearchingPicker = true
-                        if currentPanel == .mentionUser {
-                            let results = (try? await API.searchUsers(keyword: trimmed)) ?? []
-                            searchedUsers = results
-                        } else if currentPanel == .mentionTopic {
-                            let results = (try? await API.searchTags(keyword: trimmed)) ?? []
-                            searchedTopics = results
-                        }
-                        isSearchingPicker = false
-                    }
-                }
-            if !searchKeyword.isEmpty {
-                Button {
-                    searchKeyword = ""
-                    searchedUsers = []
-                    searchedTopics = []
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(
-            Color(.secondarySystemGroupedBackground).opacity(0.68),
-            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-        )
-    }
-
-    private func switchToPanel(_ panel: ActivePanel) {
-        searchKeyword = ""
-        searchedUsers = []
-        searchedTopics = []
-        isSearchingPicker = false
-        showEmojiPanel = false
-        withAnimation(.snappy(duration: 0.20, extraBounce: 0)) {
-            activePanel = panel
-        }
-        // Directly transfer focus to the already-mounted picker search TextField without resigning
-        // first responder first, so the system keyboard stays open seamlessly without any bounce.
-        isPickerSearchFocused = true
-    }
-
-    private func switchToCompose() {
-        showEmojiPanel = false
-        withAnimation(.snappy(duration: 0.20, extraBounce: 0)) {
-            activePanel = .compose
-        }
-        // Directly transfer focus back to the already-mounted compose TextField without closing the keyboard.
-        isInputFocused = true
-    }
-
     private var toolbarStrip: some View {
         GlassEffectContainer(spacing: 10) {
             HStack(spacing: 10) {
@@ -616,6 +402,8 @@ public struct ComposeSheet: View {
                 }
 
                 Button {
+                    showMentionUserPopover = false
+                    showMentionTopicPopover = false
                     showEmojiPanel.toggle()
                 } label: {
                     Image(systemName: "face.smiling")
@@ -636,30 +424,50 @@ public struct ComposeSheet: View {
                 }
 
                 Button {
-                    switchToPanel(.mentionUser)
+                    showEmojiPanel = false
+                    showMentionTopicPopover = false
+                    showMentionUserPopover.toggle()
                 } label: {
                     Image(systemName: "at")
                         .font(.body.weight(.semibold))
                         .frame(width: 42, height: 42)
                         .contentShape(Circle())
                         .glassEffect(.regular.interactive(), in: .circle)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(showMentionUserPopover ? Color.accentColor : Color.primary)
                 }
                 .buttonStyle(.plain)
                 .contentShape(Circle())
+                .accessibilityLabel("提及用户")
+                .popover(isPresented: $showMentionUserPopover, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
+                    ComposeMentionPickerPopover(kind: .user) { insertion in
+                        viewModel.text += insertion
+                        showMentionUserPopover = false
+                    }
+                    .presentationCompactAdaptation(.popover)
+                }
 
                 Button {
-                    switchToPanel(.mentionTopic)
+                    showEmojiPanel = false
+                    showMentionUserPopover = false
+                    showMentionTopicPopover.toggle()
                 } label: {
                     Image(systemName: "number")
                         .font(.body.weight(.semibold))
                         .frame(width: 42, height: 42)
                         .contentShape(Circle())
                         .glassEffect(.regular.interactive(), in: .circle)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(showMentionTopicPopover ? Color.accentColor : Color.primary)
                 }
                 .buttonStyle(.plain)
                 .contentShape(Circle())
+                .accessibilityLabel("插入话题")
+                .popover(isPresented: $showMentionTopicPopover, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
+                    ComposeMentionPickerPopover(kind: .topic) { insertion in
+                        viewModel.text += insertion
+                        showMentionTopicPopover = false
+                    }
+                    .presentationCompactAdaptation(.popover)
+                }
 
                 Spacer()
 
@@ -715,6 +523,170 @@ public struct ComposeSheet: View {
                     .buttonStyle(.plain)
                     .contentShape(Capsule())
                 }
+            }
+        }
+    }
+}
+
+private struct ComposeMentionPickerPopover: View {
+    enum Kind {
+        case user
+        case topic
+    }
+
+    let kind: Kind
+    let onSelect: (String) -> Void
+
+    @State private var keyword = ""
+    @State private var users: [UserBrief] = []
+    @State private var topics: [TopicItem] = []
+    @State private var isSearching = false
+
+    private var searchPrompt: String {
+        kind == .user ? "搜索用户名…" : "搜索话题标签…"
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                TextField(searchPrompt, text: $keyword)
+                    .font(.subheadline)
+                    .textFieldStyle(.plain)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                if !keyword.isEmpty {
+                    Button {
+                        keyword = ""
+                        users = []
+                        topics = []
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(Color(.tertiarySystemFill), in: Capsule())
+            .overlay {
+                Capsule()
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
+
+            ScrollView {
+                LazyVStack(spacing: 6) {
+                    if isSearching {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 32)
+                    } else if kind == .user {
+                        if users.isEmpty {
+                            Text(keyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "输入用户名搜索" : "未找到匹配用户")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 32)
+                        } else {
+                            ForEach(users) { user in
+                                Button {
+                                    onSelect(" @\(user.username) ")
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        AvatarView(url: user.avatar, size: 32)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(user.username)
+                                                .font(.subheadline.weight(.medium))
+                                                .foregroundStyle(.primary)
+                                            if user.level > 0 {
+                                                Text("Lv.\(user.level)")
+                                                    .font(.caption2)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                        }
+                                        Spacer(minLength: 0)
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 8)
+                                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    } else {
+                        if topics.isEmpty {
+                            Text(keyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "输入话题名称搜索" : "未找到相关话题")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 32)
+                        } else {
+                            ForEach(topics) { topic in
+                                Button {
+                                    onSelect(" #\(topic.title)# ")
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Text("#\(topic.title)#")
+                                            .font(.subheadline.weight(.medium))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        Spacer(minLength: 0)
+                                        Text("\(Formatting.count(topic.feedNum)) 动态")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 10)
+                                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 2)
+                .padding(.bottom, 12)
+            }
+            .scrollEdgeEffectHidden(true)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(width: 316, height: 276, alignment: .top)
+        .clipped()
+        .task(id: keyword) {
+            let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else {
+                users = []
+                topics = []
+                isSearching = false
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(220))
+            guard !Task.isCancelled else { return }
+            isSearching = true
+            switch kind {
+            case .user:
+                users = (try? await API.searchUsers(keyword: trimmed)) ?? []
+            case .topic:
+                topics = (try? await API.searchTags(keyword: trimmed)) ?? []
+            }
+            if !Task.isCancelled {
+                isSearching = false
             }
         }
     }

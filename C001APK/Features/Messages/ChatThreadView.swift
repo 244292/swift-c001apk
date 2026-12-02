@@ -848,32 +848,34 @@ public struct ChatThreadView: View {
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         let chatPicPrefix = "chat-pic-\(chatSeed)-\(msg.id)"
         let hasCachedRemote = !resolvedURL.isEmpty && ImagePipeline.cachedAnyImageSync(urlString: resolvedURL, preserveHTTP: true) != nil
+        let openChatMedia = {
+            let context = ChatMediaContext(
+                messageID: msg.id,
+                rawRequestURL: resolvedURL,
+                localImageData: viewModel.localPreviewImages[msg.id]
+            )
+            appState.openMedia(
+                [FeedMedia(sourceUrl: resolvedURL, preserveHTTP: true)],
+                at: 0,
+                sourcePrefix: chatPicPrefix,
+                chatContextsByIndex: [0: context]
+            )
+        }
 
         Group {
             if let uiImage = localUIImage {
-                Group {
-                    if !resolvedURL.isEmpty {
-                        Button {
-                            appState.openMedia([FeedMedia(sourceUrl: resolvedURL)], at: 0, sourcePrefix: chatPicPrefix)
-                        } label: {
-                            Image(uiImage: uiImage)
-                                .resizable()
-                                .aspectRatio(contentMode: .fill)
-                                .frame(width: size.width, height: size.height)
-                                .clipped()
-                                .clipShape(shape)
-                                .applyZoomSource(id: "\(chatPicPrefix)-0", in: zoomNamespace, cornerRadius: 18)
-                        }
-                        .buttonStyle(.plain)
-                    } else {
-                        Image(uiImage: uiImage)
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                            .frame(width: size.width, height: size.height)
-                            .clipped()
-                            .clipShape(shape)
-                    }
+                Button {
+                    openChatMedia()
+                } label: {
+                    Image(uiImage: uiImage)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: size.width, height: size.height)
+                        .clipped()
+                        .clipShape(shape)
+                        .applyZoomSource(id: "\(chatPicPrefix)-0", in: zoomNamespace, cornerRadius: 18)
                 }
+                .buttonStyle(.plain)
                 .overlay {
                     if !resolvedURL.isEmpty && !hasCachedRemote && msg.id.hasPrefix("local-") {
                         RemoteImageView(url: resolvedURL, maxPixelSize: 720, contentMode: .fill, preserveHTTP: true) { loadedSize in
@@ -885,7 +887,7 @@ public struct ChatThreadView: View {
                 }
             } else if !resolvedURL.isEmpty && !viewModel.failedRemoteDownloadIDs.contains(msg.id) {
                 Button {
-                    appState.openMedia([FeedMedia(sourceUrl: resolvedURL)], at: 0, sourcePrefix: chatPicPrefix)
+                    openChatMedia()
                 } label: {
                     RemoteImageView(
                         url: resolvedURL,
