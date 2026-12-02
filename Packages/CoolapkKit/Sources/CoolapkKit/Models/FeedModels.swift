@@ -1,6 +1,10 @@
 import Foundation
 
-public func coolapkNormalizedURL(_ url: String, preserveHTTP: Bool = false) -> String {
+public func coolapkNormalizedURL(_ url: String) -> String {
+    coolapkNormalizedMediaURL(url, preserveHTTP: false)
+}
+
+public func coolapkNormalizedMediaURL(_ url: String, preserveHTTP: Bool) -> String {
     guard !url.isEmpty else { return url }
     if !preserveHTTP && url.hasPrefix("http://") { return "https://" + url.dropFirst("http://".count) }
     if url.hasPrefix("//") { return "https:" + url }
@@ -45,9 +49,9 @@ public struct FeedMedia: Hashable, Identifiable, Sendable, Codable {
         contentType: MediaContentType = .feed,
         preserveHTTP: Bool = false
     ) {
-        let normalizedSource = coolapkNormalizedURL(sourceUrl, preserveHTTP: preserveHTTP)
-        let normalizedPreview = previewUrl.map { coolapkNormalizedURL($0, preserveHTTP: preserveHTTP) }
-        let normalizedVideo = videoUrl.map { coolapkNormalizedURL($0, preserveHTTP: preserveHTTP) }
+        let normalizedSource = coolapkNormalizedMediaURL(sourceUrl, preserveHTTP: preserveHTTP)
+        let normalizedPreview = previewUrl.map { coolapkNormalizedMediaURL($0, preserveHTTP: preserveHTTP) }
+        let normalizedVideo = videoUrl.map { coolapkNormalizedMediaURL($0, preserveHTTP: preserveHTTP) }
         self.sourceUrl = normalizedSource
         self.previewUrl = normalizedPreview
         self.videoUrl = normalizedVideo

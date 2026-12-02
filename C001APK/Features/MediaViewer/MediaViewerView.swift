@@ -383,7 +383,7 @@ public struct MediaViewerView: View {
     ) async -> (data: Data, effectiveURL: String)? {
         let rawCurrentURL = (!item.sourceUrl.isEmpty ? item.sourceUrl : chatContext.rawRequestURL)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let currentURL = coolapkNormalizedURL(rawCurrentURL, preserveHTTP: true)
+        let currentURL = coolapkNormalizedMediaURL(rawCurrentURL, preserveHTTP: true)
         let isLocalMessage = chatContext.messageID?.hasPrefix("local-") == true
 
         if (isLocalMessage || currentURL.isEmpty), let localData = chatContext.localImageData, !localData.isEmpty {
