@@ -1346,13 +1346,7 @@ public final class AppState {
         if now >= accessoryAnimationLockUntil {
             accessoryAnimationLockUntil = now + .milliseconds(250)
             pendingDeactivateSeed = nil
-            withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
-                if activeFeedAccessorySeed == seed {
-                    activeFeedAccessorySeed = nil
-                    activeFeedAccessoryTab = nil
-                }
-            }
-            finishDeactivationCleanupIfRetired(seed: seed)
+            performDeactivateAccessory(seed: seed)
         } else {
             pendingDeactivateSeed = seed
             let remaining = now.duration(to: accessoryAnimationLockUntil)
@@ -1362,15 +1356,22 @@ public final class AppState {
                 self.pendingAccessoryTask = nil
                 self.pendingDeactivateSeed = nil
                 self.accessoryAnimationLockUntil = ContinuousClock.now + .milliseconds(250)
-                withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
-                    if self.activeFeedAccessorySeed == seed {
-                        self.activeFeedAccessorySeed = nil
-                        self.activeFeedAccessoryTab = nil
-                    }
-                }
-                self.finishDeactivationCleanupIfRetired(seed: seed)
+                self.performDeactivateAccessory(seed: seed)
             }
         }
+    }
+
+    private func performDeactivateAccessory(seed: String) {
+        var tx = Transaction(animation: nil)
+        tx.disablesAnimations = true
+        withTransaction(tx) {
+            if activeFeedAccessorySeed == seed {
+                activeFeedAccessorySeed = nil
+                activeFeedAccessoryTab = nil
+                isFeedAccessoryDeactivating = false
+            }
+        }
+        finishDeactivationCleanupIfRetired(seed: seed)
     }
 
     public func cleanupFeedAccessory(seed: String) {
