@@ -1363,9 +1363,7 @@ public final class AppState {
     }
 
     private func performDeactivateAccessory(seed: String) {
-        var tx = Transaction(animation: nil)
-        tx.disablesAnimations = true
-        withTransaction(tx) {
+        withAnimation(.easeOut(duration: 0.16)) {
             if activeFeedAccessorySeed == seed {
                 activeFeedAccessorySeed = nil
                 activeFeedAccessoryTab = nil

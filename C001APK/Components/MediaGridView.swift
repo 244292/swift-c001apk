@@ -1,5 +1,8 @@
+import AVFoundation
 import CoolapkKit
+import CoreMedia
 import ImageIO
+import UniformTypeIdentifiers
 import os
 import Photos
 import PhotosUI
@@ -235,15 +238,31 @@ public struct MediaActionsContextMenu: View {
             return
         }
 
-        let isLive = item.isLivePhoto || forceLiveCheck || ImagePipeline.cachedLiveFlagSync(urlString: item.sourceUrl)
-        if isLive,
-           let vidFile = await ImagePipeline.shared.resolveLiveVideoFile(for: item),
-           let rawImgData = await ImagePipeline.shared.fetchRawData(urlString: item.sourceUrl),
-           let normalizedImgFile = await Self.prepareCompatiblePhotoFile(from: rawImgData, isGif: false) {
-            let liveSaved = await Self.performPhotoLibrarySave(photoFileURL: normalizedImgFile, pairedVideoURL: vidFile)
-            if liveSaved {
-                appState.showToast("已保存实况照片到相册")
-                return
+        let isLiveHint = item.isLivePhoto
+            || forceLiveCheck
+            || ImagePipeline.cachedLiveFlagSync(urlString: item.sourceUrl)
+            || ImagePipeline.cachedLiveFlagSync(urlString: item.thumbnailUrl)
+            || (item.videoUrl?.isEmpty == false)
+
+        let resolvedVideoFile: URL?
+        if isLiveHint {
+            resolvedVideoFile = await ImagePipeline.shared.resolveLiveVideoFile(for: item)
+        } else if !item.isGif {
+            // Also probe embedded MotionPhoto payload in the original JPEG even when server omitted is_live_photo.
+            resolvedVideoFile = await ImagePipeline.shared.extractEmbeddedMotionVideo(fromImageURL: item.sourceUrl, expectMotionPhoto: false)
+        } else {
+            resolvedVideoFile = nil
+        }
+
+        if let vidFile = resolvedVideoFile {
+            defer { try? FileManager.default.removeItem(at: vidFile) }
+            if let rawImgData = await ImagePipeline.shared.fetchRawData(urlString: item.sourceUrl),
+               let paired = await Self.prepareLivePhotoPair(photoData: rawImgData, videoURL: vidFile) {
+                let liveSaved = await Self.performPhotoLibrarySave(photoFileURL: paired.photoURL, pairedVideoURL: paired.videoURL)
+                if liveSaved {
+                    appState.showToast("已保存实况照片到相册")
+                    return
+                }
             }
         }
 
@@ -267,6 +286,57 @@ public struct MediaActionsContextMenu: View {
                 appState.showToast("保存失败，请检查相册权限")
             }
         }
+    }
+
+    nonisolated private static func prepareLivePhotoPair(photoData: Data, videoURL: URL) async -> (photoURL: URL, videoURL: URL)? {
+        guard !photoData.isEmpty,
+              let source = CGImageSourceCreateWithData(photoData as CFData, nil),
+              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            return nil
+        }
+
+        let assetIdentifier = UUID().uuidString
+        let tempDir = FileManager.default.temporaryDirectory
+        let photoOutURL = tempDir.appendingPathComponent("live-photo-\(assetIdentifier)").appendingPathExtension("jpg")
+        let videoOutURL = tempDir.appendingPathComponent("live-video-\(assetIdentifier)").appendingPathExtension("mov")
+
+        var properties = (CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any]) ?? [:]
+        var makerApple = (properties[kCGImagePropertyMakerAppleDictionary as String] as? [String: Any]) ?? [:]
+        makerApple["17"] = assetIdentifier
+        properties[kCGImagePropertyMakerAppleDictionary as String] = makerApple
+
+        guard let dest = CGImageDestinationCreateWithURL(photoOutURL as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {
+            return nil
+        }
+        CGImageDestinationAddImage(dest, cgImage, properties as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else {
+            try? FileManager.default.removeItem(at: photoOutURL)
+            return nil
+        }
+
+        let avAsset = AVURLAsset(url: videoURL)
+        let metaItem = AVMutableMetadataItem()
+        metaItem.identifier = .quickTimeMetadataContentIdentifier
+        metaItem.value = assetIdentifier as NSString
+        metaItem.dataType = kCMMetadataBaseDataType_UTF8 as String
+
+        for preset in [AVAssetExportPresetPassthrough, AVAssetExportPresetHighestQuality] {
+            try? FileManager.default.removeItem(at: videoOutURL)
+            guard let session = AVAssetExportSession(asset: avAsset, presetName: preset) else { continue }
+            session.metadata = [metaItem]
+            do {
+                try await session.export(to: videoOutURL, as: .mov)
+                if FileManager.default.fileExists(atPath: videoOutURL.path) {
+                    return (photoOutURL, videoOutURL)
+                }
+            } catch {
+                continue
+            }
+        }
+
+        try? FileManager.default.removeItem(at: photoOutURL)
+        try? FileManager.default.removeItem(at: videoOutURL)
+        return nil
     }
 
     nonisolated public static func prepareCompatiblePhotoFile(from data: Data, isGif: Bool) async -> URL? {
@@ -312,6 +382,9 @@ public struct MediaActionsContextMenu: View {
                 }
             }, completionHandler: { success, _ in
                 try? FileManager.default.removeItem(at: photoFileURL)
+                if let pairedVideoURL {
+                    try? FileManager.default.removeItem(at: pairedVideoURL)
+                }
                 continuation.resume(returning: success)
             })
         }

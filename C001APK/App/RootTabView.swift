@@ -35,7 +35,7 @@ public struct RootTabView: View {
                 }
             }
             .tabViewStyle(.sidebarAdaptable)
-            .tabBarMinimizeBehavior(.onScrollDown)
+            .tabBarMinimizeBehavior(bottomAccessoryEnabled ? .never : .onScrollDown)
             .tabViewBottomAccessory(isEnabled: bottomAccessoryEnabled) {
                 if let payload = activeAccessoryPayload {
                     FeedDetailBottomAccessory(

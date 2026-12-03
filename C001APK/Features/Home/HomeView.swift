@@ -11,6 +11,7 @@ public struct HomeView: View {
     @State private var didAttemptInitialTabResync = false
     @State private var showTabEditor = false
     @State private var fabState = HomeFabState()
+    @State private var scrollAnchorStore = TabScrollAnchorStore()
     @State private var currentSafeAreaBottom: CGFloat = 0
     @State private var lastRootBottomInset: CGFloat = 0
     @State private var isHoldingTabInsetForReturn = false
@@ -298,6 +299,7 @@ public struct HomeView: View {
                 }
             }
             .onChange(of: appState.homeDoubleTapTrigger) { _, _ in
+                scrollAnchorStore.clear(for: pageID(for: activeDisplayTab))
                 withAnimation(.snappy) {
                     if case .builtin(.follow) = activeDisplayTab {
                         proxy.scrollTo("follow-top-\(followViewModel.segment.rawValue)", anchor: .top)
@@ -335,6 +337,7 @@ public struct HomeView: View {
                 followViewModel.segment = seg
             },
             onReselect: { seg in
+                scrollAnchorStore.clear(for: "follow-\(seg.rawValue)")
                 withAnimation(.snappy) {
                     proxy.scrollTo("follow-top-\(seg.rawValue)", anchor: .top)
                     fabState.expandForScrollToTop(pageID: "follow-\(seg.rawValue)")
@@ -371,6 +374,7 @@ public struct HomeView: View {
                 selectedDisplayTab = tab
             },
             onReselect: { tab in
+                scrollAnchorStore.clear(for: tab.id)
                 withAnimation(.snappy) {
                     proxy.scrollTo("home-top-\(tab.id)", anchor: .top)
                     fabState.expandForScrollToTop(pageID: tab.id)
@@ -383,7 +387,12 @@ public struct HomeView: View {
     private func tabContent(for tab: HomeTabType, activeDisplayTab: HomeDisplayTab) -> some View {
         if tab == .follow {
             let activeSeg = followViewModel.segment
-            FollowSegmentPageView(viewModel: followViewModel, seg: activeSeg) { oldOffset, newOffset in
+            FollowSegmentPageView(
+                viewModel: followViewModel,
+                seg: activeSeg,
+                scrollAnchorStore: scrollAnchorStore,
+                scrollPageKey: "follow-\(activeSeg.rawValue)"
+            ) { oldOffset, newOffset in
                 fabState.recordScroll(
                     pageID: "follow-\(activeSeg.rawValue)",
                     oldOffset: oldOffset,
@@ -396,9 +405,11 @@ public struct HomeView: View {
             let isLoading = viewModel.loadingTabs.contains(tab)
             let hasLoaded = viewModel.loadedTabs.contains(tab)
 
+            let bKey = HomeDisplayTab.builtin(tab).id
+            ScrollViewReader { pageProxy in
             ScrollView {
                 VStack(spacing: 0) {
-                    Color.clear.frame(height: 0).id("home-top-\(HomeDisplayTab.builtin(tab).id)")
+                    Color.clear.frame(height: 0).id("home-top-\(bKey)")
                     LazyVStack(spacing: 10) {
                         if (!hasLoaded || isLoading) && rows.isEmpty {
                             ProgressView()
@@ -424,11 +435,16 @@ public struct HomeView: View {
                         } else {
                             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                                 HomeRowRenderer(row: row)
+                                    .id(row.id)
                                     .onAppear {
+                                        scrollAnchorStore.markVisible(index, rowID: row.id, rows: rows, for: bKey)
                                         preheatUpcomingMedia(in: rows, from: index)
                                         if index >= rows.count - 8 {
                                             Task { await viewModel.loadMore(tab: tab, appState: appState) }
                                         }
+                                    }
+                                    .onDisappear {
+                                        scrollAnchorStore.markInvisible(index, rows: rows, for: bKey)
                                     }
                             }
 
@@ -444,17 +460,30 @@ public struct HomeView: View {
             .onScrollGeometryChange(for: CGFloat.self) { geo in
                 geo.contentOffset.y + geo.contentInsets.top
             } action: { oldOffset, newOffset in
+                scrollAnchorStore.recordOffset(newOffset, for: bKey)
                 fabState.recordScroll(
-                    pageID: HomeDisplayTab.builtin(tab).id,
+                    pageID: bKey,
                     oldOffset: oldOffset,
                     newOffset: newOffset,
                     isActivePage: HomeDisplayTab.builtin(tab) == activeDisplayTab
                 )
             }
+            .onAppear {
+                if let savedID = scrollAnchorStore.anchorID(for: bKey),
+                   rows.contains(where: { $0.id == savedID }) {
+                    var tx = Transaction(animation: nil)
+                    tx.disablesAnimations = true
+                    withTransaction(tx) {
+                        pageProxy.scrollTo(savedID, anchor: .top)
+                    }
+                }
+            }
             .refreshable {
+                scrollAnchorStore.clear(for: bKey)
                 await viewModel.loadInitial(tab: tab, appState: appState, force: true)
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
+            }
         }
     }
     @ViewBuilder
@@ -463,9 +492,11 @@ public struct HomeView: View {
         let isLoading = viewModel.loadingServerTabIDs.contains(tab.id)
         let errorMessage = viewModel.errorByServerTabID[tab.id]
 
+        let sKey = HomeDisplayTab.server(tab).id
+        ScrollViewReader { pageProxy in
         ScrollView {
             VStack(spacing: 0) {
-                Color.clear.frame(height: 0).id("home-top-\(HomeDisplayTab.server(tab).id)")
+                Color.clear.frame(height: 0).id("home-top-\(sKey)")
                 LazyVStack(spacing: 10) {
                     if isLoading && rows.isEmpty {
                         ProgressView()
@@ -491,11 +522,16 @@ public struct HomeView: View {
                     } else {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                             HomeRowRenderer(row: row)
+                                .id(row.id)
                                 .onAppear {
+                                    scrollAnchorStore.markVisible(index, rowID: row.id, rows: rows, for: sKey)
                                     preheatUpcomingMedia(in: rows, from: index)
                                     if index >= rows.count - 8 {
                                         Task { await viewModel.loadMoreServerTab(tab, appState: appState) }
                                     }
+                                }
+                                .onDisappear {
+                                    scrollAnchorStore.markInvisible(index, rows: rows, for: sKey)
                                 }
                         }
                         if viewModel.loadingMoreServerTabIDs.contains(tab.id) {
@@ -510,17 +546,30 @@ public struct HomeView: View {
         .onScrollGeometryChange(for: CGFloat.self) { geo in
             geo.contentOffset.y + geo.contentInsets.top
         } action: { oldOffset, newOffset in
+            scrollAnchorStore.recordOffset(newOffset, for: sKey)
             fabState.recordScroll(
-                pageID: HomeDisplayTab.server(tab).id,
+                pageID: sKey,
                 oldOffset: oldOffset,
                 newOffset: newOffset,
                 isActivePage: HomeDisplayTab.server(tab) == activeDisplayTab
             )
         }
+        .onAppear {
+            if let savedID = scrollAnchorStore.anchorID(for: sKey),
+               rows.contains(where: { $0.id == savedID }) {
+                var tx = Transaction(animation: nil)
+                tx.disablesAnimations = true
+                withTransaction(tx) {
+                    pageProxy.scrollTo(savedID, anchor: .top)
+                }
+            }
+        }
         .refreshable {
+            scrollAnchorStore.clear(for: sKey)
             await viewModel.loadInitialServerTab(tab, appState: appState, force: true)
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
+        }
     }
 
     private struct HomePagerGeometry: Equatable {

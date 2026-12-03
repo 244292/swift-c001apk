@@ -1,3 +1,4 @@
+import CoolapkKit
 import Observation
 import SwiftUI
 
@@ -541,5 +542,53 @@ public final class HorizontalPagerAligner {
                 self.pendingTabID = nil
             }
         }
+    }
+}
+
+/// Non-observable reference store for per-tab visible row anchors so unloaded horizontal pages
+/// restore their exact vertical scroll position when revisited without triggering body diffs.
+public final class TabScrollAnchorStore {
+    private var anchors: [String: String] = [:]
+    private var visibleIndicesByPage: [String: Set<Int>] = [:]
+    private var offsets: [String: CGFloat] = [:]
+
+    public init() {}
+
+    public func anchorID(for pageKey: String) -> String? {
+        anchors[pageKey]
+    }
+
+    public func clear(for pageKey: String) {
+        anchors.removeValue(forKey: pageKey)
+        visibleIndicesByPage.removeValue(forKey: pageKey)
+        offsets[pageKey] = 0
+    }
+
+    public func recordOffset(_ offset: CGFloat, for pageKey: String) {
+        offsets[pageKey] = offset
+        if offset <= 12 {
+            anchors.removeValue(forKey: pageKey)
+        }
+    }
+
+    public func markVisible(_ index: Int, rowID: String, rows: [HomeFeedRow], for pageKey: String) {
+        var set = visibleIndicesByPage[pageKey] ?? []
+        set.insert(index)
+        visibleIndicesByPage[pageKey] = set
+        updateAnchor(rows: rows, for: pageKey)
+    }
+
+    public func markInvisible(_ index: Int, rows: [HomeFeedRow], for pageKey: String) {
+        guard var set = visibleIndicesByPage[pageKey] else { return }
+        set.remove(index)
+        visibleIndicesByPage[pageKey] = set
+        updateAnchor(rows: rows, for: pageKey)
+    }
+
+    private func updateAnchor(rows: [HomeFeedRow], for pageKey: String) {
+        guard (offsets[pageKey] ?? 0) > 12,
+              let minIdx = visibleIndicesByPage[pageKey]?.min(),
+              rows.indices.contains(minIdx) else { return }
+        anchors[pageKey] = rows[minIdx].id
     }
 }

@@ -90,15 +90,21 @@ public struct FollowSegmentPageView: View {
     @Environment(AppState.self) private var appState
     let viewModel: FollowViewModel
     let seg: FollowSegment
+    var scrollAnchorStore: TabScrollAnchorStore? = nil
+    var scrollPageKey: String = ""
     var onScrollDelta: ((CGFloat, CGFloat) -> Void)? = nil
 
     public init(
         viewModel: FollowViewModel,
         seg: FollowSegment,
+        scrollAnchorStore: TabScrollAnchorStore? = nil,
+        scrollPageKey: String = "",
         onScrollDelta: ((CGFloat, CGFloat) -> Void)? = nil
     ) {
         self.viewModel = viewModel
         self.seg = seg
+        self.scrollAnchorStore = scrollAnchorStore
+        self.scrollPageKey = scrollPageKey
         self.onScrollDelta = onScrollDelta
     }
 
@@ -152,17 +158,23 @@ public struct FollowSegmentPageView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
+            ScrollViewReader { segProxy in
             ScrollView {
                 VStack(spacing: 0) {
                     Color.clear.frame(height: 0).id("follow-top-\(seg.rawValue)")
                     LazyVStack(spacing: 10) {
                         ForEach(Array(segRows.enumerated()), id: \.element.id) { index, row in
                             HomeRowRenderer(row: row)
+                                .id(row.id)
                                 .onAppear {
+                                    scrollAnchorStore?.markVisible(index, rowID: row.id, rows: segRows, for: scrollPageKey)
                                     ImagePipeline.shared.preheatRows(segRows, from: index)
                                     if index >= segRows.count - 8 {
                                         Task { await viewModel.loadMore(segment: seg, appState: appState) }
                                     }
+                                }
+                                .onDisappear {
+                                    scrollAnchorStore?.markInvisible(index, rows: segRows, for: scrollPageKey)
                                 }
                         }
 
@@ -178,12 +190,30 @@ public struct FollowSegmentPageView: View {
             .onScrollGeometryChange(for: CGFloat.self) { geo in
                 geo.contentOffset.y + geo.contentInsets.top
             } action: { oldOffset, newOffset in
+                if !scrollPageKey.isEmpty {
+                    scrollAnchorStore?.recordOffset(newOffset, for: scrollPageKey)
+                }
                 onScrollDelta?(oldOffset, newOffset)
             }
+            .onAppear {
+                if !scrollPageKey.isEmpty,
+                   let savedID = scrollAnchorStore?.anchorID(for: scrollPageKey),
+                   segRows.contains(where: { $0.id == savedID }) {
+                    var tx = Transaction(animation: nil)
+                    tx.disablesAnimations = true
+                    withTransaction(tx) {
+                        segProxy.scrollTo(savedID, anchor: .top)
+                    }
+                }
+            }
             .refreshable {
+                if !scrollPageKey.isEmpty {
+                    scrollAnchorStore?.clear(for: scrollPageKey)
+                }
                 await viewModel.loadInitial(segment: seg, appState: appState, force: true)
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
+            }
         }
     }
 
