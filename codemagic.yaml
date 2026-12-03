@@ -1,0 +1,48 @@
+workflows:
+  build-unsigned-ipa:
+    name: Build S001 Unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      xcode: latest
+    scripts:
+      - name: Install XcodeGen
+        script: |
+          if ! command -v xcodegen &> /dev/null; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+      - name: Generate Xcode Project
+        script: xcodegen generate
+      - name: Build Release App (Unsigned)
+        script: |
+          set -o pipefail
+          xcodebuild clean build \
+            -project C001APK.xcodeproj \
+            -scheme C001APK \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$CM_BUILD_DIR/DerivedData" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            DEVELOPMENT_TEAM="" \
+            COMPILER_INDEX_STORE_ENABLE=NO
+      - name: Package Unsigned IPA
+        script: |
+          APP_PATH=$(find "$CM_BUILD_DIR/DerivedData/Build/Products/Release-iphoneos" -name "C001APK.app" -type d | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "C001APK.app not found in build products!"
+            exit 1
+          fi
+          STAGE_DIR="$CM_BUILD_DIR/ipa_stage"
+          rm -rf "$STAGE_DIR"
+          mkdir -p "$STAGE_DIR/Payload"
+          cp -R "$APP_PATH" "$STAGE_DIR/Payload/C001APK.app"
+          rm -rf "$STAGE_DIR/Payload/C001APK.app/_CodeSignature"
+          mkdir -p "$CM_BUILD_DIR/dist"
+          cd "$STAGE_DIR"
+          zip -qry "$CM_BUILD_DIR/dist/Swift-C001APK-unsigned.ipa" Payload
+          ls -lh "$CM_BUILD_DIR/dist"
+    artifacts:
+      - $CM_BUILD_DIR/dist/*.ipa
