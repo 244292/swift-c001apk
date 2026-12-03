@@ -139,9 +139,11 @@ public final class HomeFeedViewModel {
         do {
             let loaded = try await API.linkFeed(link: tab.url, page: 1)
             guard expectedSession == appState.sessionVersion else { return }
-            withAnimation(.smooth(duration: 0.24)) {
-                serverRowsByID[tab.id] = loaded
-            }
+            // No withAnimation here: this assignment replaces a whole page of rows in the
+            // home pager, and the load is triggered by the tab becoming active — which can
+            // happen mid-swipe. Animating a full-page diff on top of the paging animation
+            // costs layout/animation work in exactly the frames the gesture needs.
+            serverRowsByID[tab.id] = loaded
             pageByServerTabID[tab.id] = 1
             hasMoreByServerTabID[tab.id] = !loaded.isEmpty
         } catch {
@@ -287,9 +289,10 @@ public final class HomeFeedViewModel {
                     pageByTab[tab] = page
                 }
             } else {
-                withAnimation(.smooth(duration: 0.24)) {
-                    rowsByTab[tab] = loaded
-                }
+                // Plain assignment, not withAnimation: see loadInitialServerTab. A tab's
+                // first page often lands while the home pager is still animating to it;
+                // animating the insertion of a full page of rows fights that animation.
+                rowsByTab[tab] = loaded
                 hasMoreByTab[tab] = !loaded.isEmpty
                 pageByTab[tab] = page
             }

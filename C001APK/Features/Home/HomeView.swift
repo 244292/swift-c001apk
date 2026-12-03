@@ -7,6 +7,7 @@ public struct HomeView: View {
     @State private var followViewModel = FollowViewModel()
     @State private var selectedDisplayTab: HomeDisplayTab?
     @State private var scrolledDisplayTab: HomeDisplayTab?
+    @State private var windowCenterTab: HomeDisplayTab?
     @State private var pendingAlignmentTab: HomeDisplayTab?
     @State private var didAttemptInitialTabResync = false
     @State private var showTabEditor = false
@@ -42,6 +43,11 @@ public struct HomeView: View {
             return resolvedInitialTab
         }()
         let activeDisplayIndex = displayTabs.firstIndex(of: activeDisplayTab) ?? 0
+        // The page keep-alive window is centered on `windowCenterTab`, which only moves
+        // when the pager comes to rest (or on an explicit tab-strip tap). Centering it on
+        // the live selection instead would build a whole new page — and tear down the
+        // trailing one — in the middle of the swipe gesture, hitching the paging animation.
+        let windowIndex = windowCenterTab.flatMap { displayTabs.firstIndex(of: $0) } ?? activeDisplayIndex
 
         ScrollViewReader { proxy in
             ScrollViewReader { horizontalProxy in
@@ -49,7 +55,7 @@ public struct HomeView: View {
                     HStack(spacing: 0) {
                         ForEach(Array(displayTabs.enumerated()), id: \.element) { tabIdx, dTab in
                             Group {
-                                if abs(tabIdx - activeDisplayIndex) <= 1 {
+                                if abs(tabIdx - windowIndex) <= 1 {
                                     switch dTab {
                                     case let .builtin(tab):
                                         tabContent(for: tab, activeDisplayTab: activeDisplayTab)
@@ -70,6 +76,14 @@ public struct HomeView: View {
                 .scrollTargetBehavior(.paging)
                 .scrollPosition(id: $scrolledDisplayTab)
                 .scrollClipDisabled()
+                .onScrollPhaseChange { _, newPhase in
+                    // Re-center the keep-alive window only once the pager settles, so the
+                    // next page builds (and the far page tears down) between gestures,
+                    // never during one.
+                    if newPhase == .idle, windowCenterTab != activeDisplayTab {
+                        windowCenterTab = activeDisplayTab
+                    }
+                }
                 .onScrollGeometryChange(for: HomePagerGeometry.self) { geo in
                     HomePagerGeometry(
                         containerWidth: geo.containerSize.width,
@@ -204,6 +218,7 @@ public struct HomeView: View {
                 if let current = selectedDisplayTab, !newTabs.contains(current) {
                     let fallback = newTabs.first ?? .builtin(.feed)
                     pendingAlignmentTab = nil
+                    windowCenterTab = fallback
                     selectedDisplayTab = fallback
                     scrolledDisplayTab = fallback
                 } else if let current = selectedDisplayTab, current != newTabs.first {
@@ -239,6 +254,9 @@ public struct HomeView: View {
             }
             .onAppear {
                 let target = resolvedInitialTab
+                if windowCenterTab != target {
+                    windowCenterTab = target
+                }
                 if selectedDisplayTab != target {
                     selectedDisplayTab = target
                 }
@@ -371,6 +389,9 @@ public struct HomeView: View {
             titleProvider: \.title,
             onSelect: { tab in
                 pendingAlignmentTab = nil
+                // A strip tap is a deliberate jump, not a gesture: commit the window now
+                // so the target page is built before the animated scroll starts.
+                windowCenterTab = tab
                 selectedDisplayTab = tab
             },
             onReselect: { tab in
